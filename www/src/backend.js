@@ -44,7 +44,6 @@ export async function signIn({ email, password }) {
     email: email.trim().toLowerCase(), password
   });
   if (error) throw error;
-  await ensureProfile(data.user);
   return data;
 }
 
