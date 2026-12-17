@@ -42,23 +42,28 @@ alter table public.story_reactions enable row level security;
 alter table public.story_replies enable row level security;
 alter table public.story_views enable row level security;
 
--- SECURITY DEFINER helpers avoid recursive RLS between stories and custom-audience rows.
-create or replace function public.is_story_owner(target_story_id uuid)
+-- Keep SECURITY DEFINER helpers outside exposed schemas. These helpers are
+-- needed to avoid recursive RLS checks, but must not be callable as public RPCs.
+create schema if not exists private;
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
+
+create or replace function private.is_story_owner(target_story_id uuid)
 returns boolean
 language sql stable security definer
-set search_path = public, auth
-as $$
+set search_path = pg_catalog, public, auth
+as $
   select exists (
     select 1 from public.stories s
     where s.id = target_story_id and s.user_id = (select auth.uid())
   );
 $$;
 
-create or replace function public.can_view_story(target_story_id uuid)
+create or replace function private.can_view_story(target_story_id uuid)
 returns boolean
 language sql stable security definer
-set search_path = public, auth
-as $$
+set search_path = pg_catalog, public, auth, private
+as $
   select exists (
     select 1 from public.stories s
     where s.id = target_story_id and (
@@ -75,12 +80,21 @@ as $$
       ))
     )
   );
-$$;
+$;
+
+-- No PUBLIC/anon execution; authenticated callers need these only for RLS.
+revoke all on function private.is_story_owner(uuid) from public, anon, authenticated;
+revoke all on function private.can_view_story(uuid) from public, anon, authenticated;
+grant execute on function private.is_story_owner(uuid) to authenticated;
+grant execute on function private.can_view_story(uuid) to authenticated;
+
+drop function if exists public.is_story_owner(uuid);
+drop function if exists public.can_view_story(uuid);
 
 drop policy if exists stories_read_followed on public.stories;
 drop policy if exists stories_read_visible on public.stories;
 create policy stories_read_visible on public.stories for select to authenticated
-  using (public.can_view_story(id));
+  using (private.can_view_story(id));
 
 drop policy if exists stories_insert_self on public.stories;
 create policy stories_insert_self on public.stories for insert to authenticated
@@ -96,22 +110,22 @@ drop policy if exists story_audience_read_related on public.story_custom_audienc
 drop policy if exists story_audience_insert_owner on public.story_custom_audience;
 drop policy if exists story_audience_delete_owner on public.story_custom_audience;
 create policy story_audience_read_owner on public.story_custom_audience for select to authenticated
-  using (public.is_story_owner(story_id));
+  using (private.is_story_owner(story_id));
 create policy story_audience_insert_owner on public.story_custom_audience for insert to authenticated
-  with check (public.is_story_owner(story_id));
+  with check (private.is_story_owner(story_id));
 create policy story_audience_delete_owner on public.story_custom_audience for delete to authenticated
-  using (public.is_story_owner(story_id));
+  using (private.is_story_owner(story_id));
 
 drop policy if exists story_reactions_read_visible on public.story_reactions;
 drop policy if exists story_reactions_insert_self on public.story_reactions;
 drop policy if exists story_reactions_update_self on public.story_reactions;
 drop policy if exists story_reactions_delete_self on public.story_reactions;
 create policy story_reactions_read_visible on public.story_reactions for select to authenticated
-  using (public.can_view_story(story_id));
+  using (private.can_view_story(story_id));
 create policy story_reactions_insert_self on public.story_reactions for insert to authenticated
-  with check (user_id = (select auth.uid()) and public.can_view_story(story_id) and not public.is_story_owner(story_id));
+  with check (user_id = (select auth.uid()) and private.can_view_story(story_id) and not private.is_story_owner(story_id));
 create policy story_reactions_update_self on public.story_reactions for update to authenticated
-  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()) and public.can_view_story(story_id));
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()) and private.can_view_story(story_id));
 create policy story_reactions_delete_self on public.story_reactions for delete to authenticated
   using (user_id = (select auth.uid()));
 
@@ -119,9 +133,9 @@ drop policy if exists story_replies_read_owner_or_sender on public.story_replies
 drop policy if exists story_replies_insert_visible on public.story_replies;
 drop policy if exists story_replies_delete_self on public.story_replies;
 create policy story_replies_read_owner_or_sender on public.story_replies for select to authenticated
-  using (user_id = (select auth.uid()) or public.is_story_owner(story_id));
+  using (user_id = (select auth.uid()) or private.is_story_owner(story_id));
 create policy story_replies_insert_visible on public.story_replies for insert to authenticated
-  with check (user_id = (select auth.uid()) and public.can_view_story(story_id) and not public.is_story_owner(story_id));
+  with check (user_id = (select auth.uid()) and private.can_view_story(story_id) and not private.is_story_owner(story_id));
 create policy story_replies_delete_self on public.story_replies for delete to authenticated
   using (user_id = (select auth.uid()));
 
@@ -129,11 +143,11 @@ drop policy if exists story_views_read_owner_or_self on public.story_views;
 drop policy if exists story_views_insert_self on public.story_views;
 drop policy if exists story_views_update_self on public.story_views;
 create policy story_views_read_owner_or_self on public.story_views for select to authenticated
-  using (viewer_id = (select auth.uid()) or public.is_story_owner(story_id));
+  using (viewer_id = (select auth.uid()) or private.is_story_owner(story_id));
 create policy story_views_insert_self on public.story_views for insert to authenticated
-  with check (viewer_id = (select auth.uid()) and public.can_view_story(story_id));
+  with check (viewer_id = (select auth.uid()) and private.can_view_story(story_id));
 create policy story_views_update_self on public.story_views for update to authenticated
-  using (viewer_id = (select auth.uid())) with check (viewer_id = (select auth.uid()) and public.can_view_story(story_id));
+  using (viewer_id = (select auth.uid())) with check (viewer_id = (select auth.uid()) and private.can_view_story(story_id));
 
 -- Storage media reads mirror story visibility; own uploads and existing post media remain readable.
 drop policy if exists facehub_media_read_authorized on storage.objects;
@@ -141,7 +155,7 @@ create policy facehub_media_read_authorized on storage.objects for select to aut
   bucket_id = 'facehub-media' and (
     (storage.foldername(name))[1] = (select auth.uid())::text
     or exists (select 1 from public.post_media pm join public.posts p on p.id = pm.post_id where pm.storage_path = name)
-    or exists (select 1 from public.stories s where s.media_path = name and public.can_view_story(s.id))
+    or exists (select 1 from public.stories s where s.media_path = name and private.can_view_story(s.id))
   )
 );
 
