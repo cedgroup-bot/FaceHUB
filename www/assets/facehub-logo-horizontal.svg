@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 230">
+<defs><linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#08aef8"/><stop offset=".55" stop-color="#0867f5"/><stop offset="1" stop-color="#1d28c7"/></linearGradient></defs>
+<g transform="translate(8 8) scale(.42)"><rect width="512" height="512" rx="116" fill="url(#b)"/><path d="M178 430V245h-47v-66h47v-39c0-75 42-112 112-112 25 0 48 2 61 5v66h-39c-30 0-39 15-39 38v42h75l-10 66h-65v185Z" fill="#fff"/><circle cx="357" cy="246" r="27" fill="#fff"/><circle cx="410" cy="275" r="21" fill="#dceeff"/><circle cx="317" cy="282" r="19" fill="#fff"/><path d="M286 376c4-51 34-80 72-80s67 29 72 80Z" fill="#fff"/><path d="M115 420c84 48 235 33 318-52-48 93-198 145-318 52Z" fill="#fff"/></g>
+<text x="245" y="151" font-family="Inter,Arial,sans-serif" font-size="112" font-weight="800" letter-spacing="-5" fill="#0750d5">FaceHUB</text>
+<text x="251" y="196" font-family="Inter,Arial,sans-serif" font-size="26" font-weight="600" fill="#4773c8">Connect · Share · Belong</text></svg>
