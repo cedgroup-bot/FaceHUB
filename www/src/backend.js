@@ -353,8 +353,26 @@ export async function archiveStory(storyId) {
 }
 
 export async function deleteStory(storyId) {
+  const { data: story, error: readError } = await supabase.from('stories').select('media_path').eq('id', storyId).single();
+  if (readError) throw readError;
   const { error } = await supabase.from('stories').delete().eq('id', storyId);
   if (error) throw error;
+  if (story?.media_path) { const removed = await supabase.storage.from('facehub-media').remove([story.media_path]); if (removed.error) console.warn('[FaceHUB] Story media cleanup failed:', removed.error); }
+}
+
+export async function loadStoryEngagement(storyId) {
+  const [a,b,c]=await Promise.all([
+    supabase.from('story_reactions').select('user_id,emoji,created_at').eq('story_id',storyId),
+    supabase.from('story_replies').select('id,user_id,body,created_at').eq('story_id',storyId).order('created_at',{ascending:true}),
+    supabase.from('story_views').select('viewer_id,viewed_at').eq('story_id',storyId).order('viewed_at',{ascending:false})
+  ]);
+  for(const r of [a,b,c])if(r.error)throw r.error;
+  const ids=[...new Set([...(a.data||[]).map(x=>x.user_id),...(b.data||[]).map(x=>x.user_id),...(c.data||[]).map(x=>x.viewer_id)])];
+  const {data:profiles,error}=ids.length?await supabase.from('profiles').select('id,display_name,avatar_url').in('id',ids):{data:[],error:null};
+  if(error)throw error;const byId=new Map((profiles||[]).map(p=>[p.id,p]));
+  return {reactions:(a.data||[]).map(x=>({...x,name:byId.get(x.user_id)?.display_name||'FaceHUB member'})),
+    replies:(b.data||[]).map(x=>({...x,name:byId.get(x.user_id)?.display_name||'FaceHUB member'})),
+    views:(c.data||[]).map(x=>({...x,name:byId.get(x.viewer_id)?.display_name||'FaceHUB member'}))};
 }
 
 export async function loadStoryArchive() {
