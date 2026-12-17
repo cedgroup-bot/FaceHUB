@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="theme-color" content="#1877F2" />
+  <meta name="theme-color" content="#0755df" />
+  <link rel="icon" type="image/svg+xml" href="./assets/facehub-icon.svg" />
+  <link rel="apple-touch-icon" href="./assets/facehub-icon.svg" />
   <title>FaceHUB</title>
   <!-- Remote styling is non-blocking: the local app shell must render even on slow/offline networks. -->
   <script async src="https://cdn.tailwindcss.com"
@@ -46,7 +48,7 @@
     <header id="app-header" class="safe-top shrink-0 bg-white/95 dark:bg-fh-darkCard/95 backdrop-blur border-b border-gray-200 dark:border-fh-darkBorder px-3 py-2 z-30">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 shrink-0 cursor-pointer" onclick="switchTab('feed')">
-          <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-fh-blue to-blue-600 text-white flex items-center justify-center font-black text-sm shadow">F</div>
+          <img src="./assets/facehub-icon.svg" alt="FaceHUB" class="w-8 h-8 rounded-xl shadow-sm object-contain" />
           <span class="font-extrabold text-lg tracking-tight text-fh-blue">FaceHUB</span>
         </div>
         <div class="relative flex-1 max-w-[200px]">
@@ -459,9 +461,11 @@
 
     <!-- Login Screen Overlay -->
     <div id="login-screen" class="hidden absolute inset-0 z-[90] bg-gradient-to-br from-fh-blue via-blue-600 to-indigo-700 text-white flex flex-col items-center justify-center p-6">
-      <div class="w-16 h-16 rounded-2xl bg-white text-fh-blue flex items-center justify-center font-black text-3xl shadow-xl mb-4">F</div>
+      <div class="login-brand-mark"><img src="./assets/facehub-icon.svg" alt="FaceHUB logo" /></div>
       <h1 class="text-3xl font-black tracking-tight mb-1">FaceHUB</h1>
-      <p class="text-xs text-blue-100 mb-6">Feed • Video Feed • Messenger • Page • Channel</p>
+      <p class="login-tagline">Connect · Share · Belong</p>
+      <h2 class="login-welcome">Welcome Back!</h2>
+      <p class="login-caption">Sign in to your account</p>
       <div class="w-full max-w-xs space-y-3 bg-white/10 backdrop-blur rounded-2xl p-5 border border-white/20">
         <input id="login-name-input" type="text" autocomplete="name" placeholder="Your display name" class="hidden w-full px-4 py-2.5 rounded-xl bg-white/90 text-gray-900 text-sm focus:outline-none" />
         <input id="login-email-input" type="email" autocomplete="email" placeholder="Email address" class="w-full px-4 py-2.5 rounded-xl bg-white/90 text-gray-900 text-sm focus:outline-none" />
@@ -473,6 +477,14 @@
         <p class="text-[10px] text-blue-100 text-center">Your account and social content are stored securely online.</p>
       </div>
     </div>
+  </div>
+
+  <div id="facehub-splash" role="status" aria-label="FaceHUB loading">
+    <img src="./assets/facehub-icon.svg" alt="" />
+    <div class="splash-wordmark">FaceHUB</div>
+    <div class="splash-tagline">Connect · Share · Belong</div>
+    <div class="splash-loader"></div>
+    <div class="splash-loading-text">Loading your experience…</div>
   </div>
 
   <script src="./config.js"></script>
@@ -2182,5 +2194,8 @@
     });
   </script>
   <script type="module" src="./src/main.js" onerror="(function(){var e=document.getElementById('login-error');if(e){e.textContent='FaceHUB could not load its app services. Check your connection, then restart the app.';e.classList.remove('hidden');}var l=document.getElementById('login-screen');if(l)l.classList.remove('hidden');})()"></script>
+  <script>
+    (function(){var splash=document.getElementById("facehub-splash");if(!splash)return;var hide=function(){window.setTimeout(function(){splash.classList.add("splash-hidden");window.setTimeout(function(){splash.remove();},450);},1250);};if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",hide,{once:true});else hide();})();
+  </script>
 </body>
 </html>
