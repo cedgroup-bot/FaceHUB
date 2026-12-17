@@ -90,7 +90,28 @@ jobs:
           XML
           done
           convert -background '#0755df' www/assets/facehub-splash.svg -resize 1080x1920^ -gravity center -extent 1080x1920 "$RES/drawable/splash.png"
-          echo "Generated legacy and adaptive FaceHUB launcher icons and splash resource."
+          # Match the native launch window to FaceHUB's blue brand color to eliminate the white flash.
+          cat >> "$RES/values/styles.xml" <<'XML'
+          <resources>
+              <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+                  <item name="android:background">#0755DF</item>
+                  <item name="windowSplashScreenBackground">#0755DF</item>
+                  <item name="windowSplashScreenAnimatedIcon">@drawable/facehub_launcher_foreground</item>
+                  <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+              </style>
+          </resources>
+          XML
+          mkdir -p "$RES/values-v31"
+          cat > "$RES/values-v31/styles.xml" <<'XML'
+          <resources>
+              <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+                  <item name="windowSplashScreenBackground">#0755DF</item>
+                  <item name="windowSplashScreenAnimatedIcon">@drawable/facehub_launcher_foreground</item>
+                  <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+              </style>
+          </resources>
+          XML
+          echo "Generated adaptive launcher icons and non-white Android launch theme."
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace
