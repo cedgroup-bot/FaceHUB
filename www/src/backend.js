@@ -481,11 +481,23 @@ async function signedSocialMedia(path) {
   return data.signedUrl;
 }
 
-export async function loadPageDashboard() {
+export async function createPage(name, description = '') {
   const user = await currentFaceHubUser();
-  let { data: page, error } = await supabase.from('pages')
-    .select('id, name, description, theme_color, follower_count, created_at')
-    .eq('created_by', user.id).order('created_at', { ascending: true }).limit(1).maybeSingle();
+  const cleanName = String(name || '').trim();
+  if (cleanName.length < 2 || cleanName.length > 100) throw new Error('Page name must be 2–100 characters.');
+  const { data: page, error } = await supabase.from('pages').insert({ created_by: user.id, name: cleanName, description: String(description || '').trim() }).select('id').single();
+  if (error) throw error;
+  const member = await supabase.from('page_members').insert({ page_id: page.id, user_id: user.id, role: 'owner' });
+  if (member.error) { await supabase.from('pages').delete().eq('id', page.id); throw member.error; }
+  return page.id;
+}
+
+export async function loadPageDashboard(pageId = null) {
+  const user = await currentFaceHubUser();
+  const { data: ownedPages, error: listError } = await supabase.from('pages').select('id, name').eq('created_by', user.id).order('created_at', { ascending: true });
+  if (listError) throw listError;
+  let { data: page, error } = await supabase.from('pages').select('id, name, description, theme_color, follower_count, created_at')
+    .eq('created_by', user.id).eq('id', pageId || (ownedPages || [])[0]?.id || '00000000-0000-0000-0000-000000000000').maybeSingle();
   if (error) throw error;
   if (!page) {
     const created = await supabase.from('pages').insert({
@@ -521,7 +533,7 @@ export async function loadPageDashboard() {
     } : null
   })));
   return {
-    id: page.id, name: page.name, bio: page.description, themeColor: page.theme_color,
+    id: page.id, ownedPages: ownedPages || [], name: page.name, bio: page.description, themeColor: page.theme_color,
     followers: page.follower_count || 0, reach: [0,0,0,0,0,0,0],
     roles: [{ name: user.email || 'You', role: membership?.role || 'owner' }],
     posts: mappedPosts, isFollowing: !!followed
@@ -577,11 +589,26 @@ export async function unfollowPage(pageId) {
   if (error) throw error;
 }
 
-export async function loadChannelDashboard() {
+export async function createChannel(name, description = '', isPublic = true) {
   const user = await currentFaceHubUser();
-  let { data: channel, error } = await supabase.from('channels')
-    .select('id, name, description, is_public, handle, subscriber_count, created_at')
-    .eq('created_by', user.id).order('created_at', { ascending: true }).limit(1).maybeSingle();
+  const cleanName = String(name || '').trim();
+  if (cleanName.length < 2 || cleanName.length > 100) throw new Error('Channel name must be 2–100 characters.');
+  const { data: channel, error } = await supabase.from('channels').insert({ created_by: user.id, name: cleanName, description: String(description || '').trim(), is_public: !!isPublic }).select('id').single();
+  if (error) throw error;
+  const handle = `fh_${channel.id.replace(/-/g, '').slice(0, 12)}`;
+  const updated = await supabase.from('channels').update({ handle }).eq('id', channel.id);
+  if (updated.error) { await supabase.from('channels').delete().eq('id', channel.id); throw updated.error; }
+  const member = await supabase.from('channel_members').insert({ channel_id: channel.id, user_id: user.id, role: 'owner' });
+  if (member.error) { await supabase.from('channels').delete().eq('id', channel.id); throw member.error; }
+  return channel.id;
+}
+
+export async function loadChannelDashboard(channelId = null) {
+  const user = await currentFaceHubUser();
+  const { data: ownedChannels, error: listError } = await supabase.from('channels').select('id, name').eq('created_by', user.id).order('created_at', { ascending: true });
+  if (listError) throw listError;
+  let { data: channel, error } = await supabase.from('channels').select('id, name, description, is_public, handle, subscriber_count, created_at')
+    .eq('created_by', user.id).eq('id', channelId || (ownedChannels || [])[0]?.id || '00000000-0000-0000-0000-000000000000').maybeSingle();
   if (error) throw error;
   if (!channel) {
     const created = await supabase.from('channels').insert({
@@ -635,7 +662,7 @@ export async function loadChannelDashboard() {
     } : null
   })));
   return {
-    id: channel.id, name: channel.name, handle: channel.handle || channel.id,
+    id: channel.id, ownedChannels: ownedChannels || [], name: channel.name, handle: channel.handle || channel.id,
     description: channel.description, isPublic: channel.is_public,
     subscribers: [{ name: user.email || 'You', role: membership?.role || 'owner' }],
     subscriberCount: channel.subscriber_count || 0, messages: mapped,
