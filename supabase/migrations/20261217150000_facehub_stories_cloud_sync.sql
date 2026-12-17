@@ -44,7 +44,7 @@ alter table public.story_views enable row level security;
 
 drop policy if exists stories_read_followed on public.stories;
 create policy stories_read_visible on public.stories for select to authenticated using (
-  (archived_at is null and expires_at > now()) and (
+  ((user_id = (select auth.uid()) and archived_at is not null) or (archived_at is null and expires_at > now() and (
     user_id = (select auth.uid())
     or visibility = 'public'
     or (visibility = 'friends'
@@ -55,6 +55,7 @@ create policy stories_read_visible on public.stories for select to authenticated
     ))
   )
 );
+drop policy if exists stories_insert_self on public.stories;
 create policy stories_insert_self on public.stories for insert to authenticated
   with check (user_id = (select auth.uid()));
 create policy stories_update_self on public.stories for update to authenticated
@@ -99,8 +100,8 @@ create policy story_replies_insert_visible on public.story_replies for insert to
 );
 create policy story_replies_delete_self on public.story_replies for delete to authenticated using (user_id = (select auth.uid()));
 
-create policy story_views_read_owner on public.story_views for select to authenticated using (
-  exists (select 1 from public.stories s where s.id = story_id and s.user_id = (select auth.uid()))
+create policy story_views_read_owner_or_self on public.story_views for select to authenticated using (
+  viewer_id = (select auth.uid()) or exists (select 1 from public.stories s where s.id = story_id and s.user_id = (select auth.uid()))
 );
 create policy story_views_insert_self on public.story_views for insert to authenticated with check (viewer_id = (select auth.uid()));
 create policy story_views_update_self on public.story_views for update to authenticated using (viewer_id = (select auth.uid())) with check (viewer_id = (select auth.uid()));
