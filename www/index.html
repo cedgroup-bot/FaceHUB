@@ -2032,6 +2032,17 @@
 
     let faceHubActiveSessionId = undefined;
     let faceHubSessionGeneration = 0;
+    let faceHubFirstRenderSignaled = false;
+
+    function faceHubSignalFirstRender() {
+      if (faceHubFirstRenderSignaled) return;
+      faceHubFirstRenderSignaled = true;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        window.dispatchEvent(new CustomEvent('facehub:app-first-render', {
+          detail: window.FaceHUB?.runtime || null
+        }));
+      }));
+    }
 
     async function faceHubHandleSession(session) {
       const userId = session?.user?.id || null;
@@ -2052,6 +2063,7 @@
         renderFeed();
         renderVideos();
         renderChatsList();
+        faceHubSignalFirstRender();
         return;
       }
 
@@ -2090,6 +2102,9 @@
       state.page.posts = [];
       state.channel.messages = [];
       syncProfileRefs();
+      // Release the branded splash once the authenticated shell and profile are on screen;
+      // background feed/chat/page/channel requests must not hold startup open.
+      faceHubSignalFirstRender();
 
       // Load each feature independently. A missing migration or one failed query
       // must not interrupt authentication or force the user back to the login view.
