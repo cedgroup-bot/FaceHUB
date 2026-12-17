@@ -1982,8 +1982,10 @@
     }
 
     async function faceHubRefreshFeed() {
-      const posts = await window.FaceHUB.api.loadFeed();
       const userId = window.FaceHUB.runtime.session?.user?.id;
+      if (!userId) return;
+      const posts = await window.FaceHUB.api.loadFeed();
+      if (window.FaceHUB.runtime.session?.user?.id !== userId) return;
       state.posts = posts.map(post => ({ ...post, isOwn: post.authorId === userId }));
       state.videos = state.posts.filter(post => post.media?.type === 'video').map(post => ({
         id: post.id, author: post.author, avatar: post.avatar, caption: post.text,
@@ -2044,20 +2046,28 @@
         syncProfileRefs();
         await faceHubRefreshFeed();
         if (sessionRevision !== faceHubSessionRevision) return;
-        state.stories = await window.FaceHUB.api.loadStories();
+        const stories = await window.FaceHUB.api.loadStories();
         if (sessionRevision !== faceHubSessionRevision) return;
-        state.notifications = (await window.FaceHUB.api.loadNotifications()).map(n => ({
+        state.stories = stories;
+        const notifications = await window.FaceHUB.api.loadNotifications();
+        if (sessionRevision !== faceHubSessionRevision) return;
+        state.notifications = notifications.map(n => ({
           id: n.id, text: `${n.actor} ${n.body}`, time: n.time, read: n.read,
           target: n.kind === 'message' ? 'messenger' : 'feed'
         }));
+        await faceHubLoadConversations(sessionRevision);
         if (sessionRevision !== faceHubSessionRevision) return;
-        await faceHubLoadConversations();
+        try {
+          const page = await window.FaceHUB.api.loadPageDashboard();
+          if (sessionRevision !== faceHubSessionRevision) return;
+          state.page = page;
+        } catch (pageError) { console.warn('[FaceHUB] Pages migration pending:', pageError); }
         if (sessionRevision !== faceHubSessionRevision) return;
-        try { state.page = await window.FaceHUB.api.loadPageDashboard(); }
-        catch (pageError) { console.warn('[FaceHUB] Pages migration pending:', pageError); }
-        if (sessionRevision !== faceHubSessionRevision) return;
-        try { state.channel = await window.FaceHUB.api.loadChannelDashboard(); }
-        catch (channelError) { console.warn('[FaceHUB] Channels migration pending:', channelError); }
+        try {
+          const channel = await window.FaceHUB.api.loadChannelDashboard();
+          if (sessionRevision !== faceHubSessionRevision) return;
+          state.channel = channel;
+        } catch (channelError) { console.warn('[FaceHUB] Channels migration pending:', channelError); }
         if (sessionRevision !== faceHubSessionRevision) return;
         renderStories();
         renderNotifView();
@@ -2074,9 +2084,11 @@
     }
 
 
-    async function faceHubLoadConversations() {
-      const conversations = await window.FaceHUB.api.loadConversations();
+    async function faceHubLoadConversations(sessionRevision = faceHubSessionRevision) {
       const myId = window.FaceHUB.runtime.session?.user?.id;
+      if (!myId) return;
+      const conversations = await window.FaceHUB.api.loadConversations();
+      if (sessionRevision !== faceHubSessionRevision || window.FaceHUB.runtime.session?.user?.id !== myId) return;
       state.chats = conversations.map(conversation => {
         const others = (conversation.members || []).filter(member => member.id !== myId);
         return {
