@@ -102,9 +102,9 @@ jobs:
             '        <item name="windowSplashScreenAnimatedIcon">@drawable/facehub_launcher_foreground</item>',
             '        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>',
             '    </style>'
-          ].join('\\n');
+          ].join('\n');
           if (!xml.includes('name="AppTheme.NoActionBarLaunch"')) {
-            xml = xml.replace('</resources>', launchStyle + '\\n</resources>');
+            xml = xml.replace('</resources>', launchStyle + '\n</resources>');
           } else {
             throw new Error('Launch theme already exists; refusing duplicate style.');
           }
