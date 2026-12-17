@@ -2,6 +2,10 @@
 
 FaceHUB is an independent Android-first social network project. It is intentionally separate from PeopleHub.
 
+## Distribution
+- Android APK is the only intended user-facing deliverable; do not publish or deploy a standalone website.
+- `www/` is the bundled Capacitor WebView interface packaged inside the Android app, not a separate website product.
+
 ## Original interface
 - `www/index.html` contains the uploaded FaceHUB interface.
 - The original screen structure, styling, navigation, and feature labels are retained as the baseline.
