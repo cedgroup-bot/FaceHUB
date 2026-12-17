@@ -30,6 +30,38 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Add Android platform
         run: npx cap add android
+      - name: Set native FaceHUB launch and WebView background
+        shell: bash
+        run: |
+          set -euo pipefail
+          MAIN="android/app/src/main/java/com/facehub/app/MainActivity.java"
+          mkdir -p "$(dirname "$MAIN")"
+          cat > "$MAIN" <<'JAVA'
+          package com.facehub.app;
+
+          import android.graphics.Color;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              private static final int FACEHUB_BLUE = Color.rgb(7, 85, 223);
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  getWindow().setBackgroundDrawableResource(R.drawable.splash);
+                  getWindow().setStatusBarColor(FACEHUB_BLUE);
+                  getWindow().setNavigationBarColor(FACEHUB_BLUE);
+                  super.onCreate(savedInstanceState);
+
+                  if (getBridge() != null && getBridge().getWebView() != null) {
+                      WebView webView = getBridge().getWebView();
+                      webView.setBackgroundColor(FACEHUB_BLUE);
+                  }
+              }
+          }
+          JAVA
+          echo "Applied FaceHUB native window and WebView background."
       - name: Set Android app version
         id: app_version
         shell: bash
@@ -95,7 +127,15 @@ jobs:
           const fs = require('fs');
           const file = 'android/app/src/main/res/values/styles.xml';
           let xml = fs.readFileSync(file, 'utf8');
-          const launchStyle = [
+          const appStylePattern = /<style\\s+name="AppTheme\\.NoActionBar"[^>]*>[\\s\\S]*?<\\/style>/;
+          const appStyleMatch = xml.match(appStylePattern);
+          if (!appStyleMatch) throw new Error('Could not find AppTheme.NoActionBar in generated styles.xml');
+          let appStyle = appStyleMatch[0];
+          for (const [name, value] of [
+            ['android:windowBackground', '#0755DF'],
+            ['android:colorBackground', '#0755DF']
+          ]) {
+            const item = new RegExp('<item\\s+name="' + name.replace(/[.*+?^$\\{\\}()|[\\]\\\\]/g, '\\\\          const launchStyle = [
             '    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">',
             '        <item name="android:background">#0755DF</item>',
             '        <item name="windowSplashScreenBackground">#0755DF</item>',
@@ -110,11 +150,35 @@ jobs:
             xml = xml.replace('</resources>', launchStyle + '\n</resources>');
           }
           fs.writeFileSync(file, xml);
+') + '"[^>]*>[\\s\\S]*?<\\/item>');
+            const replacement = '        <item name="' + name + '">' + value + '</item>';
+            appStyle = item.test(appStyle) ? appStyle.replace(item, replacement) : appStyle.replace('</style>', replacement + '\\n    </style>');
+          }
+          xml = xml.replace(appStylePattern, appStyle);
+
+          const launchStyle = [
+            '    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">',
+            '        <item name="android:windowBackground">@drawable/splash</item>',
+            '        <item name="android:colorBackground">#0755DF</item>',
+            '        <item name="windowSplashScreenBackground">#0755DF</item>',
+            '        <item name="windowSplashScreenAnimatedIcon">@drawable/facehub_launcher_foreground</item>',
+            '        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>',
+            '    </style>'
+          ].join('\\n');
+          const launchStylePattern = /\\s*<style\\s+name="AppTheme\\.NoActionBarLaunch"[^>]*>[\\s\\S]*?<\\/style>/;
+          if (launchStylePattern.test(xml)) {
+            xml = xml.replace(launchStylePattern, '\\n' + launchStyle);
+          } else {
+            xml = xml.replace('</resources>', launchStyle + '\\n</resources>');
+          }
+          fs.writeFileSync(file, xml);
           NODE
           mkdir -p "$RES/values-v31"
           cat > "$RES/values-v31/styles.xml" <<'XML'
           <resources>
               <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+                  <item name="android:windowBackground">@drawable/splash</item>
+                  <item name="android:colorBackground">#0755DF</item>
                   <item name="windowSplashScreenBackground">#0755DF</item>
                   <item name="windowSplashScreenAnimatedIcon">@drawable/facehub_launcher_foreground</item>
                   <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
