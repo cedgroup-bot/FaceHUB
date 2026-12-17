@@ -1,4 +1,4 @@
-name: Android Debug APK
+name: Android Debug APK - Clean Demo and Stories Fixes
 
 on:
   workflow_dispatch:
