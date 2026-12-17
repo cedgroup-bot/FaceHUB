@@ -7,33 +7,22 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#1877F2" />
   <title>FaceHUB</title>
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          colors: {
-            fh: {
-              blue: '#1877F2',
-              darkBg: '#121316',
-              darkCard: '#1C1E22',
-              darkBorder: '#2C2F36',
-              tg: '#229ED9'
-            }
-          },
-          fontFamily: {
-            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif']
-          }
-        }
-      }
-    };
-  </script>
-  <!-- Font Awesome 6 CDN -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <!-- Remote styling is non-blocking: the local app shell must render even on slow/offline networks. -->
+  <script async src="https://cdn.tailwindcss.com"
+    onload="tailwind.config={darkMode:'class',theme:{extend:{colors:{fh:{blue:'#1877F2',darkBg:'#121316',darkCard:'#1C1E22',darkBorder:'#2C2F36',tg:'#229ED9'}},fontFamily:{sans:['Inter','system-ui','-apple-system','sans-serif']}}}}"
+    onerror="document.documentElement.dataset.facehubNoTailwind='true'"></script>
+  <!-- Icons load without blocking first paint. -->
+  <link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
   <link rel="stylesheet" href="./assets/facehub-polish.css" />
   <style>
+    /* Critical local boot styles: remain usable if remote Tailwind CDN is slow or unavailable. */
+    #app-shell { position:relative; width:100%; height:100%; display:flex; flex-direction:column; overflow:hidden; background:#f3f6fb; }
+    #login-screen { position:absolute; inset:0; z-index:90; flex-direction:column; align-items:center; justify-content:center; padding:24px; color:#fff; background:linear-gradient(135deg,#1877F2,#2563eb,#4338ca); }
+    #login-screen.hidden { display:none !important; }
+    #login-screen:not(.hidden) { display:flex !important; }
+    #login-screen input { box-sizing:border-box; min-height:44px; padding:10px 14px; border-radius:12px; color:#111827; background:rgba(255,255,255,.94); width:100%; }
+    #login-screen button { min-height:42px; }
+    .hidden { display:none !important; }
     * { -webkit-tap-highlight-color: transparent; }
     html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
     .no-scrollbar::-webkit-scrollbar { display: none; }
