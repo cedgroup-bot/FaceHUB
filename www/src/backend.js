@@ -19,7 +19,10 @@ export async function signUp({ email, password, displayName }) {
   const { data, error } = await supabase.auth.signUp({
     email: email.trim().toLowerCase(),
     password,
-    options: { data: { display_name: displayName.trim() } }
+    options: {
+        data: { display_name: displayName.trim() },
+        emailRedirectTo: 'https://cedgroup-bot.github.io/FaceHUB/'
+      }
   });
   if (error) throw error;
   if (data.user && data.session) await ensureProfile(data.user, displayName);
