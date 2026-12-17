@@ -873,18 +873,18 @@
     let pendingFeedFile = null;
     let authMode = 'signin';
 
-    function refreshFeed() {
+    async function refreshFeed() {
       const icon = document.getElementById('refresh-feed-icon');
       const btn = document.getElementById('refresh-feed-btn');
       icon.classList.add('fa-spin');
       btn.disabled = true;
-      setTimeout(() => {
+      try {
+        await faceHubRefreshFeed();
+        state.stories = await window.FaceHUB.api.loadStories();
         renderStories();
-        renderFeed();
-        icon.classList.remove('fa-spin');
-        btn.disabled = false;
         showToast('Feed refreshed');
-      }, 600);
+      } catch (error) { showToast(error.message || 'Could not refresh feed'); }
+      finally { icon.classList.remove('fa-spin'); btn.disabled = false; }
     }
 
     function renderStories() {
@@ -912,19 +912,16 @@
       strip.innerHTML = addBtn + items;
     }
 
-    function addStory(event) {
+    async function addStory(event) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
-      const isVideo = file.type.startsWith('video/');
-      const url = URL.createObjectURL(file);
-      state.stories.unshift({
-        id: uid('st'), author: state.profile.name, avatar: state.profile.avatar,
-        time: 'Just now', media: { type: isVideo ? 'video' : 'image', url }
-      });
-      saveState();
-      renderStories();
-      showToast('Story added!');
-      event.target.value = '';
+      try {
+        await window.FaceHUB.api.createStory(file);
+        state.stories = await window.FaceHUB.api.loadStories();
+        renderStories();
+        showToast('Story shared online!');
+      } catch (error) { showToast(error.message || 'Could not upload story'); }
+      finally { event.target.value = ''; }
     }
 
     let currentStoryIdx = 0;
@@ -1075,13 +1072,11 @@
         </article>`;
     }
 
-    function toggleLikePost(id) {
-      const p = state.posts.find(x => x.id === id);
-      if (!p) return;
-      p.liked = !p.liked;
-      p.likes += p.liked ? 1 : -1;
-      saveState();
-      renderFeed();
+    async function toggleLikePost(id) {
+      try {
+        await window.FaceHUB.api.togglePostReaction(id, 'like');
+        await faceHubRefreshFeed();
+      } catch (error) { showToast(error.message || 'Could not react to post'); }
     }
 
     function shareFeedPost(id) {
@@ -1251,10 +1246,14 @@
 
     // ==================== COMMENTS & REPOST ====================
     let commentCtx = null;
-    function openCommentsModal(source, id) {
-      commentCtx = { source, id };
+    async function openCommentsModal(source, id) {
+      commentCtx = { source, id, comments: [] };
       document.getElementById('comments-modal').classList.remove('hidden');
       renderCommentsList();
+      try {
+        commentCtx.comments = await window.FaceHUB.api.loadComments(id);
+        renderCommentsList();
+      } catch (error) { showToast(error.message || 'Could not load comments'); }
     }
     function closeCommentsModal() {
       document.getElementById('comments-modal').classList.add('hidden');
@@ -1262,10 +1261,8 @@
     }
     function renderCommentsList() {
       if (!commentCtx) return;
-      const arr = commentCtx.source === 'video' ? state.videos : state.posts;
-      const item = arr.find(x => x.id === commentCtx.id);
       const list = document.getElementById('comments-list');
-      const comments = (item && item.comments) || [];
+      const comments = commentCtx.comments || [];
       if (!comments.length) {
         list.innerHTML = `<p class="text-xs text-center text-gray-400 py-6">No comments yet. Be the first!</p>`;
         return;
@@ -1273,23 +1270,20 @@
       list.innerHTML = comments.map(c => `
         <div class="bg-gray-100 dark:bg-gray-800 rounded-2xl px-3.5 py-2">
           <p class="text-xs font-bold">${esc(c.author)}</p>
-          <p class="text-xs text-gray-700 dark:text-gray-300">${esc(c.text)}</p>
+          <p class="text-xs text-gray-700 dark:text-gray-300">${esc(c.body || c.text || '')}</p>
         </div>`).join('');
     }
-    function submitComment() {
+    async function submitComment() {
       const inp = document.getElementById('comment-input');
       const text = inp.value.trim();
       if (!text || !commentCtx) return;
-      const arr = commentCtx.source === 'video' ? state.videos : state.posts;
-      const item = arr.find(x => x.id === commentCtx.id);
-      if (!item) return;
-      item.comments = item.comments || [];
-      item.comments.push({ id: uid('c'), author: state.profile.name, text });
-      inp.value = '';
-      saveState();
-      renderCommentsList();
-      if (activeTab === 'feed') renderFeed();
-      if (activeTab === 'videos') renderVideos();
+      try {
+        await window.FaceHUB.api.addComment(commentCtx.id, text);
+        inp.value = '';
+        commentCtx.comments = await window.FaceHUB.api.loadComments(commentCtx.id);
+        renderCommentsList();
+        await faceHubRefreshFeed();
+      } catch (error) { showToast(error.message || 'Could not post comment'); }
     }
 
     let repostCtx = null;
@@ -1339,6 +1333,7 @@
     // ==================== MESSENGER ====================
     let activeChatId = null;
     let pendingChatMedia = null;
+    let pendingChatFile = null;
 
     function renderChatsList() {
       const box = document.getElementById('chats-list');
@@ -1367,18 +1362,23 @@
       }).join('');
     }
 
-    function openChatThread(id) {
+    async function openChatThread(id) {
       activeChatId = id;
       const chat = state.chats.find(c => c.id === id);
       if (!chat) return;
-      chat.unread = 0;
-      saveState();
-      updateBadges();
       document.getElementById('chat-header-avatar').src = chat.avatar || DEFAULT_AVATAR;
       document.getElementById('chat-header-name').textContent = chat.name;
-      document.getElementById('auto-reply-btn').textContent = `Auto-Reply: ${chat.autoReply ? 'ON' : 'OFF'}`;
+      document.getElementById('auto-reply-btn').classList.add('hidden');
       document.getElementById('messenger-thread-view').classList.remove('hidden');
-      renderChatMessages();
+      try {
+        const messages = await window.FaceHUB.api.loadMessages(id);
+        chat.messages = messages.map(message => ({
+          id: message.id, from: message.from, text: message.body,
+          time: new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          media: message.mediaUrl ? { type: 'image', url: message.mediaUrl } : null
+        }));
+        renderChatMessages();
+      } catch (error) { showToast(error.message || 'Could not load conversation'); }
     }
 
     function closeChatThread() {
@@ -1419,6 +1419,7 @@
       const type = file.type.startsWith('video/') ? 'video' : 'image';
       const url = URL.createObjectURL(file);
       pendingChatMedia = { type, url };
+      pendingChatFile = file;
       const prev = document.getElementById('chat-media-preview');
       prev.classList.remove('hidden');
       prev.innerHTML = `<div class="inline-flex items-center gap-2 bg-white dark:bg-fh-darkCard px-2.5 py-1.5 rounded-xl text-xs font-semibold">
@@ -1429,39 +1430,25 @@
 
     function clearChatMedia() {
       pendingChatMedia = null;
+      pendingChatFile = null;
       const prev = document.getElementById('chat-media-preview');
       prev.classList.add('hidden');
       prev.innerHTML = '';
       document.getElementById('chat-media-input').value = '';
     }
 
-    function sendChatMessage() {
+    async function sendChatMessage() {
       const chat = state.chats.find(c => c.id === activeChatId);
       const inp = document.getElementById('chat-text-input');
       const text = inp.value.trim();
-      if (!chat || (!text && !pendingChatMedia)) return;
-      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      chat.messages.push({ id: uid('m'), from: 'me', text, time, media: pendingChatMedia ? { ...pendingChatMedia } : null });
-      inp.value = '';
-      clearChatMedia();
-      saveState();
-      renderChatMessages();
-
-      if (chat.autoReply) {
-        const ti = document.getElementById('chat-typing-indicator');
-        ti.classList.remove('hidden');
-        setTimeout(() => {
-          ti.classList.add('hidden');
-          const replies = ['Got it! 👍', 'That looks awesome!', 'Nice one, thanks for sharing!', 'Copy that!'];
-          chat.messages.push({
-            id: uid('m'), from: 'them',
-            text: replies[Math.floor(Math.random() * replies.length)],
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), media: null
-          });
-          saveState();
-          if (activeChatId === chat.id) renderChatMessages();
-        }, 1200);
-      }
+      if (!chat || (!text && !pendingChatFile)) return;
+      try {
+        await window.FaceHUB.api.sendMessage(activeChatId, text, pendingChatFile);
+        inp.value = '';
+        clearChatMedia();
+        await openChatThread(activeChatId);
+        await faceHubLoadConversations();
+      } catch (error) { showToast(error.message || 'Could not send message'); }
     }
 
     function deleteChatMessage(msgId) {
@@ -1491,18 +1478,20 @@
 
     function openNewChatModal() { document.getElementById('new-chat-modal').classList.remove('hidden'); }
     function closeNewChatModal() { document.getElementById('new-chat-modal').classList.add('hidden'); }
-    function createNewChat() {
+    async function createNewChat() {
       const name = document.getElementById('new-chat-name').value.trim();
-      if (!name) return showToast('Enter a contact name');
-      const id = uid('ch');
-      state.chats.unshift({
-        id, name, avatar: `https://placehold.co/120x120/1877F2/FFFFFF?text=${encodeURIComponent(name.slice(0,2).toUpperCase())}`,
-        unread: 0, autoReply: true, messages: []
-      });
-      document.getElementById('new-chat-name').value = '';
-      saveState();
-      closeNewChatModal();
-      openChatThread(id);
+      if (!name) return showToast('Enter a FaceHUB member name');
+      try {
+        const matches = await window.FaceHUB.api.searchProfiles(name);
+        const currentId = window.FaceHUB.runtime.session?.user?.id;
+        const target = matches.find(profile => profile.id !== currentId);
+        if (!target) return showToast('No other matching FaceHUB member found');
+        const conversation = await window.FaceHUB.api.createConversation([target.id]);
+        document.getElementById('new-chat-name').value = '';
+        closeNewChatModal();
+        await faceHubLoadConversations();
+        await openChatThread(conversation.id);
+      } catch (error) { showToast(error.message || 'Could not start conversation'); }
     }
 
     // ==================== MENU SUB-VIEWS ====================
@@ -1660,16 +1649,19 @@
             </div>`).join('')}
         </div>`;
     }
-    function markAllNotifsRead() {
-      state.notifications.forEach(n => n.read = true);
-      saveState(); updateBadges(); renderNotifView();
-      showToast('All notifications marked read');
+    async function markAllNotifsRead() {
+      try {
+        await window.FaceHUB.api.markNotificationsRead();
+        state.notifications.forEach(n => n.read = true);
+        updateBadges(); renderNotifView();
+        showToast('All notifications marked read');
+      } catch (error) { showToast(error.message || 'Could not update notifications'); }
     }
-    function tapNotif(id) {
+    async function tapNotif(id) {
       const n = state.notifications.find(x => x.id === id);
       if (!n) return;
-      n.read = true;
-      saveState(); updateBadges();
+      try { await window.FaceHUB.api.markNotificationsRead([id]); } catch (error) { showToast(error.message); }
+      n.read = true; updateBadges();
       if (n.target === 'feed') switchTab('feed');
       else if (n.target === 'messenger') switchTab('messenger');
       else if (n.target === 'page') openMenuSub('page');
@@ -2079,12 +2071,35 @@
         state.channel.messages = [];
         syncProfileRefs();
         await faceHubRefreshFeed();
+        state.stories = await window.FaceHUB.api.loadStories();
+        state.notifications = (await window.FaceHUB.api.loadNotifications()).map(n => ({
+          id: n.id, text: `${n.actor} ${n.body}`, time: n.time, read: n.read,
+          target: n.kind === 'message' ? 'messenger' : 'feed'
+        }));
+        await faceHubLoadConversations();
         renderStories();
+        renderNotifView();
         renderChatsList();
         updateBadges();
       } catch (error) {
         showToast(error.message || 'Could not load your FaceHUB account');
       }
+    }
+
+
+    async function faceHubLoadConversations() {
+      const conversations = await window.FaceHUB.api.loadConversations();
+      const myId = window.FaceHUB.runtime.session?.user?.id;
+      state.chats = conversations.map(conversation => {
+        const others = (conversation.members || []).filter(member => member.id !== myId);
+        return {
+          id: conversation.id,
+          name: conversation.title || others.map(member => member.display_name).join(', ') || 'Conversation',
+          avatar: others[0]?.avatar_url || DEFAULT_AVATAR,
+          unread: 0, autoReply: false, messages: []
+        };
+      });
+      renderChatsList();
     }
 
     window.faceHubHandleSession = faceHubHandleSession;
