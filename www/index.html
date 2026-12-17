@@ -1754,6 +1754,7 @@
 
       document.getElementById('menu-sub-page').innerHTML = `
         ${subHeader('Page Dashboard')}
+        <div class="flex items-center gap-2 bg-white dark:bg-fh-darkCard p-3"><select class="flex-1 min-w-0 rounded-xl bg-gray-100 dark:bg-gray-800 p-2 text-xs" onchange="refreshPageDashboard(this.value)">${(pg.ownedPages||[]).map(p=>`<option value="${p.id}" ${p.id===pg.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select><button onclick="createAnotherPage()" class="px-3 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">+ Create Page</button></div>
         <div class="p-4 text-white" style="background:${pg.themeColor}">
           <h3 class="text-base font-extrabold">${esc(pg.name)}</h3>
           <p class="text-[11px] opacity-90">${esc(pg.category)} • ${pg.followers.toLocaleString()} followers</p>
@@ -1772,8 +1773,23 @@
       showToast(`Page ${pendingPageMedia.type} attached`);
       event.target.value = '';
     }
-    async function refreshPageDashboard() {
-      state.page = await window.FaceHUB.api.loadPageDashboard();
+    async function createAnotherPage() {
+      const name = prompt('Name your new Page:');
+      if (name === null) return;
+      const description = prompt('Add a short Page description (optional):') || '';
+      try { const id = await window.FaceHUB.api.createPage(name, description); await refreshPageDashboard(id); showToast('Your new Page is ready!'); }
+      catch (error) { showToast(error.message || 'Could not create Page'); }
+    }
+    async function createAnotherChannel() {
+      const name = prompt('Name your new Channel:');
+      if (name === null) return;
+      const description = prompt('Add a short Channel description (optional):') || '';
+      try { const id = await window.FaceHUB.api.createChannel(name, description, true); await refreshChannelDashboard(id); showToast('Your new Channel is ready!'); }
+      catch (error) { showToast(error.message || 'Could not create Channel'); }
+    }
+
+    async function refreshPageDashboard(pageId = state.page?.id) {
+      state.page = await window.FaceHUB.api.loadPageDashboard(pageId);
       renderPageView();
     }
     async function publishPagePost() {
@@ -1890,6 +1906,7 @@
 
       document.getElementById('menu-sub-channel').innerHTML = `
         ${subHeader(ch.name)}
+        <div class="flex items-center gap-2 bg-white dark:bg-fh-darkCard p-3"><select class="flex-1 min-w-0 rounded-xl bg-gray-100 dark:bg-gray-800 p-2 text-xs" onchange="refreshChannelDashboard(this.value)">${(ch.ownedChannels||[]).map(c=>`<option value="${c.id}" ${c.id===ch.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select><button onclick="createAnotherChannel()" class="px-3 py-2 rounded-xl bg-fh-tg text-white text-xs font-bold">+ Create Channel</button></div>
         <div class="bg-fh-tg text-white p-4">
           <p class="font-extrabold text-sm">${esc(ch.name)}</p>
           <p class="text-[11px] opacity-90">${ch.isPublic ? 'Public' : 'Private'} Channel • ${ch.subscriberCount || 0} subscribers</p>
@@ -1908,8 +1925,8 @@
       showToast(`Channel ${pendingChannelMedia.type} attached`);
       event.target.value = '';
     }
-    async function refreshChannelDashboard() {
-      state.channel = await window.FaceHUB.api.loadChannelDashboard();
+    async function refreshChannelDashboard(channelId = state.channel?.id) {
+      state.channel = await window.FaceHUB.api.loadChannelDashboard(channelId);
       renderChannelView();
     }
     async function sendChannelBroadcast() {
