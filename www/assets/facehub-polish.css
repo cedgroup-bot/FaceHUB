@@ -1,0 +1,29 @@
+/* FaceHUB Android visual polish: bundled locally inside the APK. */
+:root { color-scheme: light; --fh-accent:#1877f2; --fh-accent-soft:#eaf2ff; }
+html,body { background:#f3f6fb; overscroll-behavior:none; }
+button,input,textarea,select { font:inherit; }
+button { min-height:40px; touch-action:manipulation; }
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible { outline:3px solid rgba(24,119,242,.35); outline-offset:2px; }
+#app-shell { background:#f3f6fb; }
+#app-header { min-height:58px; box-shadow:0 2px 14px rgba(20,35,60,.05); }
+#app-header input { min-height:38px; }
+#bottom-nav { min-height:64px; padding-top:7px; box-shadow:0 -5px 22px rgba(20,35,60,.07); }
+#bottom-nav .nav-btn { min-height:52px; justify-content:center; border-radius:14px; margin:0 4px; transition:background .18s ease,color .18s ease,transform .18s ease; }
+#bottom-nav .nav-btn:active { transform:scale(.96); }
+#bottom-nav .nav-btn.text-fh-blue { background:var(--fh-accent-soft); }
+#bottom-nav .nav-btn i { font-size:18px; }
+.tab-view { scroll-behavior:smooth; -webkit-overflow-scrolling:touch; }
+#tab-feed > .bg-white, #tab-feed > .dark\\:bg-fh-darkCard { border-radius:16px; }
+#tab-feed { padding:10px 10px 92px; }
+#tab-feed > div, #feed-list > div { margin-bottom:9px; }
+#tab-feed .shadow-sm, #feed-list .shadow-sm { box-shadow:0 3px 14px rgba(24,39,75,.055); }
+#feed-composer-text { min-height:76px; line-height:1.45; }
+#feed-composer-text:focus { background:#fff; }
+#feed-list { padding-bottom:14px; }
+#feed-list > * { border-radius:16px; overflow:hidden; }
+#stories-strip { padding-bottom:3px; }
+img { max-width:100%; }
+input,textarea,select { font-size:16px; }
+#toast { max-width:calc(100% - 32px); white-space:normal; text-align:center; line-height:1.4; }
+@media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation-duration:.01ms!important; transition-duration:.01ms!important; scroll-behavior:auto!important; } }
+@media (min-width:600px) { #app-shell { max-width:480px; } }
