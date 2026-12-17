@@ -584,7 +584,7 @@ export async function uploadPageImage(pageId, kind, file) {
   const { data: membership, error: memberError } = await supabase.from('page_members')
     .select('role').eq('page_id', pageId).eq('user_id', user.id).maybeSingle();
   if (memberError) throw memberError;
-  if (!membership || !['owner', 'admin', 'editor'].includes(membership.role)) {
+  if (!membership || membership.role !== 'owner') {
     throw new Error('You do not have permission to edit this Page.');
   }
   const ext = (file.name.split('.').pop() || 'jpg').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'jpg';
