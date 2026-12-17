@@ -259,13 +259,19 @@ export async function createStory(file, caption = '') {
   if (userError) throw userError;
   const user = userData.user;
   if (!user) throw new Error('Sign in before posting a story.');
-  const path = `${user.id}/stories/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+  if (!file || (!file.type?.startsWith('image/') && !file.type?.startsWith('video/'))) {
+    throw new Error('Choose a valid photo or video for your story.');
+  }
+  if (file.size > 50 * 1024 * 1024) throw new Error('Story media must be 50 MB or smaller.');
+  const safeName = String(file.name || 'story-media').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const path = `${user.id}/stories/${crypto.randomUUID()}-${safeName}`;
   const upload = await supabase.storage.from('facehub-media').upload(path, file, {
-    contentType: file.type || 'application/octet-stream', upsert: false
+    contentType: file.type, upsert: false
   });
   if (upload.error) throw upload.error;
   const { data, error } = await supabase.from('stories').insert({
-    user_id: user.id, media_path: path, caption
+    user_id: user.id, media_path: path, caption: String(caption || '').trim(),
+    expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
   }).select().single();
   if (error) {
     await supabase.storage.from('facehub-media').remove([path]);
