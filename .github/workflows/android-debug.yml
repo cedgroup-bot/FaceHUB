@@ -127,7 +127,8 @@ jobs:
           const fs = require('fs');
           const file = 'android/app/src/main/res/values/styles.xml';
           let xml = fs.readFileSync(file, 'utf8');
-          const appStylePattern = /<style\\s+name="AppTheme\\.NoActionBar"[^>]*>[\\s\\S]*?<\\/style>/;
+
+          const appStylePattern = /<style name="AppTheme.NoActionBar"[^>]*>[\s\S]*?<\/style>/;
           const appStyleMatch = xml.match(appStylePattern);
           if (!appStyleMatch) throw new Error('Could not find AppTheme.NoActionBar in generated styles.xml');
           let appStyle = appStyleMatch[0];
@@ -135,24 +136,11 @@ jobs:
             ['android:windowBackground', '#0755DF'],
             ['android:colorBackground', '#0755DF']
           ]) {
-            const item = new RegExp('<item\\s+name="' + name.replace(/[.*+?^$\\{\\}()|[\\]\\\\]/g, '\\\\          const launchStyle = [
-            '    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">',
-            '        <item name="android:background">#0755DF</item>',
-            '        <item name="windowSplashScreenBackground">#0755DF</item>',
-            '        <item name="windowSplashScreenAnimatedIcon">@drawable/facehub_launcher_foreground</item>',
-            '        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>',
-            '    </style>'
-          ].join('\n');
-          const launchStylePattern = /\s*<style\s+name="AppTheme\.NoActionBarLaunch"[^>]*>[\s\S]*?<\/style>/;
-          if (launchStylePattern.test(xml)) {
-            xml = xml.replace(launchStylePattern, '\n' + launchStyle);
-          } else {
-            xml = xml.replace('</resources>', launchStyle + '\n</resources>');
-          }
-          fs.writeFileSync(file, xml);
-') + '"[^>]*>[\\s\\S]*?<\\/item>');
-            const replacement = '        <item name="' + name + '">' + value + '</item>';
-            appStyle = item.test(appStyle) ? appStyle.replace(item, replacement) : appStyle.replace('</style>', replacement + '\\n    </style>');
+            const itemPattern = new RegExp('<item name="' + name + '">[\\s\\S]*?<\\/item>');
+            const item = '        <item name="' + name + '">' + value + '</item>';
+            appStyle = itemPattern.test(appStyle)
+              ? appStyle.replace(itemPattern, item)
+              : appStyle.replace('</style>', item + '\n    </style>');
           }
           xml = xml.replace(appStylePattern, appStyle);
 
@@ -164,12 +152,12 @@ jobs:
             '        <item name="windowSplashScreenAnimatedIcon">@drawable/facehub_launcher_foreground</item>',
             '        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>',
             '    </style>'
-          ].join('\\n');
-          const launchStylePattern = /\\s*<style\\s+name="AppTheme\\.NoActionBarLaunch"[^>]*>[\\s\\S]*?<\\/style>/;
+          ].join('\n');
+          const launchStylePattern = /\s*<style name="AppTheme\.NoActionBarLaunch"[^>]*>[\s\S]*?<\/style>/;
           if (launchStylePattern.test(xml)) {
-            xml = xml.replace(launchStylePattern, '\\n' + launchStyle);
+            xml = xml.replace(launchStylePattern, '\n' + launchStyle);
           } else {
-            xml = xml.replace('</resources>', launchStyle + '\\n</resources>');
+            xml = xml.replace('</resources>', launchStyle + '\n</resources>');
           }
           fs.writeFileSync(file, xml);
           NODE
