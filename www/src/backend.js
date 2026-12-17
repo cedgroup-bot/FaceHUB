@@ -544,7 +544,7 @@ export async function loadPageDashboard(pageId = null) {
   return {
     id: page.id, ownedPages: ownedPages || [], name: page.name, bio: page.description, themeColor: page.theme_color,
     followers: page.follower_count || 0, reach: [0,0,0,0,0,0,0],
-    roles: [{ name: user.email || 'You', role: membership?.role || 'owner' }],
+    roles: [{ name: user.email || 'You', role: activeRole || 'subscriber' }],
     posts: mappedPosts, isFollowing: !!followed
   };
 }
@@ -598,6 +598,29 @@ export async function unfollowPage(pageId) {
   if (error) throw error;
 }
 
+export async function listPublicChannels() {
+  const { data, error } = await supabase.from('channels')
+    .select('id, name, description, handle, subscriber_count, created_at')
+    .eq('is_public', true).order('subscriber_count', { ascending: false }).limit(50);
+  if (error) throw error;
+  return data || [];
+}
+
+export async function joinPublicChannel(channelId) {
+  const user = await currentFaceHubUser();
+  const { error } = await supabase.from('channel_members')
+    .insert({ channel_id: channelId, user_id: user.id, role: 'subscriber' });
+  if (error && error.code !== '23505') throw error;
+  return loadChannelDashboard(channelId);
+}
+
+export async function leaveChannel(channelId) {
+  const user = await currentFaceHubUser();
+  const { error } = await supabase.from('channel_members').delete()
+    .eq('channel_id', channelId).eq('user_id', user.id);
+  if (error) throw error;
+}
+
 export async function createChannel(name, description = '', isPublic = true) {
   const user = await currentFaceHubUser();
   const cleanName = String(name || '').trim();
@@ -617,7 +640,7 @@ export async function loadChannelDashboard(channelId = null) {
   const { data: ownedChannels, error: listError } = await supabase.from('channels').select('id, name').eq('created_by', user.id).order('created_at', { ascending: true });
   if (listError) throw listError;
   let { data: channel, error } = await supabase.from('channels').select('id, name, description, is_public, handle, subscriber_count, sign_messages, created_at')
-    .eq('created_by', user.id).eq('id', channelId || (ownedChannels || [])[0]?.id || '00000000-0000-0000-0000-000000000000').maybeSingle();
+    .eq('id', channelId || (ownedChannels || [])[0]?.id || '00000000-0000-0000-0000-000000000000').maybeSingle();
   if (error) throw error;
   if (!channel) {
     return { id: null, ownedChannels: ownedChannels || [], name: '', handle: '', description: '', isPublic: true, subscribers: [], subscriberCount: 0, messages: [], signMessages: true, silentDefault: false, role: '' };
@@ -630,10 +653,13 @@ export async function loadChannelDashboard(channelId = null) {
   ]);
   if (messagesError) throw messagesError;
   if (membershipError) throw membershipError;
-  if (!membership) {
-    const added = await supabase.from('channel_members').insert({ channel_id: channel.id, user_id: user.id, role: 'owner' });
+  let activeRole = membership?.role || null;
+  if (!membership && channel.is_public) {
+    const added = await supabase.from('channel_members').insert({ channel_id: channel.id, user_id: user.id, role: 'subscriber' });
     if (added.error && added.error.code !== '23505') throw added.error;
+    activeRole = 'subscriber';
   }
+  if (!membership && !channel.is_public) throw new Error('This is a private channel. Use a valid invite link to join.');
   const authorIds = [...new Set((messages || []).map(message => message.author_id))];
   const { data: authorProfiles, error: authorProfilesError } = authorIds.length
     ? await supabase.from('profiles').select('id, display_name').in('id', authorIds)
@@ -659,7 +685,7 @@ export async function loadChannelDashboard(channelId = null) {
   return {
     id: channel.id, ownedChannels: ownedChannels || [], name: channel.name, handle: channel.handle || channel.id,
     description: channel.description, isPublic: channel.is_public,
-    subscribers: [{ name: user.email || 'You', role: membership?.role || 'owner' }],
+    subscribers: [{ name: user.email || 'You', role: activeRole || 'subscriber' }],
     subscriberCount: channel.subscriber_count || 0, messages: mapped,
     signMessages: channel.sign_messages !== false, silentDefault: false, role: membership?.role || 'owner'
   };
