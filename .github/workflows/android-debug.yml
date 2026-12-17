@@ -30,6 +30,29 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Add Android platform
         run: npx cap add android
+      - name: Apply FaceHUB Android launcher icon and native splash
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v convert >/dev/null || (sudo apt-get update && sudo apt-get install -y imagemagick)
+          mkdir -p /tmp/facehub-brand
+          convert -background none www/assets/facehub-icon.svg -resize 512x512 /tmp/facehub-brand/icon.png
+          convert -background '#0755df' www/assets/facehub-splash.svg -resize 1080x1920^ -gravity center -extent 1080x1920 android/app/src/main/res/drawable/splash.png
+          for dir in android/app/src/main/res/mipmap-*; do
+            [ -d "$dir" ] || continue
+            case "$(basename "$dir")" in
+              *-ldpi) size=36 ;;
+              *-mdpi) size=48 ;;
+              *-hdpi) size=72 ;;
+              *-xhdpi) size=96 ;;
+              *-xxhdpi) size=144 ;;
+              *-xxxhdpi) size=192 ;;
+              *) continue ;;
+            esac
+            convert /tmp/facehub-brand/icon.png -resize "${size}x${size}" "$dir/ic_launcher.png"
+            convert /tmp/facehub-brand/icon.png -resize "${size}x${size}" "$dir/ic_launcher_round.png"
+          done
+          echo "FaceHUB launcher icon and native splash assets generated."
       - name: Set Android app version
         id: app_version
         shell: bash
