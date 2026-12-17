@@ -506,6 +506,10 @@ export async function loadPageDashboard() {
   if (postsError) throw postsError;
   if (membershipError) throw membershipError;
   if (followedError) throw followedError;
+  if (!membership) {
+    const added = await supabase.from('page_members').insert({ page_id: page.id, user_id: user.id, role: 'owner' });
+    if (added.error && added.error.code !== '23505') throw added.error;
+  }
   const mappedPosts = await Promise.all((posts || []).map(async post => ({
     id: post.id, text: post.body, pinned: post.pinned,
     time: new Date(post.created_at).toLocaleString(), reposts: 0, bookmarked: false,
@@ -601,6 +605,16 @@ export async function loadChannelDashboard() {
   ]);
   if (messagesError) throw messagesError;
   if (membershipError) throw membershipError;
+  if (!membership) {
+    const added = await supabase.from('channel_members').insert({ channel_id: channel.id, user_id: user.id, role: 'owner' });
+    if (added.error && added.error.code !== '23505') throw added.error;
+  }
+  const authorIds = [...new Set((messages || []).map(message => message.author_id))];
+  const { data: authorProfiles, error: authorProfilesError } = authorIds.length
+    ? await supabase.from('profiles').select('id, display_name').in('id', authorIds)
+    : { data: [], error: null };
+  if (authorProfilesError) throw authorProfilesError;
+  const authorById = new Map((authorProfiles || []).map(profile => [profile.id, profile.display_name]));
   const messageIds = (messages || []).filter(message => message.message_type === 'poll').map(message => message.id);
   const { data: votes, error: votesError } = messageIds.length
     ? await supabase.from('channel_poll_votes').select('message_id, option_index').eq('user_id', user.id).in('message_id', messageIds)
@@ -608,7 +622,7 @@ export async function loadChannelDashboard() {
   if (votesError) throw votesError;
   const voteByMessage = new Map((votes || []).map(vote => [vote.message_id, vote.option_index]));
   const mapped = await Promise.all((messages || []).map(async message => ({
-    id: message.id, type: message.message_type, author: message.signed_author ? 'Channel Admin' : '',
+    id: message.id, type: message.message_type, author: message.signed_author ? (authorById.get(message.author_id) || 'Channel Admin') : '',
     time: new Date(message.created_at).toLocaleString(), text: message.body,
     question: message.body, options: message.poll_options || [],
     votedIndex: voteByMessage.has(message.id) ? voteByMessage.get(message.id) : null,
@@ -665,9 +679,10 @@ export async function createChannelPoll(channelId, question, options) {
 
 export async function voteChannelPoll(messageId, optionIndex) {
   const user = await currentFaceHubUser();
-  const { error } = await supabase.from('channel_poll_votes').upsert({
+  const { error } = await supabase.from('channel_poll_votes').insert({
     message_id: messageId, user_id: user.id, option_index: optionIndex
-  }, { onConflict: 'message_id,user_id' });
+  });
+  if (error?.code === '23505') throw new Error('You have already voted in this poll.');
   if (error) throw error;
 }
 
