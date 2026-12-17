@@ -1784,7 +1784,7 @@
 
       document.getElementById('menu-sub-channel').innerHTML = `
         ${subHeader(ch.name)}
-        <div class="flex items-center gap-2 bg-white dark:bg-fh-darkCard p-3"><select class="flex-1 min-w-0 rounded-xl bg-gray-100 dark:bg-gray-800 p-2 text-xs" onchange="refreshChannelDashboard(this.value)">${(ch.ownedChannels||[]).map(c=>`<option value="${c.id}" ${c.id===ch.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select><button onclick="createAnotherChannel()" class="px-3 py-2 rounded-xl bg-fh-tg text-white text-xs font-bold">+ Create Channel</button></div>
+        <div class="flex items-center gap-2 bg-white dark:bg-fh-darkCard p-3"><select class="flex-1 min-w-0 rounded-xl bg-gray-100 dark:bg-gray-800 p-2 text-xs" onchange="openChannelDashboard(this.value)">${(ch.ownedChannels||[]).map(c=>`<option value="${c.id}" ${c.id===ch.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select><button onclick="createAnotherChannel()" class="px-3 py-2 rounded-xl bg-fh-tg text-white text-xs font-bold">+ Create Channel</button></div>
         <div class="bg-fh-tg text-white p-4">
           <p class="font-extrabold text-sm">${esc(ch.name)}</p>
           <p class="text-[11px] opacity-90">${ch.isPublic ? 'Public' : 'Private'} Channel • ${ch.subscriberCount || 0} subscribers</p>
@@ -1803,9 +1803,23 @@
       showToast(`Channel ${pendingChannelMedia.type} attached`);
       event.target.value = '';
     }
+    async function openChannelDashboard(channelId) {
+      if (!channelId) return showToast('Choose a Channel to open');
+      try {
+        await refreshChannelDashboard(channelId);
+        channelTab = 'feed';
+        renderChannelView();
+      } catch (error) {
+        showToast(error.message || 'Could not open this Channel');
+      }
+    }
     async function refreshChannelDashboard(channelId = state.channel?.id) {
-      state.channel = await window.FaceHUB.api.loadChannelDashboard(channelId);
+      const requestedId = channelId || null;
+      const dashboard = await window.FaceHUB.api.loadChannelDashboard(requestedId);
+      if (requestedId && dashboard.id !== requestedId) throw new Error('This Channel could not be found or you no longer have access.');
+      state.channel = dashboard;
       renderChannelView();
+      return dashboard;
     }
     async function sendChannelBroadcast() {
       const text = document.getElementById('tg-compose-text').value.trim();
