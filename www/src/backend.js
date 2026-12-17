@@ -515,7 +515,7 @@ export async function loadPageDashboard(pageId = null) {
   const user = await currentFaceHubUser();
   const { data: ownedPages, error: listError } = await supabase.from('pages').select('id, name').eq('created_by', user.id).order('created_at', { ascending: true });
   if (listError) throw listError;
-  let { data: page, error } = await supabase.from('pages').select('id, name, description, theme_color, follower_count, created_at')
+  let { data: page, error } = await supabase.from('pages').select('id, name, description, theme_color, follower_count, avatar_url, cover_url, created_at')
     .eq('created_by', user.id).eq('id', pageId || (ownedPages || [])[0]?.id || '00000000-0000-0000-0000-000000000000').maybeSingle();
   if (error) throw error;
   if (!page) {
@@ -542,7 +542,7 @@ export async function loadPageDashboard(pageId = null) {
     } : null
   })));
   return {
-    id: page.id, ownedPages: ownedPages || [], name: page.name, bio: page.description, themeColor: page.theme_color,
+    id: page.id, ownedPages: ownedPages || [], name: page.name, bio: page.description, themeColor: page.theme_color, avatar_url: page.avatar_url, cover_url: page.cover_url,
     followers: page.follower_count || 0, reach: [0,0,0,0,0,0,0],
     roles: [{ name: user.email || 'You', role: membership?.role || 'owner' }],
     posts: mappedPosts, isFollowing: !!followed
@@ -568,10 +568,39 @@ export async function updatePageSettings(pageId, fields) {
   if (typeof fields.name === 'string') patch.name = fields.name.trim();
   if (typeof fields.description === 'string') patch.description = fields.description.trim();
   if (typeof fields.themeColor === 'string' && /^#[0-9a-f]{6}$/i.test(fields.themeColor)) patch.theme_color = fields.themeColor;
+  if (typeof fields.avatar_url === 'string') patch.avatar_url = fields.avatar_url;
+  if (typeof fields.cover_url === 'string') patch.cover_url = fields.cover_url;
   const { data, error } = await supabase.from('pages').update(patch)
     .eq('id', pageId).select('id, name, description, theme_color, follower_count').single();
   if (error) throw error;
   return data;
+}
+
+export async function uploadPageImage(pageId, kind, file) {
+  const user = await currentFaceHubUser();
+  if (!['avatar', 'cover'].includes(kind)) throw new Error('Invalid Page image type.');
+  if (!file || !file.type?.startsWith('image/')) throw new Error('Choose an image file.');
+  if (file.size > 10 * 1024 * 1024) throw new Error('Page images must be 10 MB or smaller.');
+  const { data: membership, error: memberError } = await supabase.from('page_members')
+    .select('role').eq('page_id', pageId).eq('user_id', user.id).maybeSingle();
+  if (memberError) throw memberError;
+  if (!membership || !['owner', 'admin', 'editor'].includes(membership.role)) {
+    throw new Error('You do not have permission to edit this Page.');
+  }
+  const ext = (file.name.split('.').pop() || 'jpg').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'jpg';
+  const path = `${user.id}/pages/${pageId}/${kind}-${crypto.randomUUID()}.${ext}`;
+  const { error: uploadError } = await supabase.storage.from('facehub-avatars').upload(path, file, {
+    contentType: file.type, upsert: false
+  });
+  if (uploadError) throw uploadError;
+  const { data } = supabase.storage.from('facehub-avatars').getPublicUrl(path);
+  const field = kind === 'cover' ? 'cover_url' : 'avatar_url';
+  const { error: updateError } = await supabase.from('pages').update({ [field]: data.publicUrl }).eq('id', pageId);
+  if (updateError) {
+    await supabase.storage.from('facehub-avatars').remove([path]);
+    throw updateError;
+  }
+  return data.publicUrl;
 }
 
 export async function setPagePostPinned(postId, pinned) {
