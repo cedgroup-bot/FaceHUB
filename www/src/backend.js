@@ -29,6 +29,16 @@ export async function signUp({ email, password, displayName }) {
   return data;
 }
 
+export async function sendPasswordReset(email) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!normalizedEmail) throw new Error('Enter your email address first.');
+  const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+    redirectTo: 'https://cedgroup-bot.github.io/FaceHUB/'
+  });
+  if (error) throw error;
+  return true;
+}
+
 export async function signIn({ email, password }) {
   const { data, error } = await supabase.auth.signInWithPassword({
     email: email.trim().toLowerCase(), password
