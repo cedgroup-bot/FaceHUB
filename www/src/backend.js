@@ -544,7 +544,7 @@ export async function loadPageDashboard(pageId = null) {
   return {
     id: page.id, ownedPages: ownedPages || [], name: page.name, bio: page.description, themeColor: page.theme_color,
     followers: page.follower_count || 0, reach: [0,0,0,0,0,0,0],
-    roles: [{ name: user.email || 'You', role: activeRole || 'subscriber' }],
+    roles: [{ name: user.email || 'You', role: membership?.role || 'owner' }],
     posts: mappedPosts, isFollowing: !!followed
   };
 }
