@@ -343,10 +343,7 @@
         </div>
       </div>
       <div class="relative flex-1 flex items-center justify-center overflow-hidden">
-        <div id="story-viewer-media" class="w-full h-full flex items-center justify-center"></div>
-        <!-- Tap zones -->
-        <button onclick="prevStory()" class="absolute left-0 top-0 bottom-0 w-1/3" aria-label="Previous story"></button>
-        <button onclick="nextStory()" class="absolute right-0 top-0 bottom-0 w-1/3" aria-label="Next story"></button>
+        <div id="story-viewer-media" onclick="handleStoryTap(event)" class="w-full h-full flex items-center justify-center"></div>
       </div>
     </div>
 
@@ -783,15 +780,22 @@
     }
 
     async function addStory(event) {
-      const file = event.target.files && event.target.files[0];
+      const input = event.target;
+      const file = input.files && input.files[0];
       if (!file) return;
+      const allowed = file.type.startsWith('image/') || file.type.startsWith('video/');
+      if (!allowed) { showToast('Choose a photo or video for your story'); input.value = ''; return; }
+      if (file.size > 50 * 1024 * 1024) { showToast('Story media must be 50 MB or smaller'); input.value = ''; return; }
+      const label = document.querySelector('#stories-strip label');
+      if (label) label.classList.add('opacity-50', 'pointer-events-none');
       try {
+        if (!window.FaceHUB?.runtime?.session) throw new Error('Sign in before posting a story.');
         await window.FaceHUB.api.createStory(file);
         state.stories = await window.FaceHUB.api.loadStories();
         renderStories();
-        showToast('Story shared online!');
+        showToast('Your story is now live for 24 hours.');
       } catch (error) { showToast(error.message || 'Could not upload story'); }
-      finally { event.target.value = ''; }
+      finally { input.value = ''; if (label) label.classList.remove('opacity-50', 'pointer-events-none'); }
     }
 
     let currentStoryIdx = 0;
@@ -799,41 +803,52 @@
 
     function openStoryViewer(idx) {
       if (!storyDisplayList.length) storyDisplayList = state.stories || [];
-      if (!storyDisplayList.length) return;
+      if (!storyDisplayList.length || idx < 0 || idx >= storyDisplayList.length) return;
       currentStoryIdx = idx;
-      const viewer = document.getElementById('story-viewer');
-      viewer.classList.remove('hidden');
+      document.getElementById('story-viewer').classList.remove('hidden');
       renderCurrentStory();
     }
 
     function renderCurrentStory() {
       const s = storyDisplayList[currentStoryIdx];
-      if (!s) return closeStoryViewer();
+      if (!s || !s.media?.url) return closeStoryViewer();
       document.getElementById('story-viewer-avatar').src = s.avatar || DEFAULT_AVATAR;
-      document.getElementById('story-viewer-name').textContent = s.author;
-      document.getElementById('story-viewer-time').textContent = s.time;
+      document.getElementById('story-viewer-name').textContent = s.author || 'FaceHUB member';
+      document.getElementById('story-viewer-time').textContent = s.time || '';
       const box = document.getElementById('story-viewer-media');
       box.innerHTML = s.media.type === 'video'
-        ? `<video src="${s.media.url}" autoplay playsinline controls class="w-full h-full object-contain"></video>`
-        : `<img src="${s.media.url}" onerror="this.src='https://placehold.co/400x700/1877F2/FFFFFF?text=Story'" class="w-full h-full object-contain" />`;
+        ? `<video src="${s.media.url}" autoplay playsinline controls onended="nextStory()" onerror="showToast('Story video could not be played')" class="w-full h-full object-contain"></video>`
+        : `<img src="${s.media.url}" onerror="showToast('Story photo could not be loaded')" class="w-full h-full object-contain" />`;
       const bar = document.getElementById('story-progress-bar');
       bar.classList.remove('story-bar-anim');
+      bar.style.animationDuration = s.media.type === 'video' ? '0s' : '5s';
       void bar.offsetWidth;
-      bar.classList.add('story-bar-anim');
-      clearTimeout(storyTimeout);
-      storyTimeout = setTimeout(nextStory, 5000);
-    }
-
-    function nextStory() {
-      if (currentStoryIdx < storyDisplayList.length - 1) {
-        currentStoryIdx++;
-        renderCurrentStory();
+      if (s.media.type !== 'video') {
+        bar.classList.add('story-bar-anim');
+        clearTimeout(storyTimeout);
+        storyTimeout = setTimeout(nextStory, 5000);
       } else {
-        closeStoryViewer();
+        clearTimeout(storyTimeout);
       }
     }
 
+    function handleStoryTap(event) {
+      if (event.target.closest('video, button')) return;
+      const bounds = event.currentTarget.getBoundingClientRect();
+      if (event.clientX < bounds.left + bounds.width * 0.35) prevStory();
+      else nextStory();
+    }
+
+    function nextStory() {
+      clearTimeout(storyTimeout);
+      if (currentStoryIdx < storyDisplayList.length - 1) {
+        currentStoryIdx++;
+        renderCurrentStory();
+      } else closeStoryViewer();
+    }
+
     function prevStory() {
+      clearTimeout(storyTimeout);
       if (currentStoryIdx > 0) {
         currentStoryIdx--;
         renderCurrentStory();
@@ -842,6 +857,10 @@
 
     function closeStoryViewer() {
       clearTimeout(storyTimeout);
+      const box = document.getElementById('story-viewer-media');
+      const video = box?.querySelector('video');
+      if (video) { video.pause(); video.removeAttribute('src'); video.load(); }
+      if (box) box.innerHTML = '';
       document.getElementById('story-viewer').classList.add('hidden');
     }
 
