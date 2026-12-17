@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#064bd8"/><stop offset=".5" stop-color="#087bfa"/><stop offset="1" stop-color="#2022bd"/></linearGradient><radialGradient id="glow"><stop stop-color="#42d8ff" stop-opacity=".45"/><stop offset="1" stop-color="#42d8ff" stop-opacity="0"/></radialGradient></defs>
+<rect width="1080" height="1920" fill="url(#bg)"/><circle cx="860" cy="390" r="620" fill="url(#glow)"/><path d="M0 1450Q360 1240 660 1460t420-20v480H0Z" fill="#fff" opacity=".055"/>
+<g transform="translate(284 475) scale(1)"><rect width="512" height="512" rx="116" fill="#fff" fill-opacity=".12"/><path d="M178 430V245h-47v-66h47v-39c0-75 42-112 112-112 25 0 48 2 61 5v66h-39c-30 0-39 15-39 38v42h75l-10 66h-65v185Z" fill="#fff"/><circle cx="357" cy="246" r="27" fill="#fff"/><circle cx="410" cy="275" r="21" fill="#dceeff"/><circle cx="317" cy="282" r="19" fill="#fff"/><path d="M286 376c4-51 34-80 72-80s67 29 72 80Z" fill="#fff"/><path d="M115 420c84 48 235 33 318-52-48 93-198 145-318 52Z" fill="#fff"/></g>
+<text x="540" y="1130" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="104" font-weight="800" fill="#fff" letter-spacing="-4">FaceHUB</text>
+<text x="540" y="1195" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="34" font-weight="600" fill="#e3f2ff">Connect · Share · Belong</text>
+<circle cx="540" cy="1510" r="25" fill="none" stroke="#fff" stroke-width="9" stroke-opacity=".35"/><path d="M540 1485a25 25 0 0 1 25 25" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/>
+<text x="540" y="1580" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="27" fill="#eaf5ff">Loading your experience…</text>
+</svg>
