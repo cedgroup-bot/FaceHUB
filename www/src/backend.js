@@ -616,7 +616,7 @@ export async function loadChannelDashboard(channelId = null) {
   const user = await currentFaceHubUser();
   const { data: ownedChannels, error: listError } = await supabase.from('channels').select('id, name').eq('created_by', user.id).order('created_at', { ascending: true });
   if (listError) throw listError;
-  let { data: channel, error } = await supabase.from('channels').select('id, name, description, is_public, handle, subscriber_count, created_at')
+  let { data: channel, error } = await supabase.from('channels').select('id, name, description, is_public, handle, subscriber_count, sign_messages, created_at')
     .eq('created_by', user.id).eq('id', channelId || (ownedChannels || [])[0]?.id || '00000000-0000-0000-0000-000000000000').maybeSingle();
   if (error) throw error;
   if (!channel) {
@@ -661,7 +661,7 @@ export async function loadChannelDashboard(channelId = null) {
     description: channel.description, isPublic: channel.is_public,
     subscribers: [{ name: user.email || 'You', role: membership?.role || 'owner' }],
     subscriberCount: channel.subscriber_count || 0, messages: mapped,
-    signMessages: true, silentDefault: false, role: membership?.role || 'owner'
+    signMessages: channel.sign_messages !== false, silentDefault: false, role: membership?.role || 'owner'
   };
 }
 
@@ -670,8 +670,9 @@ export async function updateChannelSettings(channelId, fields) {
   if (typeof fields.name === 'string') patch.name = fields.name.trim();
   if (typeof fields.description === 'string') patch.description = fields.description.trim();
   if (typeof fields.isPublic === 'boolean') patch.is_public = fields.isPublic;
+  if (typeof fields.signMessages === 'boolean') patch.sign_messages = fields.signMessages;
   const { data, error } = await supabase.from('channels').update(patch)
-    .eq('id', channelId).select('id, name, description, is_public, handle, subscriber_count').single();
+    .eq('id', channelId).select('id, name, description, is_public, handle, subscriber_count, sign_messages').single();
   if (error) throw error;
   return data;
 }
@@ -723,6 +724,13 @@ export async function setChannelMessagePinned(channelId, messageId, pinned) {
 
 export async function deleteChannelMessage(messageId) {
   const { error } = await supabase.from('channel_messages').delete().eq('id', messageId);
+  if (error) throw error;
+}
+
+export async function updateChannelMessage(messageId, body) {
+  const cleanBody = String(body || '').trim();
+  if (!cleanBody || cleanBody.length > 10000) throw new Error('Message must be between 1 and 10,000 characters.');
+  const { error } = await supabase.from('channel_messages').update({ body: cleanBody }).eq('id', messageId);
   if (error) throw error;
 }
 
