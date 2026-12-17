@@ -1619,6 +1619,13 @@
               <input id="pg-edit-color" type="color" value="${pg.themeColor}" class="w-8 h-8 rounded cursor-pointer border-0" />
             </div>
             <button onclick="savePageSettings()" class="w-full py-2 rounded-xl text-white text-xs font-bold" style="background:${pg.themeColor}">Save Page Settings</button>
+            <div class="pt-3 border-t border-gray-100 dark:border-fh-darkBorder space-y-3">
+              <h4 class="text-xs font-bold">Page photos</h4>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="rounded-xl border border-gray-200 dark:border-fh-darkBorder p-3 text-center text-xs font-semibold cursor-pointer"> <i class="fa-solid fa-camera mr-1 text-fh-blue"></i> Change profile photo <input type="file" accept="image/*" class="hidden" onchange="uploadPageBranding(event,'avatar')" /></label>
+                <label class="rounded-xl border border-gray-200 dark:border-fh-darkBorder p-3 text-center text-xs font-semibold cursor-pointer"> <i class="fa-solid fa-image mr-1 text-fh-blue"></i> Change cover photo <input type="file" accept="image/*" class="hidden" onchange="uploadPageBranding(event,'cover')" /></label>
+              </div>
+            </div>
             <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder space-y-1.5">
               <p class="text-xs font-bold">Admin Roles</p>
               ${pg.roles.map(r => `<div class="flex justify-between text-xs"><span>${esc(r.name)}</span><span class="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-[10px] font-bold">${esc(r.role)}</span></div>`).join('')}
@@ -1629,9 +1636,16 @@
       document.getElementById('menu-sub-page').innerHTML = `
         ${subHeader('Page Dashboard')}
         <div class="flex items-center gap-2 bg-white dark:bg-fh-darkCard p-3"><select class="flex-1 min-w-0 rounded-xl bg-gray-100 dark:bg-gray-800 p-2 text-xs" onchange="refreshPageDashboard(this.value)">${(pg.ownedPages||[]).map(p=>`<option value="${p.id}" ${p.id===pg.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select><button onclick="createAnotherPage()" class="px-3 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">+ Create Page</button></div>
-        <div class="p-4 text-white" style="background:${pg.themeColor}">
-          <h3 class="text-base font-extrabold">${esc(pg.name)}</h3>
-          <p class="text-[11px] opacity-90">${esc(pg.category)} • ${pg.followers.toLocaleString()} followers</p>
+        <div class="bg-white dark:bg-fh-darkCard">
+          <div class="relative h-36 bg-gray-200 dark:bg-gray-800">
+            <img src="${pg.cover || DEFAULT_COVER}" onerror="this.src='${DEFAULT_COVER}'" class="w-full h-full object-cover" />
+            <div class="absolute -bottom-7 left-4"><img src="${pg.avatar || DEFAULT_AVATAR}" onerror="this.src='${DEFAULT_AVATAR}'" class="w-16 h-16 rounded-full object-cover border-4 border-white dark:border-fh-darkCard shadow" /></div>
+          </div>
+          <div class="pt-9 px-4 pb-3" style="border-top:3px solid ${pg.themeColor}">
+            <h3 class="text-base font-extrabold">${esc(pg.name)}</h3>
+            <p class="text-[11px] text-gray-500">${pg.followers.toLocaleString()} followers</p>
+            <p class="text-xs mt-1">${esc(pg.bio || '')}</p>
+          </div>
         </div>
         <div class="bg-white dark:bg-fh-darkCard flex border-b border-gray-200 dark:border-fh-darkBorder text-xs font-bold">
           ${['posts','insights','manage'].map(t => `<button onclick="pageTab='${t}'; renderPageView()" class="flex-1 py-2.5 capitalize border-b-2 ${pageTab===t ? 'border-fh-blue text-fh-blue' : 'border-transparent text-gray-500'}">${t}</button>`).join('')}
@@ -1691,6 +1705,18 @@
         showToast('Page post deleted');
       } catch (error) { showToast(error.message || 'Could not delete Page post'); }
     }
+    async function uploadPageBranding(event, kind) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      try {
+        const url = await window.FaceHUB.api.uploadPageBranding(state.page.id, file, kind);
+        if (kind === 'avatar') state.page.avatar = url; else state.page.cover = url;
+        renderPageView();
+        showToast(kind === 'avatar' ? 'Page profile photo updated' : 'Page cover photo updated');
+      } catch (error) { showToast(error.message || 'Could not update Page photo'); }
+      finally { event.target.value = ''; }
+    }
+
     async function savePageSettings() {
       try {
         const page = await window.FaceHUB.api.updatePageSettings(state.page.id, {
