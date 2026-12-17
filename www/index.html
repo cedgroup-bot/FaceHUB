@@ -2043,7 +2043,9 @@
         state.channel.messages = [];
         syncProfileRefs();
         await faceHubRefreshFeed();
+        if (sessionRevision !== faceHubSessionRevision) return;
         state.stories = await window.FaceHUB.api.loadStories();
+        if (sessionRevision !== faceHubSessionRevision) return;
         state.notifications = (await window.FaceHUB.api.loadNotifications()).map(n => ({
           id: n.id, text: `${n.actor} ${n.body}`, time: n.time, read: n.read,
           target: n.kind === 'message' ? 'messenger' : 'feed'
