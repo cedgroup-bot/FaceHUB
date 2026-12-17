@@ -73,10 +73,14 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
   const currentUserId = currentUserData.user?.id;
 
   const authorIds = [...new Set(posts.map(post => post.author_id))];
-  const { data: profiles, error: profileError } = await supabase.from('profiles')
-    .select('id, display_name, avatar_url').in('id', authorIds);
+  const [{ data: profiles, error: profileError }, { data: follows, error: followsError }] = await Promise.all([
+    supabase.from('profiles').select('id, display_name, avatar_url').in('id', authorIds),
+    supabase.from('follows').select('following_id').eq('follower_id', currentUserId)
+  ]);
   if (profileError) throw profileError;
+  if (followsError) throw followsError;
   const profileById = new Map((profiles || []).map(profile => [profile.id, profile]));
+  const followingIds = new Set((follows || []).map(row => row.following_id));
 
   return await Promise.all(posts.map(async post => {
     const author = profileById.get(post.author_id);
@@ -104,7 +108,8 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       isOwn: false,
       comments: post.comments || [],
       visibility: post.visibility,
-      authorId: post.author_id
+      authorId: post.author_id,
+      followed: followingIds.has(post.author_id)
     };
   }));
 }
