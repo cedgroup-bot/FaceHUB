@@ -103,10 +103,11 @@ jobs:
             '        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>',
             '    </style>'
           ].join('\n');
-          if (!xml.includes('name="AppTheme.NoActionBarLaunch"')) {
-            xml = xml.replace('</resources>', launchStyle + '\n</resources>');
+          const launchStylePattern = /\s*<style\s+name="AppTheme\.NoActionBarLaunch"[^>]*>[\s\S]*?<\/style>/;
+          if (launchStylePattern.test(xml)) {
+            xml = xml.replace(launchStylePattern, '\n' + launchStyle);
           } else {
-            throw new Error('Launch theme already exists; refusing duplicate style.');
+            xml = xml.replace('</resources>', launchStyle + '\n</resources>');
           }
           fs.writeFileSync(file, xml);
           NODE
