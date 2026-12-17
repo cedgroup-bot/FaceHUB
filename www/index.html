@@ -1524,8 +1524,8 @@
       document.getElementById(`menu-sub-${sub}`).classList.remove('hidden');
       if (sub === 'profile') { if (opt) profileTab = opt; renderProfileView(); }
       if (sub === 'notif') renderNotifView();
-      if (sub === 'page') renderPageView();
-      if (sub === 'channel') renderChannelView();
+      if (sub === 'page') { renderPageView(); refreshPageDashboard().catch(error => showToast(error.message || 'Pages are not ready yet')); }
+      if (sub === 'channel') { renderChannelView(); refreshChannelDashboard().catch(error => showToast(error.message || 'Channels are not ready yet')); }
     }
 
     function subHeader(title, rightHtml = '') {
@@ -2126,8 +2126,6 @@
         state.page.posts = [];
         state.channel.messages = [];
         syncProfileRefs();
-        state.page = await window.FaceHUB.api.loadPageDashboard();
-        state.channel = await window.FaceHUB.api.loadChannelDashboard();
         await faceHubRefreshFeed();
         state.stories = await window.FaceHUB.api.loadStories();
         state.notifications = (await window.FaceHUB.api.loadNotifications()).map(n => ({
@@ -2135,6 +2133,10 @@
           target: n.kind === 'message' ? 'messenger' : 'feed'
         }));
         await faceHubLoadConversations();
+        try { state.page = await window.FaceHUB.api.loadPageDashboard(); }
+        catch (pageError) { console.warn('[FaceHUB] Pages migration pending:', pageError); }
+        try { state.channel = await window.FaceHUB.api.loadChannelDashboard(); }
+        catch (channelError) { console.warn('[FaceHUB] Channels migration pending:', channelError); }
         renderStories();
         renderNotifView();
         renderChatsList();
