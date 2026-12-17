@@ -54,7 +54,7 @@ export async function ensureProfile(user, fallbackName = '') {
 
 export async function getProfile(userId) {
   const { data, error } = await supabase.from('profiles')
-    .select('id, display_name, bio, avatar_url, cover_url, location, website')
+    .select('id, display_name, bio, avatar_url, cover_url, location, website, created_at')
     .eq('id', userId).maybeSingle();
   if (error) throw error;
   return data;
