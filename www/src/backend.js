@@ -502,7 +502,7 @@ export async function loadPageDashboard(pageId = null) {
   const user = await currentFaceHubUser();
   const { data: ownedPages, error: listError } = await supabase.from('pages').select('id, name').eq('created_by', user.id).order('created_at', { ascending: true });
   if (listError) throw listError;
-  let { data: page, error } = await supabase.from('pages').select('id, name, description, theme_color, follower_count, created_at')
+  let { data: page, error } = await supabase.from('pages').select('id, created_by, name, description, theme_color, follower_count, avatar_path, cover_path, created_at')
     .eq('created_by', user.id).eq('id', pageId || (ownedPages || [])[0]?.id || '00000000-0000-0000-0000-000000000000').maybeSingle();
   if (error) throw error;
   if (!page) {
@@ -529,7 +529,8 @@ export async function loadPageDashboard(pageId = null) {
     } : null
   })));
   return {
-    id: page.id, ownedPages: ownedPages || [], name: page.name, bio: page.description, themeColor: page.theme_color,
+    id: page.id, createdBy: page.created_by, ownedPages: ownedPages || [], name: page.name, bio: page.description, themeColor: page.theme_color,
+    avatar: page.avatar_path ? await signedSocialMedia(page.avatar_path) : '', cover: page.cover_path ? await signedSocialMedia(page.cover_path) : '',
     followers: page.follower_count || 0, reach: [0,0,0,0,0,0,0],
     roles: [{ name: user.email || 'You', role: membership?.role || 'owner' }],
     posts: mappedPosts, isFollowing: !!followed
@@ -559,6 +560,18 @@ export async function updatePageSettings(pageId, fields) {
     .eq('id', pageId).select('id, name, description, theme_color, follower_count').single();
   if (error) throw error;
   return data;
+}
+
+export async function uploadPageBranding(pageId, file, kind = 'avatar') {
+  const user = await currentFaceHubUser();
+  if (!file || !file.type.startsWith('image/')) throw new Error('Choose an image file.');
+  if (!['avatar','cover'].includes(kind)) throw new Error('Invalid Page image type.');
+  const media = await uploadSocialMedia(user, 'page-branding', pageId, file);
+  const field = kind === 'cover' ? 'cover_path' : 'avatar_path';
+  const { error } = await supabase.from('pages').update({ [field]: media.path })
+    .eq('id', pageId).eq('created_by', user.id).select('id').single();
+  if (error) { await supabase.storage.from('facehub-media').remove([media.path]); throw error; }
+  return await signedSocialMedia(media.path);
 }
 
 export async function setPagePostPinned(postId, pinned) {
