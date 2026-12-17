@@ -2150,11 +2150,14 @@
         updateBadges();
       } catch (error) {
         if (sessionRevision !== faceHubSessionRevision) return;
-        document.body.classList.remove('facehub-authenticated');
-        if (login) login.classList.remove('hidden');
-        const errorEl = document.getElementById('login-error');
-        if (errorEl) { errorEl.textContent = error.message || 'Could not load your FaceHUB account. Check your connection and try again.'; errorEl.classList.remove('hidden'); }
-        showToast(error.message || 'Could not load your FaceHUB account');
+        // A data/profile request failure is not an authentication failure.
+        // Keep the valid Supabase session and authenticated shell; never send
+        // users back to the login screen just because the network/API is down.
+        state.loggedIn = true;
+        document.body.classList.add('facehub-authenticated');
+        if (login) login.classList.add('hidden');
+        console.error('[FaceHUB] Account data loading failed; session retained:', error);
+        showToast(error.message || 'Some account data could not load. Check your connection and refresh.');
       }
     }
 
