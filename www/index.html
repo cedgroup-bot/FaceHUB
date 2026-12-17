@@ -794,11 +794,36 @@
     document.getElementById('story-photo-file').addEventListener('change',e=>{const f=e.target.files?.[0];if(!f)return;const u=URL.createObjectURL(f);document.getElementById('story-photo-preview').innerHTML='<img src="'+u+'" class="w-full max-h-72 object-contain">';});
     document.getElementById('story-video-file').addEventListener('change',e=>{const f=e.target.files?.[0];if(!f)return;if(storyVideoUrl)URL.revokeObjectURL(storyVideoUrl);storyVideoUrl=URL.createObjectURL(f);const v=document.getElementById('story-video-preview');v.src=storyVideoUrl;v.classList.remove('hidden');v.ontimeupdate=()=>{if(v.currentTime>=20)v.pause();};});
     async function fhCompressImage(file){const u=URL.createObjectURL(file);try{return await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>{const c=document.createElement('canvas'),scale=Math.min(1,720/img.width);c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);c.getContext('2d').drawImage(img,0,0,c.width,c.height);resolve(c.toDataURL('image/jpeg',.72));};img.onerror=reject;img.src=u;});}finally{URL.revokeObjectURL(u);}}
-    async function publishLocalStory(){const me=fhMe(),now=Date.now(),privacy=document.getElementById('story-privacy').value;let item={id:'local-'+now+'-'+Math.random().toString(36).slice(2),userId:me.id,author:me.author,avatar:me.avatar,createdAt:now,expiresAt:now+86400000,privacy,views:[],reactions:[],replies:[]};
-      try{if(storyMode==='text'){const text=document.getElementById('story-text-input').value.trim();if(!text)throw Error('Write something first.');item.media={type:'text'};item.text=text+(document.getElementById('story-emoji').value||'');item.background=document.getElementById('story-gradient').value;}
-      else if(storyMode==='photo'){const file=document.getElementById('story-photo-file').files?.[0];if(!file)throw Error('Choose a photo.');item.media={type:'image',url:await fhCompressImage(file)};item.caption=document.getElementById('story-photo-caption').value.trim();}
-      else{const file=document.getElementById('story-video-file').files?.[0];if(!file)throw Error('Choose a video.');item.media={type:'video',url:storyVideoUrl||URL.createObjectURL(file),name:file.name};item.videoLocalOnly=true;}
-      fhLocalStories.unshift(item);fhSaveStories();renderStories();closeStoryCreator();showToast('Your story was added on this device.');}catch(e){showToast(e.message||'Could not create story.');}}
+    async function publishLocalStory(){
+      const me=fhMe(),now=Date.now(),privacy=document.getElementById('story-privacy').value.toLowerCase();
+      let item={id:'local-'+now+'-'+Math.random().toString(36).slice(2),userId:me.id,author:me.author,avatar:me.avatar,createdAt:now,expiresAt:now+86400000,privacy,views:[],reactions:[],replies:[]};
+      try{
+        let file=null,caption='';
+        if(storyMode==='text'){
+          item.text=document.getElementById('story-text-input').value.trim()+(document.getElementById('story-emoji').value||'');
+          if(!item.text)throw Error('Write something first.');
+          item.media={type:'text'};item.background=document.getElementById('story-gradient').value;
+        }else if(storyMode==='photo'){
+          const selected=document.getElementById('story-photo-file').files?.[0];if(!selected)throw Error('Choose a photo.');
+          const dataUrl=await fhCompressImage(selected);const blob=await (await fetch(dataUrl)).blob();
+          file=new File([blob],'story.jpg',{type:'image/jpeg'});caption=document.getElementById('story-photo-caption').value.trim();
+          item.media={type:'image'};item.caption=caption;
+        }else{
+          file=document.getElementById('story-video-file').files?.[0];if(!file)throw Error('Choose a video.');
+          item.media={type:'video'};
+        }
+        const saved=await window.FaceHUB.api.createStory({file,caption,text:item.text||'',background:item.background||'',mediaType:storyMode==='text'?'text':storyMode==='photo'?'image':'video',privacy});
+        state.stories=await window.FaceHUB.api.loadStories();
+        closeStoryCreator();renderStories();showToast('Your story is now shared with your selected audience.');
+      }catch(e){
+        if(e.message?.includes('Custom audience')){showToast('Custom audience needs friend selection before publishing.');return;}
+        item.pendingSync=true;
+        if(storyMode==='text'){item.media={type:'text'};item.text=item.text||document.getElementById('story-text-input').value.trim();item.background=document.getElementById('story-gradient').value;}
+        else if(storyMode==='photo'){const f=document.getElementById('story-photo-file').files?.[0];if(f){item.media={type:'image',url:await fhCompressImage(f)};item.caption=document.getElementById('story-photo-caption').value.trim();}}
+        else{const f=document.getElementById('story-video-file').files?.[0];if(f){item.media={type:'video',url:storyVideoUrl||URL.createObjectURL(f)};item.videoLocalOnly=true;}}
+        if(item.media?.type==='text'||item.media?.url){fhLocalStories.unshift(item);fhSaveStories();closeStoryCreator();renderStories();showToast('Saved on this device only. Cloud sync failed: '+(e.message||'offline'));}else showToast(e.message||'Could not create story.');
+      }
+    }
     function openStoryViewer(idx){if(!storyDisplayList.length)renderStories();if(idx<0||idx>=storyDisplayList.length)return;currentStoryIdx=idx;storyPaused=false;document.getElementById('story-viewer').classList.remove('hidden');renderCurrentStory();}
     function fhCurrentStory(){return storyDisplayList[currentStoryIdx];}
     function renderCurrentStory(){clearTimeout(storyTimeout);const x=fhCurrentStory();if(!x)return closeStoryViewer();const m=x.media||{};document.getElementById('story-viewer-avatar').src=x.avatar||DEFAULT_AVATAR;document.getElementById('story-viewer-name').textContent=x.author||'FaceHUB member';document.getElementById('story-viewer-time').textContent=x.createdAt?new Date(x.createdAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):x.time||'';
