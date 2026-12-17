@@ -54,7 +54,7 @@ create policy stories_read_visible on public.stories for select to authenticated
       select 1 from public.story_custom_audience a where a.story_id = stories.id and a.user_id = (select auth.uid())
     ))
   )
-);
+));
 drop policy if exists stories_insert_self on public.stories;
 create policy stories_insert_self on public.stories for insert to authenticated
   with check (user_id = (select auth.uid()));
