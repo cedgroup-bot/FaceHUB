@@ -1508,7 +1508,9 @@
     let pageTab = 'posts';
     let channelTab = 'feed';
     let pendingPageMedia = null;
+    let pendingPageFile = null;
     let pendingChannelMedia = null;
+    let pendingChannelFile = null;
 
     function backToMenuHome() {
       ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel'].forEach(id => document.getElementById(id).classList.add('hidden'));
@@ -1764,39 +1766,51 @@
     function handlePageMedia(event) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
+      pendingPageFile = file;
       pendingPageMedia = { type: file.type.startsWith('video/') ? 'video' : 'image', url: URL.createObjectURL(file) };
       showToast(`Page ${pendingPageMedia.type} attached`);
+      event.target.value = '';
     }
-    function publishPagePost() {
+    async function refreshPageDashboard() {
+      state.page = await window.FaceHUB.api.loadPageDashboard();
+      renderPageView();
+    }
+    async function publishPagePost() {
       const txt = document.getElementById('page-post-text').value.trim();
-      if (!txt && !pendingPageMedia) return showToast('Enter text or attach media');
-      state.page.posts.unshift({
-        id: uid('pg'), text: txt, time: 'Just now', pinned: false, likes: 0, liked: false, reposts: 0, bookmarked: false,
-        media: pendingPageMedia ? { ...pendingPageMedia } : null
-      });
-      if (pendingPageMedia && pendingPageMedia.type === 'video') {
-        state.videos.unshift({
-          id: uid('v'), author: state.page.name, avatar: DEFAULT_AVATAR, caption: txt || 'Page Video', category: 'Tech',
-          url: pendingPageMedia.url, likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false, followed: false, comments: []
+      if (!txt && !pendingPageFile) return showToast('Enter text or attach media');
+      try {
+        await window.FaceHUB.api.createPagePost(state.page.id, txt, pendingPageFile);
+        pendingPageMedia = null; pendingPageFile = null;
+        await refreshPageDashboard();
+        showToast('Published to Page online!');
+      } catch (error) { showToast(error.message || 'Could not publish Page post'); }
+    }
+    async function togglePinPagePost(id) {
+      const post = state.page.posts.find(x => x.id === id);
+      if (!post) return;
+      try {
+        await window.FaceHUB.api.setPagePostPinned(id, !post.pinned);
+        await refreshPageDashboard();
+      } catch (error) { showToast(error.message || 'Could not pin Page post'); }
+    }
+    async function deletePagePost(id) {
+      try {
+        await window.FaceHUB.api.deletePagePost(id);
+        await refreshPageDashboard();
+        showToast('Page post deleted');
+      } catch (error) { showToast(error.message || 'Could not delete Page post'); }
+    }
+    async function savePageSettings() {
+      try {
+        const page = await window.FaceHUB.api.updatePageSettings(state.page.id, {
+          name: document.getElementById('pg-edit-name').value.trim() || state.page.name,
+          description: document.getElementById('pg-edit-bio').value.trim(),
+          themeColor: document.getElementById('pg-edit-color').value
         });
-      }
-      pendingPageMedia = null;
-      saveState(); renderPageView();
-      showToast('Published to Page!');
-    }
-    function togglePinPagePost(id) {
-      const p = state.page.posts.find(x => x.id === id);
-      if (p) { p.pinned = !p.pinned; saveState(); renderPageView(); }
-    }
-    function deletePagePost(id) {
-      state.page.posts = state.page.posts.filter(x => x.id !== id);
-      saveState(); renderPageView(); showToast('Page post deleted');
-    }
-    function savePageSettings() {
-      state.page.name = document.getElementById('pg-edit-name').value.trim() || state.page.name;
-      state.page.bio = document.getElementById('pg-edit-bio').value.trim();
-      state.page.themeColor = document.getElementById('pg-edit-color').value;
-      saveState(); renderPageView(); showToast('Page settings saved');
+        state.page.name = page.name; state.page.bio = page.description;
+        state.page.themeColor = page.theme_color; renderPageView();
+        showToast('Page settings saved online');
+      } catch (error) { showToast(error.message || 'Could not save Page settings'); }
     }
 
     // ---- CHANNEL VIEW (Telegram-style Admin) ----
@@ -1850,12 +1864,12 @@
             </div>`;
           }).join('')}</div>`;
       } else if (channelTab === 'settings') {
-        const invite = `https://facehub.ch/${ch.handle}`;
+        const invite = `FaceHUB Channel ID: ${ch.id}`;
         body = `
           <div class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-4 shadow-sm space-y-3 text-xs">
             <label class="flex items-center justify-between">
               <span class="font-bold">Public Channel</span>
-              <input type="checkbox" ${ch.isPublic?'checked':''} onchange="state.channel.isPublic=this.checked; saveState(); renderChannelView()" />
+              <input type="checkbox" ${ch.isPublic?'checked':''} onchange="updateChannelPublic(this.checked)" />
             </label>
             <div>
               <p class="font-bold mb-1">Invite Link</p>
@@ -1877,7 +1891,7 @@
         ${subHeader(ch.name)}
         <div class="bg-fh-tg text-white p-4">
           <p class="font-extrabold text-sm">${esc(ch.name)}</p>
-          <p class="text-[11px] opacity-90">${ch.isPublic ? 'Public' : 'Private'} Channel • ${ch.subscribers.length} subscribers</p>
+          <p class="text-[11px] opacity-90">${ch.isPublic ? 'Public' : 'Private'} Channel • ${ch.subscriberCount || 0} subscribers</p>
         </div>
         <div class="bg-white dark:bg-fh-darkCard flex border-b border-gray-200 dark:border-fh-darkBorder text-xs font-bold">
           ${['feed','settings','members'].map(t => `<button onclick="channelTab='${t}'; renderChannelView()" class="flex-1 py-2.5 capitalize border-b-2 ${channelTab===t ? 'border-fh-tg text-fh-tg' : 'border-transparent text-gray-500'}">${t}</button>`).join('')}
@@ -1888,47 +1902,64 @@
     function handleChannelMedia(event) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
+      pendingChannelFile = file;
       pendingChannelMedia = { type: file.type.startsWith('video/') ? 'video' : 'image', url: URL.createObjectURL(file) };
       showToast(`Channel ${pendingChannelMedia.type} attached`);
+      event.target.value = '';
     }
-    function sendChannelBroadcast() {
+    async function refreshChannelDashboard() {
+      state.channel = await window.FaceHUB.api.loadChannelDashboard();
+      renderChannelView();
+    }
+    async function sendChannelBroadcast() {
       const text = document.getElementById('tg-compose-text').value.trim();
-      if (!text && !pendingChannelMedia) return showToast('Enter a broadcast message or media');
-      const signed = document.getElementById('tg-sign').checked;
-      const silent = document.getElementById('tg-silent').checked;
-      state.channel.messages.unshift({
-        id: uid('tg'), type: 'post', author: signed ? state.profile.name : '',
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        text, pinned: false, silent, media: pendingChannelMedia ? { ...pendingChannelMedia } : null, views: 1
-      });
-      pendingChannelMedia = null;
-      saveState(); renderChannelView(); showToast('Broadcast sent!');
+      if (!text && !pendingChannelFile) return showToast('Enter a broadcast message or media');
+      try {
+        await window.FaceHUB.api.sendChannelBroadcast(state.channel.id, text, pendingChannelFile, {
+          signed: document.getElementById('tg-sign').checked,
+          silent: document.getElementById('tg-silent').checked
+        });
+        pendingChannelMedia = null; pendingChannelFile = null;
+        await refreshChannelDashboard();
+        showToast('Broadcast sent online!');
+      } catch (error) { showToast(error.message || 'Could not send broadcast'); }
     }
-    function sendChannelPoll() {
-      state.channel.messages.unshift({
-        id: uid('tg'), type: 'poll', author: state.profile.name,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        question: 'Quick Channel Poll: Rate FaceHUB!',
-        options: [{ text: 'Awesome 🔥', votes: 1 }, { text: 'Good 👍', votes: 0 }],
-        votedIndex: null, pinned: false, views: 1
-      });
-      saveState(); renderChannelView(); showToast('Poll posted!');
+    async function sendChannelPoll() {
+      try {
+        await window.FaceHUB.api.createChannelPoll(state.channel.id, 'Quick Channel Poll: Rate FaceHUB!', ['Awesome 🔥', 'Good 👍']);
+        await refreshChannelDashboard();
+        showToast('Poll posted online!');
+      } catch (error) { showToast(error.message || 'Could not post poll'); }
     }
-    function voteChannelPoll(id, idx) {
-      const m = state.channel.messages.find(x => x.id === id);
-      if (!m || m.votedIndex === idx) return;
-      if (m.votedIndex !== null) m.options[m.votedIndex].votes--;
-      m.votedIndex = idx;
-      m.options[idx].votes++;
-      saveState(); renderChannelView();
+    async function voteChannelPoll(id, idx) {
+      const message = state.channel.messages.find(item => item.id === id);
+      if (!message || message.votedIndex !== null) return;
+      try {
+        await window.FaceHUB.api.voteChannelPoll(id, idx);
+        await refreshChannelDashboard();
+      } catch (error) { showToast(error.message || 'Could not record vote'); }
     }
-    function pinChannelMsg(id) {
-      state.channel.messages.forEach(m => m.pinned = m.id === id ? !m.pinned : false);
-      saveState(); renderChannelView();
+    async function pinChannelMsg(id) {
+      const message = state.channel.messages.find(item => item.id === id);
+      if (!message) return;
+      try {
+        await window.FaceHUB.api.setChannelMessagePinned(state.channel.id, id, !message.pinned);
+        await refreshChannelDashboard();
+      } catch (error) { showToast(error.message || 'Could not pin message'); }
     }
-    function deleteChannelMsg(id) {
-      state.channel.messages = state.channel.messages.filter(m => m.id !== id);
-      saveState(); renderChannelView(); showToast('Message deleted');
+    async function deleteChannelMsg(id) {
+      try {
+        await window.FaceHUB.api.deleteChannelMessage(id);
+        await refreshChannelDashboard();
+        showToast('Message deleted');
+      } catch (error) { showToast(error.message || 'Could not delete message'); }
+    }
+    async function updateChannelPublic(value) {
+      try {
+        const channel = await window.FaceHUB.api.updateChannelSettings(state.channel.id, { isPublic: value });
+        state.channel.isPublic = channel.is_public;
+        renderChannelView();
+      } catch (error) { showToast(error.message || 'Could not update channel visibility'); }
     }
     function copyInviteLink(link) {
       if (navigator.clipboard) navigator.clipboard.writeText(link).catch(() => {});
@@ -2095,6 +2126,8 @@
         state.page.posts = [];
         state.channel.messages = [];
         syncProfileRefs();
+        state.page = await window.FaceHUB.api.loadPageDashboard();
+        state.channel = await window.FaceHUB.api.loadChannelDashboard();
         await faceHubRefreshFeed();
         state.stories = await window.FaceHUB.api.loadStories();
         state.notifications = (await window.FaceHUB.api.loadNotifications()).map(n => ({
