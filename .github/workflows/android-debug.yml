@@ -102,7 +102,7 @@ jobs:
           # Use the exact existing FaceHUB logo artwork for the adaptive launcher icon.
           # Render it edge-to-edge at the adaptive foreground canvas size so it is not
           # reduced by an extra inset; Android applies the device-specific icon mask.
-          convert -background none www/assets/facehub-icon.svg -resize 432x432\\! "$RES/drawable-nodpi/facehub_launcher_foreground.png"
+          convert -background none www/assets/facehub-icon.svg -resize 432x432! "$RES/drawable-nodpi/facehub_launcher_foreground.png"
                     cat > "$RES/values/facehub_launcher.xml" <<'XML'
           <resources><color name="facehub_launcher_background">#0755DF</color></resources>
           XML
