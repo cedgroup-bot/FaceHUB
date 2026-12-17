@@ -3,12 +3,12 @@
   var tab = 'feed', pendingFile = null;
   function el(id){return document.getElementById(id);}
   function esc(v){return String(v == null ? '' : v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
-  function ch(){return window.state && window.state.channel || {};}
+  function ch(){return typeof state !== 'undefined' && state.channel || {};}
   function api(){return window.FaceHUB && window.FaceHUB.api;}
   function admin(){return ['owner','admin'].indexOf(ch().role) >= 0;}
   function say(s){if(window.showToast)window.showToast(s);else console.log(s);}
   function field(label,id,value,area){return '<label class="block text-xs font-semibold space-y-1"><span>'+label+'</span>'+(area?'<textarea id="'+id+'" rows="3" class="w-full rounded-xl bg-gray-100 dark:bg-gray-800 p-3 text-sm font-normal">'+esc(value)+'</textarea>':'<input id="'+id+'" value="'+esc(value)+'" class="w-full rounded-xl bg-gray-100 dark:bg-gray-800 p-3 text-sm font-normal">')+'</label>';}
-  function refresh(id){return api().loadChannelDashboard(id).then(function(data){window.state.channel=data;renderChannelView();});}
+  function refresh(id){return api().loadChannelDashboard(id).then(function(data){state.channel=data;renderChannelView();});}
   function modal(title,body,done){var root=document.createElement('div');root.id='fh-channel-modal';root.className='fixed inset-0 z-[120] bg-black/50 flex items-end sm:items-center justify-center p-3';root.innerHTML='<section class="w-full sm:max-w-md rounded-2xl bg-white dark:bg-fh-darkCard p-4 space-y-4"><header class="flex justify-between font-bold"><span>'+title+'</span><button id="fh-close">✕</button></header><div class="space-y-3">'+body+'</div><footer class="flex gap-2"><button id="fh-cancel" class="flex-1 rounded-xl bg-gray-100 p-3 text-xs font-bold">Cancel</button><button id="fh-ok" class="flex-1 rounded-xl bg-sky-600 text-white p-3 text-xs font-bold">Save</button></footer></section>';document.body.appendChild(root);el('fh-close').onclick=el('fh-cancel').onclick=function(){root.remove();};el('fh-ok').onclick=function(){done(root);};}
   window.renderChannelView=function(){
     var host=el('menu-sub-channel');if(!host)return;var c=ch(),msgs=(c.messages||[]).slice().reverse(),a=admin();
