@@ -91,7 +91,7 @@ jobs:
           command -v convert >/dev/null || (sudo apt-get update && sudo apt-get install -y imagemagick)
           RES="android/app/src/main/res"
           mkdir -p "$RES/drawable-nodpi" "$RES/mipmap-anydpi-v26" "$RES/values" /tmp/facehub-brand
-          convert -background none www/assets/facehub-icon.svg -resize 512x512 /tmp/facehub-brand/icon.png
+          convert -background none www/assets/facehub-icon.svg -resize 1024x1024 /tmp/facehub-brand/icon.png
           # Legacy launcher icons for older Android versions.
           for spec in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:144" "mipmap-xxxhdpi:192"; do
             dir="${spec%%:*}"; size="${spec##*:}"
