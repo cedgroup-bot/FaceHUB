@@ -10,7 +10,8 @@
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com" defer></script>
   <script>
-    tailwind.config = {
+    window.tailwind = window.tailwind || {};
+    window.tailwind.config = {
       darkMode: 'class',
       theme: {
         extend: {
@@ -35,6 +36,13 @@
   <link rel="stylesheet" href="./assets/facehub-polish.css" />
   <style>
     * { -webkit-tap-highlight-color: transparent; }
+    /* Critical local fallback: the app must remain visible if remote Tailwind/CDN fails. */
+    .hidden { display: none !important; }
+    #app-shell { min-height: 100%; }
+    #login-screen { position: fixed; inset: 0; z-index: 9999; }
+    html, body, #app-shell { width: 100%; min-height: 100%; }
+    body { background: #f3f4f6; }
+    [data-facehub-boot-error] { display:block; position:fixed; inset:0; z-index:10000; padding:24px; background:#fff; color:#111827; font:14px system-ui,sans-serif; }
     html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
@@ -486,6 +494,33 @@
     </div>
   </div>
 
+  <script>
+    // Fail visibly instead of leaving a white WebView if app initialization throws.
+    (function () {
+      var reveal = function (message) {
+        var login = document.getElementById('login-screen');
+        if (login) login.classList.remove('hidden');
+        var error = document.getElementById('login-error');
+        if (error && message) {
+          error.textContent = 'FaceHUB startup issue: ' + message;
+          error.classList.remove('hidden');
+        }
+        document.documentElement.dataset.facehubBootFailed = 'true';
+      };
+      window.addEventListener('error', function (event) {
+        if (event && event.message) reveal(event.message);
+      });
+      window.addEventListener('unhandledrejection', function (event) {
+        var reason = event && event.reason;
+        reveal(reason && reason.message ? reason.message : 'A startup task failed.');
+      });
+      window.setTimeout(function () {
+        if (document.documentElement.dataset.facehubShellReady !== 'true') {
+          reveal('The app did not finish loading. Check your connection and tap Log In to retry.');
+        }
+      }, 9000);
+    })();
+  </script>
   <script src="./config.js"></script>
   <script>
     // ==================== SAFE STORAGE & STATE ====================
