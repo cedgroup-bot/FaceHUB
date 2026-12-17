@@ -247,7 +247,7 @@ export async function loadStories() {
     if (signedError) throw signedError;
     const profile = byId.get(story.user_id);
     return {
-      id: story.id, author: profile?.display_name || 'FaceHUB member',
+      id: story.id, userId: story.user_id, author: profile?.display_name || 'FaceHUB member',
       avatar: profile?.avatar_url || '', time: new Date(story.created_at).toLocaleString(),
       media: { type: /\.(mp4|webm|mov)$/i.test(story.media_path) ? 'video' : 'image', url: signed.signedUrl }, caption: story.caption
     };
