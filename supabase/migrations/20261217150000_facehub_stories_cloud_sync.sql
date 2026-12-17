@@ -42,94 +42,106 @@ alter table public.story_reactions enable row level security;
 alter table public.story_replies enable row level security;
 alter table public.story_views enable row level security;
 
+-- SECURITY DEFINER helpers avoid recursive RLS between stories and custom-audience rows.
+create or replace function public.is_story_owner(target_story_id uuid)
+returns boolean
+language sql stable security definer
+set search_path = public, auth
+as $$
+  select exists (
+    select 1 from public.stories s
+    where s.id = target_story_id and s.user_id = (select auth.uid())
+  );
+$$;
+
+create or replace function public.can_view_story(target_story_id uuid)
+returns boolean
+language sql stable security definer
+set search_path = public, auth
+as $$
+  select exists (
+    select 1 from public.stories s
+    where s.id = target_story_id and (
+      s.user_id = (select auth.uid())
+      or (s.archived_at is null and s.expires_at > now() and (
+        s.visibility = 'public'
+        or (s.visibility = 'friends'
+          and exists (select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = s.user_id)
+          and exists (select 1 from public.follows f where f.follower_id = s.user_id and f.following_id = (select auth.uid())))
+        or (s.visibility = 'custom' and exists (
+          select 1 from public.story_custom_audience a
+          where a.story_id = s.id and a.user_id = (select auth.uid())
+        ))
+      ))
+    )
+  );
+$$;
+
 drop policy if exists stories_read_followed on public.stories;
-create policy stories_read_visible on public.stories for select to authenticated using (
-  ((user_id = (select auth.uid()) and archived_at is not null) or (archived_at is null and expires_at > now() and (
-    user_id = (select auth.uid())
-    or visibility = 'public'
-    or (visibility = 'friends'
-      and exists (select 1 from public.follows f1 where f1.follower_id = (select auth.uid()) and f1.following_id = stories.user_id)
-      and exists (select 1 from public.follows f2 where f2.follower_id = stories.user_id and f2.following_id = (select auth.uid())))
-    or (visibility = 'custom' and exists (
-      select 1 from public.story_custom_audience a where a.story_id = stories.id and a.user_id = (select auth.uid())
-    ))
-  )
-));
+drop policy if exists stories_read_visible on public.stories;
+create policy stories_read_visible on public.stories for select to authenticated
+  using (public.can_view_story(id));
+
 drop policy if exists stories_insert_self on public.stories;
 create policy stories_insert_self on public.stories for insert to authenticated
   with check (user_id = (select auth.uid()));
 drop policy if exists stories_update_self on public.stories;
 create policy stories_update_self on public.stories for update to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists stories_delete_self on public.stories;
 create policy stories_delete_self on public.stories for delete to authenticated
   using (user_id = (select auth.uid()));
 
-create policy story_audience_read_related on public.story_custom_audience for select to authenticated using (
-  user_id = (select auth.uid()) or exists (select 1 from public.stories s where s.id = story_id and s.user_id = (select auth.uid()))
-);
-create policy story_audience_insert_owner on public.story_custom_audience for insert to authenticated with check (
-  exists (select 1 from public.stories s where s.id = story_id and s.user_id = (select auth.uid()) and s.visibility = 'custom')
-);
-create policy story_audience_delete_owner on public.story_custom_audience for delete to authenticated using (
-  exists (select 1 from public.stories s where s.id = story_id and s.user_id = (select auth.uid()))
-);
+drop policy if exists story_audience_read_related on public.story_custom_audience;
+drop policy if exists story_audience_insert_owner on public.story_custom_audience;
+drop policy if exists story_audience_delete_owner on public.story_custom_audience;
+create policy story_audience_read_owner on public.story_custom_audience for select to authenticated
+  using (public.is_story_owner(story_id));
+create policy story_audience_insert_owner on public.story_custom_audience for insert to authenticated
+  with check (public.is_story_owner(story_id));
+create policy story_audience_delete_owner on public.story_custom_audience for delete to authenticated
+  using (public.is_story_owner(story_id));
 
-create policy story_reactions_read_visible on public.story_reactions for select to authenticated using (
-  exists (select 1 from public.stories s where s.id = story_id and (
-    s.user_id = (select auth.uid()) or s.visibility = 'public'
-    or (s.visibility = 'friends' and exists (select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = s.user_id)
-      and exists (select 1 from public.follows f where f.follower_id = s.user_id and f.following_id = (select auth.uid())))
-    or (s.visibility = 'custom' and exists (select 1 from public.story_custom_audience a where a.story_id = s.id and a.user_id = (select auth.uid())))
-  ))
-);
-create policy story_reactions_insert_self on public.story_reactions for insert to authenticated with check (
-  user_id = (select auth.uid()) and exists (select 1 from public.stories s where s.id = story_id and s.user_id <> (select auth.uid())
-    and s.archived_at is null and s.expires_at > now()
-    and (s.visibility = 'public'
-      or (s.visibility = 'friends' and exists (select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = s.user_id)
-        and exists (select 1 from public.follows f where f.follower_id = s.user_id and f.following_id = (select auth.uid())))
-      or (s.visibility = 'custom' and exists (select 1 from public.story_custom_audience a where a.story_id = s.id and a.user_id = (select auth.uid()))))
-);
+drop policy if exists story_reactions_read_visible on public.story_reactions;
+drop policy if exists story_reactions_insert_self on public.story_reactions;
+drop policy if exists story_reactions_update_self on public.story_reactions;
+drop policy if exists story_reactions_delete_self on public.story_reactions;
+create policy story_reactions_read_visible on public.story_reactions for select to authenticated
+  using (public.can_view_story(story_id));
+create policy story_reactions_insert_self on public.story_reactions for insert to authenticated
+  with check (user_id = (select auth.uid()) and public.can_view_story(story_id) and not public.is_story_owner(story_id));
 create policy story_reactions_update_self on public.story_reactions for update to authenticated
-  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
-create policy story_reactions_delete_self on public.story_reactions for delete to authenticated using (user_id = (select auth.uid()));
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()) and public.can_view_story(story_id));
+create policy story_reactions_delete_self on public.story_reactions for delete to authenticated
+  using (user_id = (select auth.uid()));
 
-create policy story_replies_read_owner_or_sender on public.story_replies for select to authenticated using (
-  user_id = (select auth.uid()) or exists (select 1 from public.stories s where s.id = story_id and s.user_id = (select auth.uid()))
-);
-create policy story_replies_insert_visible on public.story_replies for insert to authenticated with check (
-  user_id = (select auth.uid()) and exists (select 1 from public.stories s where s.id = story_id and s.user_id <> (select auth.uid()) and s.expires_at > now()
-    and (s.visibility = 'public'
-      or (s.visibility = 'friends' and exists (select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = s.user_id)
-        and exists (select 1 from public.follows f where f.follower_id = s.user_id and f.following_id = (select auth.uid())))
-      or (s.visibility = 'custom' and exists (select 1 from public.story_custom_audience a where a.story_id = s.id and a.user_id = (select auth.uid()))))
-);
-create policy story_replies_delete_self on public.story_replies for delete to authenticated using (user_id = (select auth.uid()));
+drop policy if exists story_replies_read_owner_or_sender on public.story_replies;
+drop policy if exists story_replies_insert_visible on public.story_replies;
+drop policy if exists story_replies_delete_self on public.story_replies;
+create policy story_replies_read_owner_or_sender on public.story_replies for select to authenticated
+  using (user_id = (select auth.uid()) or public.is_story_owner(story_id));
+create policy story_replies_insert_visible on public.story_replies for insert to authenticated
+  with check (user_id = (select auth.uid()) and public.can_view_story(story_id) and not public.is_story_owner(story_id));
+create policy story_replies_delete_self on public.story_replies for delete to authenticated
+  using (user_id = (select auth.uid()));
 
-create policy story_views_read_owner_or_self on public.story_views for select to authenticated using (
-  viewer_id = (select auth.uid()) or exists (select 1 from public.stories s where s.id = story_id and s.user_id = (select auth.uid()))
-);
-create policy story_views_insert_self on public.story_views for insert to authenticated with check (
-  viewer_id = (select auth.uid()) and exists (select 1 from public.stories s where s.id = story_id and s.archived_at is null and s.expires_at > now()
-    and (s.user_id = (select auth.uid()) or s.visibility = 'public'
-      or (s.visibility = 'friends' and exists (select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = s.user_id)
-        and exists (select 1 from public.follows f where f.follower_id = s.user_id and f.following_id = (select auth.uid())))
-      or (s.visibility = 'custom' and exists (select 1 from public.story_custom_audience a where a.story_id = s.id and a.user_id = (select auth.uid()))))
-);
-create policy story_views_update_self on public.story_views for update to authenticated using (viewer_id = (select auth.uid())) with check (viewer_id = (select auth.uid()));
+drop policy if exists story_views_read_owner_or_self on public.story_views;
+drop policy if exists story_views_insert_self on public.story_views;
+drop policy if exists story_views_update_self on public.story_views;
+create policy story_views_read_owner_or_self on public.story_views for select to authenticated
+  using (viewer_id = (select auth.uid()) or public.is_story_owner(story_id));
+create policy story_views_insert_self on public.story_views for insert to authenticated
+  with check (viewer_id = (select auth.uid()) and public.can_view_story(story_id));
+create policy story_views_update_self on public.story_views for update to authenticated
+  using (viewer_id = (select auth.uid())) with check (viewer_id = (select auth.uid()) and public.can_view_story(story_id));
 
--- Storage media reads mirror story visibility; own uploads remain scoped to the caller's folder.
+-- Storage media reads mirror story visibility; own uploads and existing post media remain readable.
 drop policy if exists facehub_media_read_authorized on storage.objects;
 create policy facehub_media_read_authorized on storage.objects for select to authenticated using (
   bucket_id = 'facehub-media' and (
     (storage.foldername(name))[1] = (select auth.uid())::text
     or exists (select 1 from public.post_media pm join public.posts p on p.id = pm.post_id where pm.storage_path = name)
-    or exists (select 1 from public.stories s where s.media_path = name and s.archived_at is null and s.expires_at > now() and (
-      s.user_id = (select auth.uid()) or s.visibility = 'public'
-      or (s.visibility = 'friends' and exists (select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = s.user_id)
-        and exists (select 1 from public.follows f where f.follower_id = s.user_id and f.following_id = (select auth.uid())))
-      or (s.visibility = 'custom' and exists (select 1 from public.story_custom_audience a where a.story_id = s.id and a.user_id = (select auth.uid())))
-    ))
+    or exists (select 1 from public.stories s where s.media_path = name and public.can_view_story(s.id))
   )
 );
 
