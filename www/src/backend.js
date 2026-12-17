@@ -42,10 +42,12 @@ export async function signOut() {
 
 export async function ensureProfile(user, fallbackName = '') {
   if (!user?.id) throw new Error('A signed-in account is required.');
+  const existing = await getProfile(user.id);
+  if (existing) return existing;
   const displayName = fallbackName || user.user_metadata?.display_name || user.email?.split('@')[0] || 'FaceHUB member';
-  const { data, error } = await supabase.from('profiles').upsert({
+  const { data, error } = await supabase.from('profiles').insert({
     id: user.id, display_name: displayName
-  }, { onConflict: 'id' }).select().single();
+  }).select().single();
   if (error) throw error;
   return data;
 }
@@ -66,6 +68,9 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
   const { data: posts, error } = await query;
   if (error) throw error;
   if (!posts?.length) return [];
+  const { data: currentUserData, error: currentUserError } = await supabase.auth.getUser();
+  if (currentUserError) throw currentUserError;
+  const currentUserId = currentUserData.user?.id;
 
   const authorIds = [...new Set(posts.map(post => post.author_id))];
   const { data: profiles, error: profileError } = await supabase.from('profiles')
@@ -92,7 +97,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       text: post.body,
       media,
       likes: reactions.length,
-      liked: reactions.some(reaction => reaction.user_id === (supabase.auth.getUser ? undefined : undefined)),
+      liked: reactions.some(reaction => reaction.user_id === currentUserId),
       shares: 0,
       reposts: 0,
       bookmarked: false,
