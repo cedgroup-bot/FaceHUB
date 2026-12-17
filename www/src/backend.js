@@ -62,7 +62,7 @@ export async function getProfile(userId) {
 
 export async function loadFeed({ limit = 30, before = null } = {}) {
   let query = supabase.from('posts')
-    .select('id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, mime_type, position), post_reactions(user_id, reaction), comments(id)')
+    .select('id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, mime_type, position), post_reactions(user_id, reaction), bookmarks(user_id), comments(id)')
     .order('created_at', { ascending: false }).limit(limit);
   if (before) query = query.lt('created_at', before);
   const { data: posts, error } = await query;
@@ -100,7 +100,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       liked: reactions.some(reaction => reaction.user_id === currentUserId),
       shares: 0,
       reposts: 0,
-      bookmarked: false,
+      bookmarked: (post.bookmarks || []).some(bookmark => bookmark.user_id === currentUserId),
       isOwn: false,
       comments: post.comments || [],
       visibility: post.visibility,
@@ -241,7 +241,7 @@ export async function loadStories() {
     return {
       id: story.id, author: profile?.display_name || 'FaceHUB member',
       avatar: profile?.avatar_url || '', time: new Date(story.created_at).toLocaleString(),
-      media: { type: 'image', url: signed.signedUrl }, caption: story.caption
+      media: { type: /\\.(mp4|webm|mov)$/i.test(story.media_path) ? 'video' : 'image', url: signed.signedUrl }, caption: story.caption
     };
   }));
 }
@@ -339,6 +339,9 @@ export async function loadConversations() {
 }
 
 export async function loadMessages(conversationId, limit = 100) {
+  const { data: currentUserData, error: currentUserError } = await supabase.auth.getUser();
+  if (currentUserError) throw currentUserError;
+  const currentUserId = currentUserData.user?.id;
   const { data: messages, error } = await supabase.from('messages')
     .select('id, conversation_id, sender_id, body, media_path, created_at')
     .eq('conversation_id', conversationId).order('created_at', { ascending: true }).limit(limit);
@@ -359,7 +362,7 @@ export async function loadMessages(conversationId, limit = 100) {
     }
     return {
       ...message, author: byId.get(message.sender_id)?.display_name || 'FaceHUB member',
-      mediaUrl, from: message.sender_id === (await supabase.auth.getUser()).data.user?.id ? 'me' : 'them'
+      mediaUrl, from: message.sender_id === currentUserId ? 'me' : 'them'
     };
   }));
 }
