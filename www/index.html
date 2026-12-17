@@ -888,9 +888,18 @@
       finally { icon.classList.remove('fa-spin'); btn.disabled = false; }
     }
 
+    let storyDisplayList = [];
+
     function renderStories() {
       const strip = document.getElementById('stories-strip');
       if (!strip) return;
+      const groups = new Map();
+      (state.stories || []).forEach(story => {
+        const key = story.userId || story.author;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(story);
+      });
+      storyDisplayList = [...groups.values()].flat();
       const addBtn = `
         <label class="shrink-0 w-20 cursor-pointer text-center">
           <div class="w-20 h-28 rounded-2xl border-2 border-dashed border-fh-blue/60 bg-blue-50 dark:bg-blue-900/20 flex flex-col items-center justify-center gap-1">
@@ -899,17 +908,22 @@
           </div>
           <input type="file" accept="image/*,video/*" class="hidden" onchange="addStory(event)" />
         </label>`;
-      const items = state.stories.map((s, idx) => `
-        <button onclick="openStoryViewer(${idx})" class="shrink-0 w-20 text-left relative">
-          <div class="w-20 h-28 rounded-2xl overflow-hidden border-2 border-fh-blue relative bg-gray-900">
-            ${s.media.type === 'video'
-              ? `<video src="${s.media.url}" class="w-full h-full object-cover opacity-80" muted playsinline></video>`
-              : `<img src="${s.media.url}" onerror="this.src='https://placehold.co/200x300/1877F2/FFFFFF?text=Story'" class="w-full h-full object-cover" />`}
-            <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent"></div>
-            <img src="${s.avatar || DEFAULT_AVATAR}" class="absolute top-1.5 left-1.5 w-6 h-6 rounded-full object-cover border-2 border-fh-blue" />
-            <span class="absolute bottom-1.5 left-1.5 right-1.5 text-[10px] font-bold text-white truncate">${esc(s.author)}</span>
-          </div>
-        </button>`).join('');
+      const items = [...groups.values()].map((stories, idx) => {
+        const story = stories[0];
+        const firstIndex = storyDisplayList.indexOf(story);
+        return `
+          <button onclick="openStoryViewer(${firstIndex})" class="shrink-0 w-20 text-left relative">
+            <div class="w-20 h-28 rounded-2xl overflow-hidden border-2 border-fh-blue relative bg-gray-900">
+              ${story.media.type === 'video'
+                ? `<video src="${story.media.url}" class="w-full h-full object-cover opacity-80" muted playsinline></video>`
+                : `<img src="${story.media.url}" onerror="this.src='https://placehold.co/200x300/1877F2/FFFFFF?text=Story'" class="w-full h-full object-cover" />`}
+              <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent"></div>
+              <img src="${story.avatar || DEFAULT_AVATAR}" class="absolute top-1.5 left-1.5 w-6 h-6 rounded-full object-cover border-2 border-fh-blue" />
+              ${stories.length > 1 ? `<span class="absolute top-1.5 right-1.5 rounded-full bg-fh-blue px-1.5 py-0.5 text-[9px] font-bold text-white">${stories.length}</span>` : ''}
+              <span class="absolute bottom-1.5 left-1.5 right-1.5 text-[10px] font-bold text-white truncate">${esc(story.author)}</span>
+            </div>
+          </button>`;
+      }).join('');
       strip.innerHTML = addBtn + items;
     }
 
@@ -929,7 +943,8 @@
     let storyTimeout = null;
 
     function openStoryViewer(idx) {
-      if (!state.stories.length) return;
+      if (!storyDisplayList.length) storyDisplayList = state.stories || [];
+      if (!storyDisplayList.length) return;
       currentStoryIdx = idx;
       const viewer = document.getElementById('story-viewer');
       viewer.classList.remove('hidden');
@@ -937,7 +952,7 @@
     }
 
     function renderCurrentStory() {
-      const s = state.stories[currentStoryIdx];
+      const s = storyDisplayList[currentStoryIdx];
       if (!s) return closeStoryViewer();
       document.getElementById('story-viewer-avatar').src = s.avatar || DEFAULT_AVATAR;
       document.getElementById('story-viewer-name').textContent = s.author;
@@ -955,7 +970,7 @@
     }
 
     function nextStory() {
-      if (currentStoryIdx < state.stories.length - 1) {
+      if (currentStoryIdx < storyDisplayList.length - 1) {
         currentStoryIdx++;
         renderCurrentStory();
       } else {
