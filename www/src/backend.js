@@ -500,17 +500,7 @@ export async function loadPageDashboard(pageId = null) {
     .eq('created_by', user.id).eq('id', pageId || (ownedPages || [])[0]?.id || '00000000-0000-0000-0000-000000000000').maybeSingle();
   if (error) throw error;
   if (!page) {
-    const created = await supabase.from('pages').insert({
-      created_by: user.id, name: 'FaceHUB Creators Hub',
-      description: 'Official tips, builds, and creator updates for FaceHUB.',
-      theme_color: '#1877F2'
-    }).select().single();
-    if (created.error) throw created.error;
-    page = created.data;
-    const member = await supabase.from('page_members').insert({
-      page_id: page.id, user_id: user.id, role: 'owner'
-    });
-    if (member.error) throw member.error;
+    return { id: null, ownedPages: ownedPages || [], name: '', bio: '', themeColor: '#1877F2', followers: 0, reach: [], roles: [], posts: [], isFollowing: false };
   }
   const [{ data: posts, error: postsError }, { data: membership, error: membershipError }, { data: followed, error: followedError }] = await Promise.all([
     supabase.from('page_posts').select('id, body, media_path, media_type, pinned, created_at')
@@ -611,21 +601,7 @@ export async function loadChannelDashboard(channelId = null) {
     .eq('created_by', user.id).eq('id', channelId || (ownedChannels || [])[0]?.id || '00000000-0000-0000-0000-000000000000').maybeSingle();
   if (error) throw error;
   if (!channel) {
-    const created = await supabase.from('channels').insert({
-      created_by: user.id, name: 'FaceHUB Updates Channel',
-      description: 'Official FaceHUB updates, polls, and media.',
-      is_public: true
-    }).select().single();
-    if (created.error) throw created.error;
-    channel = created.data;
-    const handle = `fh_${channel.id.replace(/-/g, '').slice(0, 12)}`;
-    const updated = await supabase.from('channels').update({ handle }).eq('id', channel.id);
-    if (updated.error) throw updated.error;
-    channel.handle = handle;
-    const member = await supabase.from('channel_members').insert({
-      channel_id: channel.id, user_id: user.id, role: 'owner'
-    });
-    if (member.error) throw member.error;
+    return { id: null, ownedChannels: ownedChannels || [], name: '', handle: '', description: '', isPublic: true, subscribers: [], subscriberCount: 0, messages: [], signMessages: true, silentDefault: false, role: '' };
   }
   const [{ data: messages, error: messagesError }, { data: membership, error: membershipError }] = await Promise.all([
     supabase.from('channel_messages')
