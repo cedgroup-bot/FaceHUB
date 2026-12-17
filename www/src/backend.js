@@ -532,7 +532,7 @@ export async function loadPageDashboard(pageId = null) {
     id: page.id, createdBy: page.created_by, ownedPages: ownedPages || [], name: page.name, bio: page.description, themeColor: page.theme_color,
     avatar: page.avatar_path ? await signedSocialMedia(page.avatar_path) : '', cover: page.cover_path ? await signedSocialMedia(page.cover_path) : '',
     followers: page.follower_count || 0, reach: [0,0,0,0,0,0,0],
-    roles: [{ name: user.email || 'You', role: membership?.role || 'owner' }],
+    roles: [{ name: user.email || 'You', role: membership?.role || (channel.created_by === user.id ? 'owner' : 'subscriber') }],
     posts: mappedPosts, isFollowing: !!followed
   };
 }
@@ -616,8 +616,9 @@ export async function loadChannelDashboard(channelId = null) {
   const user = await currentFaceHubUser();
   const { data: ownedChannels, error: listError } = await supabase.from('channels').select('id, name').eq('created_by', user.id).order('created_at', { ascending: true });
   if (listError) throw listError;
-  let { data: channel, error } = await supabase.from('channels').select('id, name, description, is_public, handle, subscriber_count, created_at')
-    .eq('created_by', user.id).eq('id', channelId || (ownedChannels || [])[0]?.id || '00000000-0000-0000-0000-000000000000').maybeSingle();
+  const requestedChannelId = channelId || (ownedChannels || [])[0]?.id || '00000000-0000-0000-0000-000000000000';
+  let { data: channel, error } = await supabase.from('channels').select('id, created_by, name, description, is_public, handle, subscriber_count, created_at')
+    .eq('id', requestedChannelId).maybeSingle();
   if (error) throw error;
   if (!channel) {
     return { id: null, ownedChannels: ownedChannels || [], name: '', handle: '', description: '', isPublic: true, subscribers: [], subscriberCount: 0, messages: [], signMessages: true, silentDefault: false, role: '' };
@@ -631,7 +632,8 @@ export async function loadChannelDashboard(channelId = null) {
   if (messagesError) throw messagesError;
   if (membershipError) throw membershipError;
   if (!membership) {
-    const added = await supabase.from('channel_members').insert({ channel_id: channel.id, user_id: user.id, role: 'owner' });
+    if (!channel.is_public) throw new Error('This is a private Channel. You must be invited to join.');
+    const added = await supabase.from('channel_members').insert({ channel_id: channel.id, user_id: user.id, role: 'subscriber' });
     if (added.error && added.error.code !== '23505') throw added.error;
   }
   const authorIds = [...new Set((messages || []).map(message => message.author_id))];
