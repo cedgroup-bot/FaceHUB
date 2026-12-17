@@ -9,7 +9,7 @@ FaceHUB is an independent Android-first social network project. It is intentiona
 
 ## Stack
 - Android packaging: Capacitor 9
-- Backend: Supabase Auth, PostgreSQL, Row Level Security, Storage, and Realtime
+- Backend: Supabase Auth, PostgreSQL, Row Level Security, and Storage (Realtime subscriptions are still pending)
 - The app uses a Supabase publishable key. Never add a service-role key or database password to the client or repository.
 
 ## Implemented online flows
