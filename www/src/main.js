@@ -1,9 +1,9 @@
-import { getSession, watchAuth, signUp, signIn, signOut, ensureProfile, getProfile, loadFeed, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadStories, createStory, loadNotifications, markNotificationsRead, createConversation, loadConversations, loadMessages, sendMessage, supabase } from './backend.js';
+import { getSession, watchAuth, signUp, signIn, signOut, ensureProfile, getProfile, loadFeed, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadStories, createStory, loadNotifications, markNotificationsRead, createConversation, loadConversations, loadMessages, sendMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, supabase } from './backend.js';
 
 const runtime = { ready: false, session: null, error: null };
 window.FaceHUB = window.FaceHUB || {};
 window.FaceHUB.runtime = runtime;
-window.FaceHUB.api = { signUp, signIn, signOut, ensureProfile, getProfile, loadFeed, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadStories, createStory, loadNotifications, markNotificationsRead, createConversation, loadConversations, loadMessages, sendMessage, supabase };
+window.FaceHUB.api = { signUp, signIn, signOut, ensureProfile, getProfile, loadFeed, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadStories, createStory, loadNotifications, markNotificationsRead, createConversation, loadConversations, loadMessages, sendMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, supabase };
 
 try {
   runtime.session = await getSession();
