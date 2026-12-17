@@ -1561,6 +1561,10 @@
     // ---- PAGE VIEW (Facebook-style Admin) ----
     function renderPageView() {
       const pg = state.page;
+      if (!pg.id) {
+        document.getElementById('menu-sub-page').innerHTML = `${subHeader('Pages')}<div class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-6 text-center space-y-3"><p class="font-bold text-sm">No Pages yet</p><p class="text-xs text-gray-500">Create your first Page to publish as a creator or business.</p><button onclick="createAnotherPage()" class="px-4 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">Create Page</button></div>`;
+        return;
+      }
       const maxReach = Math.max(...pg.reach, 1);
       const filteredPosts = pg.posts.filter(p => !globalQuery || (p.text || '').toLowerCase().includes(globalQuery));
       let body = '';
@@ -1703,6 +1707,10 @@
     // ---- CHANNEL VIEW (Telegram-style Admin) ----
     function renderChannelView() {
       const ch = state.channel;
+      if (!ch.id) {
+        document.getElementById('menu-sub-channel').innerHTML = `${subHeader('Channels')}<div class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-6 text-center space-y-3"><p class="font-bold text-sm">No Channels yet</p><p class="text-xs text-gray-500">Create your first Channel to broadcast updates and media.</p><button onclick="createAnotherChannel()" class="px-4 py-2 rounded-xl bg-fh-tg text-white text-xs font-bold">Create Channel</button></div>`;
+        return;
+      }
       const pinned = ch.messages.find(m => m.pinned);
       const filteredMsgs = ch.messages.filter(m => !globalQuery || (m.text || m.question || '').toLowerCase().includes(globalQuery));
       let body = '';
