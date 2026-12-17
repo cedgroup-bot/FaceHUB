@@ -12,7 +12,26 @@ FaceHUB is an independent Android-first social network project. It is intentiona
 - Backend: Supabase Auth, PostgreSQL, Row Level Security, Storage, and Realtime
 - The app uses a Supabase publishable key. Never add a service-role key or database password to the client or repository.
 
-## Setup
+## Implemented online flows
+- Email/password account creation and sign-in
+- Profile bootstrap and public profile photos/covers
+- Feed posts with private Storage media uploads
+- Video uploads into the Feed and Video Feed
+- Post reactions, comments, bookmarks, and follows
+- 24-hour stories
+- Direct/group conversation schema, member-scoped messages, chat media, and notification triggers
+- Authenticated notification loading and read state
+
+## Still in progress
+- Pages and Channels UI persistence and publishing
+- Reposts and share links
+- Full profile detail fields and status notes
+- Full end-to-end multi-account testing, realtime subscriptions, and device testing
+- Release signing and production APK
+
+The original UI contains additional local demo state. Those remaining features must be migrated to Supabase before FaceHUB is considered a complete online social network.
+
+## Android setup
 1. Install Node.js 24+ and Android Studio 2026.1.4+.
 2. Run `npm install`.
 3. Run `npx cap add android` once.
@@ -21,8 +40,5 @@ FaceHUB is an independent Android-first social network project. It is intentiona
 
 Capacitor 9 supports Android API 26+ (Android 8+). See the [official Android guide](https://capacitorjs.com/docs/android).
 
-## Backend
-The FaceHUB Supabase project is configured in `www/config.js`. Social tables and RLS policies are defined in `supabase/migrations`. Existing project tables are retained.
-
-## Implementation status
-The original HTML has demo/localStorage behavior. The Supabase client and social schema are now scaffolded, but the current UI still needs its authentication, feed, media, chat, stories, pages, channels, and notifications actions connected and tested against the backend. Do not treat this baseline as a finished online app or distribute it as a production APK.
+## Supabase
+The FaceHUB Supabase project is configured in `www/config.js`. Database changes are recorded in `supabase/migrations`. Existing project tables are retained. RLS and Storage policies are the security boundary; the publishable key is not a secret.
