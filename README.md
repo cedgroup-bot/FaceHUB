@@ -23,7 +23,7 @@ FaceHUB is an independent Android-first social network project. It is intentiona
 - Authenticated notification loading and read state
 
 ## Still in progress
-- Pages and Channels UI persistence and publishing
+- Pages and Channels online publishing code and a new database migration are committed; migration application is pending Supabase connector access
 - Reposts and share links
 - Full profile detail fields and status notes
 - Full end-to-end multi-account testing, realtime subscriptions, and device testing
