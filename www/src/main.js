@@ -3,22 +3,40 @@ import { getSession, watchAuth, signUp, signIn, signOut, sendPasswordReset, ensu
 const runtime = { ready: false, session: null, error: null };
 window.FaceHUB = window.FaceHUB || {};
 window.FaceHUB.runtime = runtime;
-window.FaceHUB.api = { signUp, signIn, signOut, sendPasswordReset, ensureProfile, getProfile, loadFeed, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadStories, createStory, loadNotifications, markNotificationsRead, createConversation, loadConversations, loadMessages, sendMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, createPage, createPagePost, updatePageSettings, setPagePostPinned, deletePagePost, followPage, unfollowPage, loadChannelDashboard, createChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, supabase };
+window.FaceHUB.api = { signUp, signIn, signOut, sendPasswordReset, ensureProfile, getProfile, loadFeed, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadStories, createStory, loadNotifications, markNotificationsRead, createConversation, loadConversations, loadMessages, sendMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, createPage, createPagePost, uploadPageBranding, updatePageSettings, setPagePostPinned, deletePagePost, followPage, unfollowPage, loadChannelDashboard, createChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, supabase };
+
+let lastAppliedSessionId;
+let hasAppliedInitialSession = false;
+let sessionQueue = Promise.resolve();
+
+function applySession(session) {
+  const userId = session?.user?.id || null;
+  if (hasAppliedInitialSession && userId === lastAppliedSessionId) return;
+  hasAppliedInitialSession = true;
+  lastAppliedSessionId = userId;
+  runtime.session = session || null;
+  sessionQueue = sessionQueue
+    .catch(error => console.error('[FaceHUB] Previous session transition failed:', error))
+    .then(() => {
+      if (typeof window.faceHubHandleSession === 'function') {
+        return window.faceHubHandleSession(session || null);
+      }
+    })
+    .catch(error => console.error('[FaceHUB] Session transition failed:', error));
+}
 
 try {
-  runtime.session = await getSession();
+  // Read the persisted session once, then subscribe. Supabase may emit the same
+  // INITIAL_SESSION event after subscription; applySession deduplicates it.
+  const initialSession = await getSession();
   runtime.ready = true;
-  window.dispatchEvent(new CustomEvent('facehub:backend-ready', { detail: runtime }));
-  if (typeof window.faceHubHandleSession === 'function') {
-    await window.faceHubHandleSession(runtime.session);
-  }
-  watchAuth((_event, session) => {
-    runtime.session = session;
-    window.dispatchEvent(new CustomEvent('facehub:auth-state', { detail: { session } }));
-    if (typeof window.faceHubHandleSession === 'function') {
-      Promise.resolve(window.faceHubHandleSession(session)).catch(error => console.error('[FaceHUB] Session update failed:', error));
+  applySession(initialSession);
+  watchAuth((event, session) => {
+    if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED' || event === 'INITIAL_SESSION') {
+      applySession(session);
     }
   });
+  window.dispatchEvent(new CustomEvent('facehub:backend-ready', { detail: runtime }));
 } catch (error) {
   runtime.error = error;
   console.error('[FaceHUB] Supabase initialization failed:', error);
