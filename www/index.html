@@ -34,6 +34,24 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
   <link rel="stylesheet" href="./assets/facehub-polish.css" />
   <style>
+    /* Critical local styles: authentication must remain correct even if the Tailwind CDN is unavailable. */
+    .hidden { display: none !important; }
+    html, body { min-height: 100%; }
+    #app-shell { position: relative; display: flex; flex-direction: column; width: 100%; height: 100dvh; min-height: 100%; overflow: hidden; }
+    body:not(.facehub-authenticated) #app-header,
+    body:not(.facehub-authenticated) #app-shell > main,
+    body:not(.facehub-authenticated) #bottom-nav { display: none !important; }
+    #login-screen { position: absolute; inset: 0; z-index: 90; display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; padding: 24px; overflow-y: auto; background: linear-gradient(145deg,#1877f2 0%,#2563eb 52%,#4338ca 100%); color: #fff; }
+    #login-screen > div:first-child { width: 64px; height: 64px; display: flex; align-items: center; justify-content: center; border-radius: 18px; background: #fff; color: #1877f2; font-size: 30px; font-weight: 900; box-shadow: 0 10px 28px rgba(0,0,0,.2); }
+    #login-screen h1 { margin: 12px 0 4px; font-size: 30px; line-height: 1.15; font-weight: 900; }
+    #login-screen > p { margin: 0 0 22px; color: #dbeafe; font-size: 12px; text-align: center; }
+    #login-screen > div:nth-of-type(2) { box-sizing: border-box; width: 100%; max-width: 360px; padding: 20px; border: 1px solid rgba(255,255,255,.28); border-radius: 18px; background: rgba(255,255,255,.14); }
+    #login-screen input { display: block; box-sizing: border-box; width: 100%; min-height: 48px; margin: 0 0 12px; padding: 12px 14px; border: 0; border-radius: 12px; background: rgba(255,255,255,.96); color: #111827; font-size: 16px; }
+    #login-screen button { display: block; width: 100%; min-height: 46px; margin-top: 10px; border: 0; border-radius: 12px; background: #fff; color: #1877f2; font-weight: 800; }
+    #login-screen #login-mode-btn { background: transparent; color: #dbeafe; font-size: 13px; }
+    #login-screen #login-error { color: #fff; font-size: 12px; }
+    body.facehub-authenticated #login-screen { display: none !important; }
+
     * { -webkit-tap-highlight-color: transparent; }
     html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
     .no-scrollbar::-webkit-scrollbar { display: none; }
@@ -1980,6 +1998,7 @@
       state.loggedIn = !!session;
       const login = document.getElementById('login-screen');
       if (!session) {
+        document.body.classList.remove('facehub-authenticated');
         if (login) login.classList.remove('hidden');
         state.posts = [];
         state.videos = [];
@@ -1992,6 +2011,7 @@
         return;
       }
       if (login) login.classList.add('hidden');
+      document.body.classList.add('facehub-authenticated');
       try {
         const profile = await window.FaceHUB.api.ensureProfile(session.user);
         state.profile.name = profile.display_name || session.user.email?.split('@')[0] || 'FaceHUB member';
@@ -2029,6 +2049,10 @@
         renderChatsList();
         updateBadges();
       } catch (error) {
+        document.body.classList.remove('facehub-authenticated');
+        if (login) login.classList.remove('hidden');
+        const errorEl = document.getElementById('login-error');
+        if (errorEl) { errorEl.textContent = error.message || 'Could not load your FaceHUB account. Check your connection and try again.'; errorEl.classList.remove('hidden'); }
         showToast(error.message || 'Could not load your FaceHUB account');
       }
     }
