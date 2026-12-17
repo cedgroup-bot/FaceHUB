@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#1877F2" />
   <title>FaceHUB</title>
   <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.tailwindcss.com" defer></script>
   <script>
     tailwind.config = {
       darkMode: 'class',
@@ -31,7 +31,7 @@
     };
   </script>
   <!-- Font Awesome 6 CDN -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" media="print" onload="this.media=\'all\'" />
   <link rel="stylesheet" href="./assets/facehub-polish.css" />
   <style>
     * { -webkit-tap-highlight-color: transparent; }
