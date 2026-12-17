@@ -272,10 +272,6 @@
               </label>
             </div>
 
-            <button onclick="openResetConfirmModal()" class="w-full flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-xs font-semibold hover:opacity-90 transition">
-              <i class="fa-solid fa-rotate-left"></i>
-              <span>Reset Demo Data</span>
-            </button>
           </div>
 
           <!-- Log Out -->
@@ -458,21 +454,6 @@
         <input id="ep-hometown" type="text" placeholder="Hometown" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
         <input id="ep-relationship" type="text" placeholder="Relationship status" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
         <button onclick="saveProfileEdit()" class="w-full py-2.5 rounded-xl bg-fh-blue text-white font-bold text-xs">Save Changes</button>
-      </div>
-    </div>
-
-    <!-- Reset Demo Data Confirmation Modal -->
-    <div id="reset-confirm-modal" onclick="if(event.target===this) closeResetConfirmModal()" class="hidden absolute inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-      <div class="bg-white dark:bg-fh-darkCard rounded-2xl w-full max-w-xs p-5 shadow-2xl border border-gray-100 dark:border-fh-darkBorder space-y-3">
-        <div class="w-11 h-11 rounded-full bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto text-lg">
-          <i class="fa-solid fa-triangle-exclamation"></i>
-        </div>
-        <h3 class="text-base font-bold text-center">Reset Demo Data?</h3>
-        <p class="text-xs text-gray-500 dark:text-gray-400 text-center">This clears all local posts, chats, pages, channels, and settings and restores the default FaceHUB demo.</p>
-        <div class="flex gap-2 pt-1">
-          <button onclick="closeResetConfirmModal()" class="flex-1 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs font-semibold">Cancel</button>
-          <button onclick="confirmResetDemoData()" class="flex-1 py-2.5 rounded-xl bg-red-600 text-white text-xs font-bold">Reset</button>
-        </div>
       </div>
     </div>
 
@@ -1903,15 +1884,6 @@
       reader.readAsText(file);
     }
 
-    function openResetConfirmModal() { document.getElementById('reset-confirm-modal').classList.remove('hidden'); }
-    function closeResetConfirmModal() { document.getElementById('reset-confirm-modal').classList.add('hidden'); }
-    function confirmResetDemoData() {
-      try { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(DATA_SAVER_KEY); } catch (e) {}
-      closeResetConfirmModal();
-      showToast('Resetting demo data...');
-      setTimeout(() => location.reload(), 400);
-    }
-
     function openLogoutModal() { document.getElementById('logout-modal').classList.remove('hidden'); }
     function closeLogoutModal() { document.getElementById('logout-modal').classList.add('hidden'); }
     async function confirmLogout() {
@@ -2088,7 +2060,6 @@
       'new-chat-modal': closeNewChatModal,
       'status-modal': closeStatusModal,
       'edit-profile-modal': closeEditProfileModal,
-      'reset-confirm-modal': closeResetConfirmModal,
       'logout-modal': closeLogoutModal
     };
 
