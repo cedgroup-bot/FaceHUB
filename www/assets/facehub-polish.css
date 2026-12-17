@@ -206,3 +206,37 @@ input,textarea,select { font-size:16px; }
   #login-screen input:not(.hidden) { min-height:46px !important; }
   #login-screen #login-submit-btn { min-height:46px !important; }
 }
+
+
+/* FaceHUB approved identity system */
+#app-header .cursor-pointer img { display:block; width:34px; height:34px; border-radius:11px; }
+#login-screen { gap:0; padding:clamp(22px,5vh,54px) 22px max(24px,env(safe-area-inset-bottom)) !important; }
+#login-screen .login-brand-mark { width:88px; height:88px; flex:0 0 88px; margin:0 0 13px; border-radius:25px; overflow:hidden; box-shadow:0 14px 32px rgba(5,28,100,.28); background:#fff; }
+#login-screen .login-brand-mark img { display:block; width:100%; height:100%; object-fit:contain; }
+#login-screen > h1 { margin:0 0 4px !important; font-size:clamp(32px,8vw,39px); letter-spacing:-1.5px; }
+#login-screen .login-tagline { margin:0 0 24px !important; color:#e1efff !important; font-size:13px; font-weight:650; letter-spacing:.2px; text-align:center; }
+#login-screen .login-welcome { margin:0 0 3px; color:#fff; font-size:23px; line-height:1.2; font-weight:800; letter-spacing:-.45px; text-align:center; }
+#login-screen .login-caption { margin:0 0 19px !important; color:rgba(255,255,255,.84) !important; font-size:13px; text-align:center; }
+#login-screen > div:nth-of-type(2) { max-width:390px !important; gap:12px; padding:20px !important; }
+#login-screen #login-submit-btn { background:linear-gradient(100deg,#08a8f5,#0870f7) !important; color:#fff !important; }
+#login-screen #login-mode-btn { background:transparent !important; border:1.5px solid rgba(255,255,255,.78) !important; }
+#login-screen #forgot-password-btn { min-height:38px !important; }
+#login-screen > div:nth-of-type(2) > p:last-child { margin-top:1px !important; }
+#facehub-splash { position:fixed; inset:0; z-index:9999; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; overflow:hidden; color:#fff; background:radial-gradient(circle at 78% 18%,rgba(54,210,255,.34),transparent 34%),linear-gradient(145deg,#064bd8 0%,#087bfa 53%,#2022bd 100%); transition:opacity .42s ease,visibility .42s ease; }
+#facehub-splash::after { content:""; position:absolute; left:-25%; right:-25%; bottom:-15%; height:35%; border-radius:50% 50% 0 0; background:rgba(255,255,255,.055); pointer-events:none; }
+#facehub-splash img { z-index:1; width:min(34vw,148px); height:min(34vw,148px); border-radius:30%; box-shadow:0 18px 48px rgba(0,20,100,.28); }
+#facehub-splash .splash-wordmark { z-index:1; margin-top:22px; color:#fff; font-size:clamp(36px,9vw,48px); line-height:1; font-weight:850; letter-spacing:-1.8px; }
+#facehub-splash .splash-tagline { z-index:1; margin-top:12px; color:#e3f2ff; font-size:14px; font-weight:650; letter-spacing:.2px; }
+#facehub-splash .splash-loader { z-index:1; width:28px; height:28px; margin-top:62px; border:3px solid rgba(255,255,255,.28); border-top-color:#fff; border-radius:50%; animation:facehubSpin .8s linear infinite; }
+#facehub-splash .splash-loading-text { z-index:1; margin-top:13px; color:#eaf5ff; font-size:12px; font-weight:600; }
+#facehub-splash.splash-hidden { opacity:0; visibility:hidden; pointer-events:none; }
+@keyframes facehubSpin { to { transform:rotate(360deg); } }
+@media (max-height:700px) {
+ #login-screen { justify-content:flex-start !important; padding-top:20px !important; }
+ #login-screen .login-brand-mark { width:62px; height:62px; flex-basis:62px; margin-bottom:8px; border-radius:18px; }
+ #login-screen .login-tagline { margin-bottom:12px !important; }
+ #login-screen .login-welcome { font-size:20px; }
+ #login-screen .login-caption { margin-bottom:12px !important; }
+ #login-screen > div:nth-of-type(2) { padding:15px !important; gap:8px; }
+ #login-screen input:not(.hidden) { min-height:46px !important; }
+}
