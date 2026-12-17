@@ -38,6 +38,19 @@ export async function signIn({ email, password }) {
   return data;
 }
 
+export async function sendPasswordReset(email) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!normalizedEmail) throw new Error('Enter your email address first.');
+  const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, { redirectTo: 'https://cedgroup-bot.github.io/FaceHUB/' });
+  if (error) throw error;
+}
+
+export async function updatePassword(password) {
+  if (!password || password.length < 8) throw new Error('Use at least 8 characters for your new password.');
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) throw error;
+}
+
 export async function signOut() {
   const { error } = await supabase.auth.signOut();
   if (error) throw error;
