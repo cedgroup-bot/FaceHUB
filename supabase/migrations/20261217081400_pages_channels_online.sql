@@ -54,7 +54,9 @@ create policy channel_poll_votes_insert_member on public.channel_poll_votes
       select 1 from public.channel_messages cm
       join public.channel_members m on m.channel_id = cm.channel_id
       where cm.id = channel_poll_votes.message_id
-        and cm.message_type = 'poll' and m.user_id = (select auth.uid())
+        and cm.message_type = 'poll'
+        and channel_poll_votes.option_index < jsonb_array_length(cm.poll_options)
+        and m.user_id = (select auth.uid())
     )
   );
 create policy channel_poll_votes_delete_self on public.channel_poll_votes
@@ -162,6 +164,19 @@ drop trigger if exists facehub_channel_poll_counts on public.channel_poll_votes;
 create trigger facehub_channel_poll_counts
 after insert or delete on public.channel_poll_votes
 for each row execute function private.facehub_sync_channel_poll_counts();
+
+create policy channel_messages_update_admin on public.channel_messages
+for update to authenticated
+using (exists (
+  select 1 from public.channel_members m
+  where m.channel_id = channel_messages.channel_id
+    and m.user_id = (select auth.uid()) and m.role in ('owner','admin')
+))
+with check (exists (
+  select 1 from public.channel_members m
+  where m.channel_id = channel_messages.channel_id
+    and m.user_id = (select auth.uid()) and m.role in ('owner','admin')
+));
 
 -- Allow authenticated users to read media attached to public pages and public channels.
 create policy facehub_media_read_page_posts on storage.objects
