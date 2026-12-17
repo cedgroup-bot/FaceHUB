@@ -89,9 +89,12 @@ jobs:
         run: |
           set -euo pipefail
           command -v convert >/dev/null || (sudo apt-get update && sudo apt-get install -y imagemagick)
+          command -v rsvg-convert >/dev/null || (sudo apt-get update && sudo apt-get install -y librsvg2-bin)
           RES="android/app/src/main/res"
           mkdir -p "$RES/drawable-nodpi" "$RES/mipmap-anydpi-v26" "$RES/values" /tmp/facehub-brand
-          convert -background none www/assets/facehub-icon.svg -resize 1024x1024 /tmp/facehub-brand/icon.png
+          # Rasterize with librsvg so the existing SVG gradients and blue rounded-square
+          # background are preserved (ImageMagick's SVG delegate dropped those gradients).
+          rsvg-convert --width 1024 --height 1024 www/assets/facehub-icon.svg -o /tmp/facehub-brand/icon.png
           # Legacy launcher icons for older Android versions.
           for spec in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:144" "mipmap-xxxhdpi:192"; do
             dir="${spec%%:*}"; size="${spec##*:}"
@@ -99,11 +102,10 @@ jobs:
             convert /tmp/facehub-brand/icon.png -resize "${size}x${size}" "$RES/$dir/ic_launcher.png"
             convert /tmp/facehub-brand/icon.png -resize "${size}x${size}" "$RES/$dir/ic_launcher_round.png"
           done
-          # Use the exact existing FaceHUB logo artwork for the adaptive launcher icon.
-          # Render it edge-to-edge at the adaptive foreground canvas size so it is not
-          # reduced by an extra inset; Android applies the device-specific icon mask.
-          convert -background none www/assets/facehub-icon.svg -resize 432x432! "$RES/drawable-nodpi/facehub_launcher_foreground.png"
-                    cat > "$RES/values/facehub_launcher.xml" <<'XML'
+          # Keep the original logo artwork and its gradient background intact.
+          # Render it edge-to-edge; do not crop, recolor, or redraw the logo.
+          rsvg-convert --width 432 --height 432 www/assets/facehub-icon.svg -o "$RES/drawable-nodpi/facehub_launcher_foreground.png"
+          cat > "$RES/values/facehub_launcher.xml" <<'XML'
           <resources><color name="facehub_launcher_background">#0755DF</color></resources>
           XML
           for name in ic_launcher ic_launcher_round; do
