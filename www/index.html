@@ -2227,13 +2227,32 @@
     });
 
     // ==================== INIT ====================
-    window.addEventListener('DOMContentLoaded', () => {
-      applyTheme(localStorage.getItem(THEME_KEY) || 'light');
-      syncDataSaverUI();
-      if (!state.loggedIn) document.getElementById('login-screen').classList.remove('hidden');
-      updateBadges();
-      syncProfileRefs();
-      switchTab('feed');
+    // Initialize the visible shell immediately. Do not wait for remote ES module
+    // imports (Supabase/esm.sh) before removing the Android launch splash.
+    (() => {
+      try {
+        applyTheme(localStorage.getItem(THEME_KEY) || 'light');
+        syncDataSaverUI();
+        const login = document.getElementById('login-screen');
+        if (login && !state.loggedIn) login.classList.remove('hidden');
+        updateBadges();
+        syncProfileRefs();
+        switchTab('feed');
+        document.documentElement.dataset.facehubShellReady = 'true';
+      } catch (error) {
+        console.error('[FaceHUB] Shell startup failed:', error);
+        const login = document.getElementById('login-screen');
+        if (login) login.classList.remove('hidden');
+      }
+    })();
+
+    window.addEventListener('facehub:backend-error', event => {
+      console.error('[FaceHUB] Backend startup error:', event.detail?.message || 'Unknown error');
+      const errorEl = document.getElementById('login-error');
+      if (errorEl) {
+        errorEl.textContent = 'Could not connect to FaceHUB services. Check your internet connection and try again.';
+        errorEl.classList.remove('hidden');
+      }
     });
   </script>
   <script type="module" src="./src/main.js"></script>
