@@ -1,0 +1,2019 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#1877F2" />
+  <title>FaceHUB</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            fh: {
+              blue: '#1877F2',
+              darkBg: '#121316',
+              darkCard: '#1C1E22',
+              darkBorder: '#2C2F36',
+              tg: '#229ED9'
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+  <!-- Font Awesome 6 CDN -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .safe-bottom { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+    .safe-top { padding-top: max(0.5rem, env(safe-area-inset-top)); }
+    .snap-container { scroll-snap-type: y mandatory; }
+    .snap-item { scroll-snap-align: start; scroll-snap-stop: always; }
+    @keyframes storyProgress { from { width: 0%; } to { width: 100%; } }
+    .story-bar-anim { animation: storyProgress 5s linear forwards; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    .fade-in { animation: fadeIn 0.2s ease-out; }
+  </style>
+</head>
+<body class="bg-gray-200 dark:bg-black text-gray-900 dark:text-gray-100 flex items-center justify-center font-sans">
+
+  <!-- App Shell: Centered phone frame on desktop, full-screen on mobile -->
+  <div id="app-shell" class="relative w-full h-full sm:max-w-[430px] sm:h-[92vh] sm:rounded-[34px] sm:shadow-2xl sm:border-[6px] sm:border-gray-900 dark:sm:border-gray-800 bg-gray-100 dark:bg-fh-darkBg flex flex-col overflow-hidden">
+
+    <!-- Persistent Top Header -->
+    <header id="app-header" class="safe-top shrink-0 bg-white/95 dark:bg-fh-darkCard/95 backdrop-blur border-b border-gray-200 dark:border-fh-darkBorder px-3 py-2 z-30">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 shrink-0 cursor-pointer" onclick="switchTab('feed')">
+          <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-fh-blue to-blue-600 text-white flex items-center justify-center font-black text-sm shadow">F</div>
+          <span class="font-extrabold text-lg tracking-tight text-fh-blue">FaceHUB</span>
+        </div>
+        <div class="relative flex-1 max-w-[200px]">
+          <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400"></i>
+          <input id="global-search" type="text" placeholder="Search FaceHUB..." oninput="handleGlobalSearch(this.value)" class="w-full pl-7 pr-6 py-1.5 rounded-full bg-gray-100 dark:bg-gray-800 text-xs focus:outline-none focus:ring-2 focus:ring-fh-blue/40" />
+          <button id="clear-search-btn" onclick="clearGlobalSearch()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button onclick="toggleTheme()" title="Toggle Theme" class="w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-gray-600 dark:text-amber-400 hover:opacity-80 transition">
+            <i id="theme-icon" class="fa-solid fa-moon text-xs"></i>
+          </button>
+          <button onclick="openMenuSub('notif')" title="Notifications" class="relative w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:opacity-80 transition">
+            <i class="fa-solid fa-bell text-xs"></i>
+            <span id="header-notif-badge" class="hidden absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">0</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content Area -->
+    <main class="flex-1 relative overflow-hidden">
+
+      <!-- ==================== FEED TAB ==================== -->
+      <section id="tab-feed" class="tab-view absolute inset-0 overflow-y-auto no-scrollbar pb-20 space-y-2.5">
+        <!-- Feed Top Bar + Refresh -->
+        <div class="bg-white dark:bg-fh-darkCard px-3.5 py-2.5 shadow-sm flex items-center justify-between">
+          <span class="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Home Feed</span>
+          <button onclick="refreshFeed()" id="refresh-feed-btn" class="inline-flex items-center gap-1.5 text-xs font-semibold text-fh-blue px-2.5 py-1 rounded-full hover:bg-blue-50 dark:hover:bg-blue-900/20 transition">
+            <i id="refresh-feed-icon" class="fa-solid fa-rotate-right"></i>
+            <span>Refresh</span>
+          </button>
+        </div>
+
+        <!-- Stories Strip -->
+        <div class="bg-white dark:bg-fh-darkCard px-3 py-3 shadow-sm">
+          <div id="stories-strip" class="flex items-center gap-2.5 overflow-x-auto no-scrollbar"></div>
+        </div>
+
+        <!-- 24-Hour Status Note Bubble -->
+        <div class="bg-white dark:bg-fh-darkCard px-3.5 py-2.5 shadow-sm flex items-center justify-between gap-2 cursor-pointer" onclick="openStatusModal()">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="relative shrink-0">
+              <img id="feed-status-avatar" src="" alt="avatar" class="w-9 h-9 rounded-full object-cover border-2 border-fh-blue" />
+              <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white dark:border-fh-darkCard"></span>
+            </div>
+            <div class="min-w-0">
+              <p class="text-[11px] font-bold text-fh-blue uppercase tracking-wide">Your 24h Status Note</p>
+              <p id="feed-status-text" class="text-xs text-gray-600 dark:text-gray-300 truncate">Tap to share what's on your mind...</p>
+            </div>
+          </div>
+          <i class="fa-solid fa-pen text-xs text-gray-400 shrink-0"></i>
+        </div>
+
+        <!-- Post Composer -->
+        <div class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2.5">
+          <div class="flex gap-2.5">
+            <img id="composer-avatar" src="" alt="avatar" class="w-10 h-10 rounded-full object-cover shrink-0 cursor-pointer" onclick="openMenuSub('profile')" />
+            <textarea id="feed-composer-text" rows="2" placeholder="What's on your mind?" class="flex-1 bg-gray-100 dark:bg-gray-800 rounded-2xl px-3.5 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-fh-blue/40"></textarea>
+          </div>
+          <div id="feed-media-preview" class="hidden relative rounded-xl overflow-hidden bg-black/5 dark:bg-black/30"></div>
+          <div class="flex items-center justify-between pt-1 border-t border-gray-100 dark:border-fh-darkBorder">
+            <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 px-3 py-1.5 rounded-xl hover:bg-emerald-50 dark:hover:bg-emerald-900/20 cursor-pointer transition">
+              <i class="fa-solid fa-photo-film"></i>
+              <span>Photo / Video</span>
+              <input id="feed-media-input" type="file" accept="image/*,video/*" class="hidden" onchange="handleComposerMedia(event)" />
+            </label>
+            <button onclick="publishFeedPost()" class="px-5 py-1.5 rounded-xl bg-fh-blue text-white text-xs font-bold shadow hover:bg-blue-600 transition">Post</button>
+          </div>
+        </div>
+
+        <!-- Feed Posts List -->
+        <div id="feed-list" class="space-y-2.5"></div>
+      </section>
+
+      <!-- ==================== VIDEO FEED TAB ==================== -->
+      <section id="tab-videos" class="tab-view hidden absolute inset-0 bg-black">
+        <!-- Video Feed Floating Header -->
+        <div class="absolute top-2.5 left-3 right-3 z-20 flex items-center justify-between pointer-events-none">
+          <span class="px-3 py-1 rounded-full bg-black/50 backdrop-blur text-white text-xs font-bold">Video Feed</span>
+          <button onclick="openPostVideoModal()" class="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-fh-blue text-white text-xs font-bold shadow-lg hover:bg-blue-600 transition">
+            <i class="fa-solid fa-plus"></i>
+            <span>Post Video</span>
+          </button>
+        </div>
+        <!-- Snap-scroll Container -->
+        <div id="video-feed-container" class="w-full h-full overflow-y-scroll no-scrollbar snap-container"></div>
+      </section>
+
+      <!-- ==================== MESSENGER TAB ==================== -->
+      <section id="tab-messenger" class="tab-view hidden absolute inset-0 flex flex-col bg-white dark:bg-fh-darkCard">
+        <!-- Chat List View -->
+        <div id="messenger-list-view" class="flex-1 flex flex-col overflow-hidden">
+          <div class="px-3.5 py-2.5 border-b border-gray-100 dark:border-fh-darkBorder flex items-center justify-between">
+            <h2 class="text-base font-extrabold">Messenger</h2>
+            <button onclick="openNewChatModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-fh-blue text-xs font-bold">
+              <i class="fa-solid fa-pen-to-square"></i> New Chat
+            </button>
+          </div>
+          <div class="px-3.5 py-2">
+            <input id="messenger-search" type="text" placeholder="Search conversations..." oninput="renderChatsList()" class="w-full px-3.5 py-2 rounded-full bg-gray-100 dark:bg-gray-800 text-xs focus:outline-none focus:ring-2 focus:ring-fh-blue/40" />
+          </div>
+          <div id="chats-list" class="flex-1 overflow-y-auto no-scrollbar pb-20 divide-y divide-gray-100 dark:divide-fh-darkBorder"></div>
+        </div>
+
+        <!-- Active Chat Thread View -->
+        <div id="messenger-thread-view" class="hidden absolute inset-0 bg-white dark:bg-fh-darkCard flex flex-col z-20">
+          <div class="px-3 py-2.5 border-b border-gray-200 dark:border-fh-darkBorder flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <button onclick="closeChatThread()" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center"><i class="fa-solid fa-arrow-left text-sm"></i></button>
+              <img id="chat-header-avatar" src="" alt="" class="w-9 h-9 rounded-full object-cover shrink-0" />
+              <div class="min-w-0">
+                <p id="chat-header-name" class="text-sm font-bold truncate"></p>
+                <p id="chat-header-status" class="text-[11px] text-emerald-500 font-medium">Active now</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button onclick="toggleAutoReply()" id="auto-reply-btn" title="Auto-reply simulation" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400">Auto-Reply: ON</button>
+              <button onclick="clearActiveChat()" title="Clear chat" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>
+            </div>
+          </div>
+
+          <div id="chat-messages" class="flex-1 overflow-y-auto no-scrollbar p-3 space-y-2 bg-gray-50 dark:bg-fh-darkBg"></div>
+
+          <div id="chat-typing-indicator" class="hidden px-4 py-1 text-[11px] italic text-gray-500 bg-gray-50 dark:bg-fh-darkBg">Typing...</div>
+
+          <div id="chat-media-preview" class="hidden px-3 py-2 bg-gray-100 dark:bg-gray-800 border-t border-gray-200 dark:border-fh-darkBorder"></div>
+
+          <div class="px-2.5 py-2 border-t border-gray-200 dark:border-fh-darkBorder flex items-center gap-2 bg-white dark:bg-fh-darkCard pb-4">
+            <label class="w-9 h-9 rounded-full bg-gray-100 dark:bg-gray-800 text-fh-blue flex items-center justify-center cursor-pointer shrink-0">
+              <i class="fa-solid fa-photo-film text-sm"></i>
+              <input id="chat-media-input" type="file" accept="image/*,video/*" class="hidden" onchange="handleChatMedia(event)" />
+            </label>
+            <input id="chat-text-input" type="text" placeholder="Message..." onkeydown="if(event.key==='Enter') sendChatMessage()" class="flex-1 px-3.5 py-2 rounded-full bg-gray-100 dark:bg-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-fh-blue/40" />
+            <button onclick="sendChatMessage()" class="w-9 h-9 rounded-full bg-fh-blue text-white flex items-center justify-center shrink-0 hover:bg-blue-600 transition">
+              <i class="fa-solid fa-paper-plane text-xs"></i>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== MENU TAB ==================== -->
+      <section id="tab-menu" class="tab-view hidden absolute inset-0 overflow-y-auto no-scrollbar pb-20">
+        <!-- Menu Home -->
+        <div id="menu-home" class="p-3 space-y-3">
+          <!-- Profile Card -->
+          <div onclick="openMenuSub('profile')" class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm border border-gray-100 dark:border-fh-darkBorder flex items-center gap-3 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/60 transition">
+            <div class="relative shrink-0">
+              <img id="menu-profile-avatar" src="" alt="" class="w-12 h-12 rounded-full object-cover border-2 border-fh-blue" />
+              <span class="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 border-white dark:border-fh-darkCard"></span>
+            </div>
+            <div class="flex-1 min-w-0">
+              <p id="menu-profile-name" class="font-extrabold text-sm truncate"></p>
+              <p id="menu-profile-note" class="text-[11px] text-gray-500 dark:text-gray-400 truncate">See your profile</p>
+            </div>
+            <i class="fa-solid fa-chevron-right text-xs text-gray-400"></i>
+          </div>
+
+          <!-- Primary Menu Grid -->
+          <div class="grid grid-cols-2 gap-2.5">
+            <button onclick="openMenuSub('notif')" class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm border border-gray-100 dark:border-fh-darkBorder text-left hover:opacity-90 transition relative">
+              <div class="w-10 h-10 rounded-xl bg-red-100 dark:bg-red-900/30 text-red-500 flex items-center justify-center mb-2"><i class="fa-solid fa-bell text-lg"></i></div>
+              <p class="font-bold text-sm">Notif</p>
+              <p class="text-[11px] text-gray-500 dark:text-gray-400">Activity & alerts</p>
+              <span id="menu-notif-badge" class="hidden absolute top-3 right-3 px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-bold">0</span>
+            </button>
+            <button onclick="openMenuSub('page')" class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm border border-gray-100 dark:border-fh-darkBorder text-left hover:opacity-90 transition">
+              <div class="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-900/30 text-fh-blue flex items-center justify-center mb-2"><i class="fa-solid fa-flag text-lg"></i></div>
+              <p class="font-bold text-sm">Page</p>
+              <p class="text-[11px] text-gray-500 dark:text-gray-400">Facebook-style admin</p>
+            </button>
+            <button onclick="openMenuSub('channel')" class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm border border-gray-100 dark:border-fh-darkBorder text-left hover:opacity-90 transition">
+              <div class="w-10 h-10 rounded-xl bg-sky-100 dark:bg-sky-900/30 text-fh-tg flex items-center justify-center mb-2"><i class="fa-brands fa-telegram text-lg"></i></div>
+              <p class="font-bold text-sm">Channel</p>
+              <p class="text-[11px] text-gray-500 dark:text-gray-400">Telegram-style admin</p>
+            </button>
+            <button onclick="openMenuSub('profile', 'saved')" class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm border border-gray-100 dark:border-fh-darkBorder text-left hover:opacity-90 transition">
+              <div class="w-10 h-10 rounded-xl bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 flex items-center justify-center mb-2"><i class="fa-solid fa-bookmark text-lg"></i></div>
+              <p class="font-bold text-sm">Saved</p>
+              <p class="text-[11px] text-gray-500 dark:text-gray-400">Bookmarked items</p>
+            </button>
+          </div>
+
+          <!-- Storage & App Section -->
+          <div class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm border border-gray-100 dark:border-fh-darkBorder space-y-2.5">
+            <p class="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Storage &amp; App</p>
+
+            <!-- Data Saver Toggle -->
+            <div class="flex items-center justify-between py-1">
+              <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                  <i class="fa-solid fa-gauge-simple-high"></i>
+                </div>
+                <div>
+                  <p class="text-sm font-semibold">Data Saver Mode</p>
+                  <p class="text-[11px] text-gray-500 dark:text-gray-400">Tap to load media &amp; pause autoplay</p>
+                </div>
+              </div>
+              <button onclick="toggleDataSaver()" id="data-saver-toggle" role="switch" aria-checked="false" class="relative w-11 h-6 rounded-full bg-gray-300 dark:bg-gray-700 transition-colors p-0.5 shrink-0">
+                <span id="data-saver-knob" class="block w-5 h-5 rounded-full bg-white shadow transform transition-transform translate-x-0"></span>
+              </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <button onclick="exportBackup()" class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-blue-50 dark:bg-blue-900/20 text-fh-blue text-xs font-semibold hover:opacity-90 transition">
+                <i class="fa-solid fa-download"></i>
+                <span>Export Backup</span>
+              </button>
+              <label class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400 text-xs font-semibold hover:opacity-90 transition cursor-pointer">
+                <i class="fa-solid fa-upload"></i>
+                <span>Import Backup</span>
+                <input type="file" accept=".json,application/json" class="hidden" onchange="importBackup(event)" />
+              </label>
+            </div>
+
+            <button onclick="openResetConfirmModal()" class="w-full flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-xs font-semibold hover:opacity-90 transition">
+              <i class="fa-solid fa-rotate-left"></i>
+              <span>Reset Demo Data</span>
+            </button>
+          </div>
+
+          <!-- Log Out -->
+          <button onclick="openLogoutModal()" class="w-full py-3 rounded-2xl bg-white dark:bg-fh-darkCard border border-gray-200 dark:border-fh-darkBorder text-red-600 dark:text-red-400 font-bold text-sm shadow-sm flex items-center justify-center gap-2 hover:bg-red-50 dark:hover:bg-red-900/10 transition">
+            <i class="fa-solid fa-right-from-bracket"></i>
+            <span>Log out</span>
+          </button>
+        </div>
+
+        <!-- SUB: PROFILE VIEW -->
+        <div id="menu-sub-profile" class="hidden min-h-full bg-gray-100 dark:bg-fh-darkBg pb-20"></div>
+
+        <!-- SUB: NOTIFICATIONS VIEW -->
+        <div id="menu-sub-notif" class="hidden min-h-full bg-white dark:bg-fh-darkCard pb-20"></div>
+
+        <!-- SUB: PAGE VIEW -->
+        <div id="menu-sub-page" class="hidden min-h-full bg-gray-100 dark:bg-fh-darkBg pb-20"></div>
+
+        <!-- SUB: CHANNEL VIEW -->
+        <div id="menu-sub-channel" class="hidden min-h-full bg-gray-100 dark:bg-fh-darkBg pb-20"></div>
+      </section>
+    </main>
+
+    <!-- Persistent Bottom Navigation -->
+    <nav id="bottom-nav" class="safe-bottom shrink-0 bg-white/95 dark:bg-fh-darkCard/95 backdrop-blur border-t border-gray-200 dark:border-fh-darkBorder grid grid-cols-4 pt-1.5 z-30">
+      <button onclick="switchTab('feed')" data-tab="feed" class="nav-btn flex flex-col items-center gap-0.5 py-1 text-fh-blue">
+        <i class="fa-solid fa-house text-lg"></i>
+        <span class="text-[10px] font-semibold">Feed</span>
+      </button>
+      <button onclick="switchTab('videos')" data-tab="videos" class="nav-btn flex flex-col items-center gap-0.5 py-1 text-gray-500 dark:text-gray-400">
+        <i class="fa-solid fa-clapperboard text-lg"></i>
+        <span class="text-[10px] font-semibold">Videos</span>
+      </button>
+      <button onclick="switchTab('messenger')" data-tab="messenger" class="nav-btn relative flex flex-col items-center gap-0.5 py-1 text-gray-500 dark:text-gray-400">
+        <i class="fa-brands fa-facebook-messenger text-lg"></i>
+        <span class="text-[10px] font-semibold">Messenger</span>
+        <span id="nav-msg-badge" class="hidden absolute top-0 right-5 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">0</span>
+      </button>
+      <button onclick="switchTab('menu')" data-tab="menu" class="nav-btn flex flex-col items-center gap-0.5 py-1 text-gray-500 dark:text-gray-400">
+        <i class="fa-solid fa-bars text-lg"></i>
+        <span class="text-[10px] font-semibold">Menu</span>
+      </button>
+    </nav>
+
+    <!-- ==================== OVERLAYS & MODALS ==================== -->
+
+    <!-- Toast Notification -->
+    <div id="toast" class="pointer-events-none opacity-0 transition-opacity duration-200 absolute bottom-20 left-1/2 -translate-x-1/2 z-[100] px-4 py-2 rounded-full bg-gray-900/90 text-white text-xs font-semibold shadow-xl whitespace-nowrap max-w-[90%] truncate"></div>
+
+    <!-- Story Viewer -->
+    <div id="story-viewer" class="hidden absolute inset-0 z-50 bg-black flex flex-col">
+      <div class="p-3 pt-4 space-y-2 z-10">
+        <div class="w-full h-1 bg-white/30 rounded-full overflow-hidden">
+          <div id="story-progress-bar" class="h-full bg-white rounded-full"></div>
+        </div>
+        <div class="flex items-center justify-between text-white">
+          <div class="flex items-center gap-2">
+            <img id="story-viewer-avatar" src="" alt="" class="w-8 h-8 rounded-full object-cover border border-white/50" />
+            <div>
+              <p id="story-viewer-name" class="text-xs font-bold"></p>
+              <p id="story-viewer-time" class="text-[10px] text-white/70"></p>
+            </div>
+          </div>
+          <button onclick="closeStoryViewer()" class="w-8 h-8 rounded-full bg-black/40 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+      </div>
+      <div class="relative flex-1 flex items-center justify-center overflow-hidden">
+        <div id="story-viewer-media" class="w-full h-full flex items-center justify-center"></div>
+        <!-- Tap zones -->
+        <button onclick="prevStory()" class="absolute left-0 top-0 bottom-0 w-1/3" aria-label="Previous story"></button>
+        <button onclick="nextStory()" class="absolute right-0 top-0 bottom-0 w-1/3" aria-label="Next story"></button>
+      </div>
+    </div>
+
+    <!-- Lightbox Modal -->
+    <div id="lightbox-modal" onclick="if(event.target===this) closeLightbox()" class="hidden absolute inset-0 z-50 bg-black/95 flex items-center justify-center p-3">
+      <button onclick="closeLightbox()" class="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/15 text-white flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+      <img id="lightbox-img" src="" alt="" class="max-w-full max-h-full rounded-xl object-contain" />
+    </div>
+
+    <!-- Comments Drawer -->
+    <div id="comments-modal" onclick="if(event.target===this) closeCommentsModal()" class="hidden absolute inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end">
+      <div class="w-full max-h-[75%] bg-white dark:bg-fh-darkCard rounded-t-3xl flex flex-col overflow-hidden shadow-2xl">
+        <div class="px-4 py-3 border-b border-gray-200 dark:border-fh-darkBorder flex items-center justify-between">
+          <h3 class="font-bold text-sm">Comments</h3>
+          <button onclick="closeCommentsModal()" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div id="comments-list" class="flex-1 overflow-y-auto no-scrollbar p-4 space-y-3"></div>
+        <div class="p-3 border-t border-gray-200 dark:border-fh-darkBorder flex items-center gap-2 pb-5">
+          <input id="comment-input" type="text" placeholder="Write a comment..." onkeydown="if(event.key==='Enter') submitComment()" class="flex-1 px-3.5 py-2 rounded-full bg-gray-100 dark:bg-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-fh-blue/40" />
+          <button onclick="submitComment()" class="px-4 py-2 rounded-full bg-fh-blue text-white text-xs font-bold">Send</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Repost Sheet Modal -->
+    <div id="repost-modal" onclick="if(event.target===this) closeRepostModal()" class="hidden absolute inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end">
+      <div class="w-full bg-white dark:bg-fh-darkCard rounded-t-3xl p-4 pb-6 space-y-3 shadow-2xl">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-sm">Repost to Feed &amp; Profile</h3>
+          <button onclick="closeRepostModal()" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <textarea id="repost-caption" rows="2" placeholder="Say something about this (optional)..." class="w-full bg-gray-100 dark:bg-gray-800 rounded-2xl p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-fh-blue/40"></textarea>
+        <div id="repost-preview-card" class="p-3 rounded-xl border border-gray-200 dark:border-fh-darkBorder bg-gray-50 dark:bg-fh-darkBg text-xs"></div>
+        <div class="flex gap-2">
+          <button onclick="confirmRepost(false)" class="flex-1 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 font-bold text-xs">Repost now</button>
+          <button onclick="confirmRepost(true)" class="flex-1 py-2.5 rounded-xl bg-fh-blue text-white font-bold text-xs">Post with quote</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Post Video Modal -->
+    <div id="post-video-modal" onclick="if(event.target===this) closePostVideoModal()" class="hidden absolute inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="w-full max-w-sm bg-white dark:bg-fh-darkCard rounded-2xl p-4 space-y-3 shadow-2xl">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-sm">Post Video to Feed</h3>
+          <button onclick="closePostVideoModal()" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <label class="block w-full py-4 rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-700 text-center cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/50 transition">
+          <i class="fa-solid fa-cloud-arrow-up text-xl text-fh-blue mb-1"></i>
+          <p id="video-file-label" class="text-xs font-semibold text-gray-600 dark:text-gray-300">Tap to upload video file</p>
+          <input id="video-file-input" type="file" accept="video/*" class="hidden" onchange="onVideoModalFile(event)" />
+        </label>
+        <input id="video-url-input" type="url" placeholder="Or paste direct .mp4 video URL" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs focus:outline-none focus:ring-2 focus:ring-fh-blue/40" />
+        <input id="video-caption-input" type="text" placeholder="Write a catchy caption..." class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs focus:outline-none focus:ring-2 focus:ring-fh-blue/40" />
+        <select id="video-category-input" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs focus:outline-none">
+          <option value="Entertainment">Entertainment</option>
+          <option value="Tech">Tech</option>
+          <option value="Lifestyle">Lifestyle</option>
+          <option value="Gaming">Gaming</option>
+          <option value="Music">Music</option>
+        </select>
+        <button onclick="submitNewVideo()" class="w-full py-2.5 rounded-xl bg-fh-blue text-white font-bold text-xs shadow hover:bg-blue-600 transition">Publish Video</button>
+      </div>
+    </div>
+
+    <!-- New Chat Modal -->
+    <div id="new-chat-modal" onclick="if(event.target===this) closeNewChatModal()" class="hidden absolute inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="w-full max-w-xs bg-white dark:bg-fh-darkCard rounded-2xl p-4 space-y-3 shadow-2xl">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-sm">Start New Chat</h3>
+          <button onclick="closeNewChatModal()" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <input id="new-chat-name" type="text" placeholder="Contact name..." class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-fh-blue/40" />
+        <button onclick="createNewChat()" class="w-full py-2.5 rounded-xl bg-fh-blue text-white font-bold text-xs">Create Chat</button>
+      </div>
+    </div>
+
+    <!-- Status Note Modal -->
+    <div id="status-modal" onclick="if(event.target===this) closeStatusModal()" class="hidden absolute inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="w-full max-w-xs bg-white dark:bg-fh-darkCard rounded-2xl p-4 space-y-3 shadow-2xl">
+        <h3 class="font-bold text-sm">24-Hour Status Note</h3>
+        <input id="status-note-input" type="text" maxlength="60" placeholder="Share a quick thought..." class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-fh-blue/40" />
+        <div class="flex gap-2">
+          <button onclick="clearStatusNote()" class="flex-1 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs font-semibold">Clear</button>
+          <button onclick="saveStatusNote()" class="flex-1 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">Save</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Edit Profile Modal -->
+    <div id="edit-profile-modal" onclick="if(event.target===this) closeEditProfileModal()" class="hidden absolute inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="w-full max-w-sm max-h-[85%] overflow-y-auto no-scrollbar bg-white dark:bg-fh-darkCard rounded-2xl p-4 space-y-2.5 shadow-2xl">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-sm">Edit Profile</h3>
+          <button onclick="closeEditProfileModal()" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="py-2 px-3 rounded-xl bg-blue-50 dark:bg-blue-900/20 text-fh-blue text-xs font-semibold text-center cursor-pointer">
+            Change Avatar
+            <input type="file" accept="image/*" class="hidden" onchange="uploadProfilePhoto(event, 'avatar')" />
+          </label>
+          <label class="py-2 px-3 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs font-semibold text-center cursor-pointer">
+            Change Cover
+            <input type="file" accept="image/*" class="hidden" onchange="uploadProfilePhoto(event, 'cover')" />
+          </label>
+        </div>
+        <input id="ep-name" type="text" placeholder="Full Name" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
+        <textarea id="ep-bio" rows="2" placeholder="Bio" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs resize-none"></textarea>
+        <input id="ep-work" type="text" placeholder="Work" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
+        <input id="ep-education" type="text" placeholder="Education" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
+        <input id="ep-livesIn" type="text" placeholder="Lives in" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
+        <input id="ep-hometown" type="text" placeholder="Hometown" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
+        <input id="ep-relationship" type="text" placeholder="Relationship status" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
+        <button onclick="saveProfileEdit()" class="w-full py-2.5 rounded-xl bg-fh-blue text-white font-bold text-xs">Save Changes</button>
+      </div>
+    </div>
+
+    <!-- Reset Demo Data Confirmation Modal -->
+    <div id="reset-confirm-modal" onclick="if(event.target===this) closeResetConfirmModal()" class="hidden absolute inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="bg-white dark:bg-fh-darkCard rounded-2xl w-full max-w-xs p-5 shadow-2xl border border-gray-100 dark:border-fh-darkBorder space-y-3">
+        <div class="w-11 h-11 rounded-full bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto text-lg">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+        </div>
+        <h3 class="text-base font-bold text-center">Reset Demo Data?</h3>
+        <p class="text-xs text-gray-500 dark:text-gray-400 text-center">This clears all local posts, chats, pages, channels, and settings and restores the default FaceHUB demo.</p>
+        <div class="flex gap-2 pt-1">
+          <button onclick="closeResetConfirmModal()" class="flex-1 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs font-semibold">Cancel</button>
+          <button onclick="confirmResetDemoData()" class="flex-1 py-2.5 rounded-xl bg-red-600 text-white text-xs font-bold">Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Logout Modal -->
+    <div id="logout-modal" onclick="if(event.target===this) closeLogoutModal()" class="hidden absolute inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="bg-white dark:bg-fh-darkCard rounded-2xl w-full max-w-xs p-5 shadow-2xl space-y-3 text-center">
+        <h3 class="text-base font-bold">Log out of FaceHUB?</h3>
+        <p class="text-xs text-gray-500 dark:text-gray-400">Your local data stays saved on this device.</p>
+        <div class="flex gap-2">
+          <button onclick="closeLogoutModal()" class="flex-1 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs font-semibold">Cancel</button>
+          <button onclick="confirmLogout()" class="flex-1 py-2.5 rounded-xl bg-red-600 text-white text-xs font-bold">Log out</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Login Screen Overlay -->
+    <div id="login-screen" class="hidden absolute inset-0 z-[90] bg-gradient-to-br from-fh-blue via-blue-600 to-indigo-700 text-white flex flex-col items-center justify-center p-6">
+      <div class="w-16 h-16 rounded-2xl bg-white text-fh-blue flex items-center justify-center font-black text-3xl shadow-xl mb-4">F</div>
+      <h1 class="text-3xl font-black tracking-tight mb-1">FaceHUB</h1>
+      <p class="text-xs text-blue-100 mb-6">Feed • Video Feed • Messenger • Page • Channel</p>
+      <div class="w-full max-w-xs space-y-3 bg-white/10 backdrop-blur rounded-2xl p-5 border border-white/20">
+        <input id="login-name-input" type="text" placeholder="Enter your name" class="w-full px-4 py-2.5 rounded-xl bg-white/90 text-gray-900 text-sm focus:outline-none" />
+        <button onclick="performLogin()" class="w-full py-2.5 rounded-xl bg-white text-fh-blue font-extrabold text-sm shadow hover:bg-blue-50 transition">Log In</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ==================== SAFE STORAGE & STATE ====================
+    const STORAGE_KEY = 'facehub_state_v3';
+    const THEME_KEY = 'facehub_theme';
+    const DATA_SAVER_KEY = 'facehub_data_saver';
+
+    const DEFAULT_AVATAR = 'https://placehold.co/150x150/1877F2/FFFFFF?text=FH';
+    const DEFAULT_COVER = 'https://placehold.co/640x240/1D4ED8/FFFFFF?text=FaceHUB+Cover';
+
+    function uid(prefix = 'id') {
+      return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    }
+
+    function createDefaultState() {
+      return {
+        loggedIn: true,
+        profile: {
+          name: 'Alex Rivera',
+          avatar: 'https://placehold.co/150x150/1877F2/FFFFFF?text=AR',
+          cover: 'https://placehold.co/640x240/0F172A/38BDF8?text=Welcome+to+My+FaceHUB',
+          bio: 'Mobile creator & tech enthusiast 🚀 Building cool things on FaceHUB.',
+          statusNote: 'Loving the new FaceHUB APK! 🔥',
+          work: 'Independent Developer at FaceHUB Studio',
+          education: 'BS Information Technology',
+          livesIn: 'Manila, Philippines',
+          hometown: 'Antique, Philippines',
+          relationship: 'Single',
+          joined: 'January 2024',
+          friendsCount: 428
+        },
+        stories: [
+          {
+            id: 'st_1', author: 'Maya Chen', avatar: 'https://placehold.co/120x120/EC4899/FFFFFF?text=MC',
+            time: '1h ago', media: { type: 'image', url: 'https://placehold.co/400x700/EC4899/FFFFFF?text=Weekend+Vibes' }
+          },
+          {
+            id: 'st_2', author: 'Kenji Sato', avatar: 'https://placehold.co/120x120/10B981/FFFFFF?text=KS',
+            time: '3h ago', media: { type: 'image', url: 'https://placehold.co/400x700/10B981/FFFFFF?text=Coffee+%26+Code' }
+          }
+        ],
+        posts: [
+          {
+            id: 'p_1',
+            author: 'FaceHUB Official',
+            avatar: 'https://placehold.co/120x120/1877F2/FFFFFF?text=FH',
+            time: '2h ago',
+            text: 'Welcome to FaceHUB! Switch between Feed, Video Feed, Messenger, Facebook-style Pages, and Telegram-style Channels right inside one fast app. 🎉',
+            media: { type: 'image', url: 'https://placehold.co/600x360/1877F2/FFFFFF?text=Welcome+to+FaceHUB' },
+            likes: 124, liked: false, shares: 18, reposts: 9, bookmarked: false, isOwn: false,
+            comments: [
+              { id: 'c_1', author: 'Maya Chen', text: 'So clean and fast on mobile!' }
+            ]
+          },
+          {
+            id: 'p_2',
+            author: 'Alex Rivera',
+            avatar: 'https://placehold.co/150x150/1877F2/FFFFFF?text=AR',
+            time: '5h ago',
+            text: 'Just posted a quick demo in the Video Feed. Try turning on Data Saver Mode inside the Menu tab too!',
+            media: null,
+            likes: 42, liked: true, shares: 4, reposts: 2, bookmarked: true, isOwn: true,
+            comments: []
+          }
+        ],
+        videos: [
+          {
+            id: 'v_1',
+            author: 'TechPulse Reels',
+            avatar: 'https://placehold.co/120x120/6366F1/FFFFFF?text=TP',
+            caption: 'Smooth vertical snap-scroll video feed demo! #FaceHUB #Reels',
+            category: 'Tech',
+            url: 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4',
+            likes: 342, liked: false, shares: 29, reposts: 15, bookmarked: false, followed: false,
+            comments: [{ id: 'vc_1', author: 'Kenji Sato', text: 'Auto-pause on scroll works great!' }]
+          },
+          {
+            id: 'v_2',
+            author: 'Daily Clips',
+            avatar: 'https://placehold.co/120x120/F59E0B/FFFFFF?text=DC',
+            caption: 'Nature break right in your feed 🌿 #Relax #Lifestyle',
+            category: 'Lifestyle',
+            url: 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/friday.mp4',
+            likes: 189, liked: false, shares: 12, reposts: 6, bookmarked: false, followed: true,
+            comments: []
+          }
+        ],
+        chats: [
+          {
+            id: 'ch_1', name: 'Maya Chen', avatar: 'https://placehold.co/120x120/EC4899/FFFFFF?text=MC',
+            unread: 2, autoReply: true,
+            messages: [
+              { id: 'm_1', from: 'them', text: 'Hey! Have you tried the new Channel polls?', time: '10:12 AM', media: null },
+              { id: 'm_2', from: 'me', text: 'Yes! And you can send photos & videos right here too.', time: '10:14 AM', media: null },
+              { id: 'm_3', from: 'them', text: 'Awesome, sending you a snap later!', time: '10:15 AM', media: null }
+            ]
+          },
+          {
+            id: 'ch_2', name: 'Kenji Sato', avatar: 'https://placehold.co/120x120/10B981/FFFFFF?text=KS',
+            unread: 0, autoReply: true,
+            messages: [
+              { id: 'm_4', from: 'them', text: 'Ready for the FaceHUB page update?', time: 'Yesterday', media: null }
+            ]
+          }
+        ],
+        notifications: [
+          { id: 'n_1', text: 'Maya Chen liked your post.', time: '5m ago', read: false, target: 'feed' },
+          { id: 'n_2', text: 'New message from Maya Chen in Messenger.', time: '12m ago', read: false, target: 'messenger' },
+          { id: 'n_3', text: 'Your Page reached 1.4K accounts this week!', time: '1h ago', read: true, target: 'page' }
+        ],
+        page: {
+          name: 'FaceHUB Creators Hub',
+          category: 'Digital Creator • Tech Page',
+          bio: 'Official tips, APK builds, and creator tutorials for FaceHUB.',
+          followers: 12480,
+          reach: [420, 680, 590, 910, 1120, 840, 1420],
+          themeColor: '#1877F2',
+          roles: [
+            { name: 'Alex Rivera', role: 'Admin' },
+            { name: 'Maya Chen', role: 'Editor' }
+          ],
+          posts: [
+            {
+              id: 'pg_1',
+              text: 'Welcome to the Page Professional Dashboard! Pin important updates, publish photos/videos, and track weekly reach.',
+              time: '3h ago', pinned: true, likes: 88, liked: false, reposts: 11, bookmarked: false,
+              media: { type: 'image', url: 'https://placehold.co/600x320/1877F2/FFFFFF?text=Creator+Page+Insights' }
+            }
+          ]
+        },
+        channel: {
+          name: 'FaceHUB Updates Channel',
+          handle: 'facehub_updates',
+          description: 'Telegram-style broadcast channel for instant APK updates, polls & media.',
+          isPublic: true,
+          signMessages: true,
+          silentDefault: false,
+          subscribers: [
+            { name: 'Alex Rivera', role: 'Owner' },
+            { name: 'Maya Chen', role: 'Admin' },
+            { name: 'Kenji Sato', role: 'Subscriber' },
+            { name: 'Liam Cruz', role: 'Subscriber' }
+          ],
+          messages: [
+            {
+              id: 'tg_1', type: 'post', author: 'Alex Rivera', time: '09:00 AM',
+              text: '📢 FaceHUB v3.0 APK web build is live! Use the Poll below to vote for our next feature.',
+              pinned: true, silent: false, media: null, views: 1420
+            },
+            {
+              id: 'tg_2', type: 'poll', author: 'Alex Rivera', time: '09:05 AM',
+              question: 'Which feature should we ship next?',
+              options: [
+                { text: 'Voice Notes in Messenger', votes: 34 },
+                { text: 'Live Video Rooms', votes: 21 },
+                { text: 'Custom Sticker Packs', votes: 15 }
+              ],
+              votedIndex: null, pinned: false, silent: false, views: 980
+            }
+          ]
+        }
+      };
+    }
+
+    function sanitizeForStorage(obj) {
+      const seen = new WeakSet();
+      function clean(val) {
+        if (typeof val === 'string') return val.startsWith('blob:') ? '' : val;
+        if (!val || typeof val !== 'object') return val;
+        if (seen.has(val)) return undefined;
+        seen.add(val);
+        if (Array.isArray(val)) return val.map(clean);
+        const out = {};
+        for (const k in val) {
+          if (Object.prototype.hasOwnProperty.call(val, k)) out[k] = clean(val[k]);
+        }
+        return out;
+      }
+      return clean(obj);
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return createDefaultState();
+        const parsed = JSON.parse(raw);
+        return Object.assign(createDefaultState(), parsed);
+      } catch (e) {
+        return createDefaultState();
+      }
+    }
+
+    let state = loadState();
+    let dataSaverMode = localStorage.getItem(DATA_SAVER_KEY) === 'true';
+    const loadedMediaIds = new Set();
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitizeForStorage(state)));
+      } catch (e) {
+        showToast('Storage full — large media kept for this session');
+      }
+    }
+
+    // ==================== UI HELPERS ====================
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('opacity-0');
+      el.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.remove('opacity-100');
+        el.classList.add('opacity-0');
+      }, 2400);
+    }
+
+    function esc(str) {
+      return String(str || '').replace(/[&<>"']/g, s => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[s]));
+    }
+
+    function applyTheme(theme) {
+      const html = document.documentElement;
+      const isDark = theme === 'dark';
+      html.classList.toggle('dark', isDark);
+      html.classList.toggle('light', !isDark);
+      const icon = document.getElementById('theme-icon');
+      if (icon) icon.className = isDark ? 'fa-solid fa-sun text-xs' : 'fa-solid fa-moon text-xs';
+      try { localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light'); } catch (e) {}
+    }
+
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.contains('dark');
+      applyTheme(isDark ? 'light' : 'dark');
+    }
+
+    function syncDataSaverUI() {
+      const btn = document.getElementById('data-saver-toggle');
+      const knob = document.getElementById('data-saver-knob');
+      if (!btn || !knob) return;
+      btn.setAttribute('aria-checked', String(dataSaverMode));
+      btn.classList.toggle('bg-fh-blue', dataSaverMode);
+      btn.classList.toggle('bg-gray-300', !dataSaverMode);
+      btn.classList.toggle('dark:bg-gray-700', !dataSaverMode);
+      knob.classList.toggle('translate-x-5', dataSaverMode);
+      knob.classList.toggle('translate-x-0', !dataSaverMode);
+    }
+
+    function toggleDataSaver() {
+      dataSaverMode = !dataSaverMode;
+      try { localStorage.setItem(DATA_SAVER_KEY, String(dataSaverMode)); } catch (e) {}
+      if (dataSaverMode) {
+        loadedMediaIds.clear();
+        pauseAllVideos();
+      }
+      syncDataSaverUI();
+      renderFeed();
+      renderVideos();
+      if (!document.getElementById('menu-sub-page').classList.contains('hidden')) renderPageView();
+      showToast(dataSaverMode ? 'Data Saver Mode ON' : 'Data Saver Mode OFF');
+    }
+
+    function renderMediaWithDataSaver(id, media, classes = '') {
+      if (!media || !media.url) return '';
+      if (dataSaverMode && !loadedMediaIds.has(id)) {
+        const label = media.type === 'video' ? 'video' : 'photo';
+        const icon = media.type === 'video' ? 'fa-circle-play' : 'fa-image';
+        return `<button type="button" onclick="revealSavedMedia('${id}')" class="w-full py-10 px-4 rounded-xl bg-gray-100 dark:bg-gray-800/80 border border-dashed border-gray-300 dark:border-gray-700 flex flex-col items-center justify-center gap-2 text-gray-600 dark:text-gray-300 hover:opacity-90 transition">
+          <i class="fa-solid ${icon} text-2xl text-fh-blue"></i>
+          <span class="text-xs font-semibold">Tap to load ${label} (Data Saver)</span>
+        </button>`;
+      }
+      if (media.type === 'video') {
+        return `<video src="${media.url}" controls playsinline class="${classes || 'w-full rounded-xl bg-black max-h-80'}"></video>`;
+      }
+      return `<img src="${media.url}" onclick="openLightbox('${media.url}')" onerror="this.src='https://placehold.co/600x360/64748B/FFFFFF?text=Media+Unavailable'" class="${classes || 'w-full rounded-xl object-cover max-h-96 cursor-pointer'}" />`;
+    }
+
+    function revealSavedMedia(id) {
+      loadedMediaIds.add(id);
+      renderFeed();
+      if (!document.getElementById('menu-sub-page').classList.contains('hidden')) renderPageView();
+    }
+
+    function updateBadges() {
+      const unreadNotifs = state.notifications.filter(n => !n.read).length;
+      const hb = document.getElementById('header-notif-badge');
+      const mb = document.getElementById('menu-notif-badge');
+      [hb, mb].forEach(el => {
+        if (!el) return;
+        el.textContent = unreadNotifs;
+        el.classList.toggle('hidden', unreadNotifs === 0);
+      });
+      const unreadMsgs = state.chats.reduce((acc, c) => acc + (c.unread || 0), 0);
+      const nb = document.getElementById('nav-msg-badge');
+      if (nb) {
+        nb.textContent = unreadMsgs;
+        nb.classList.toggle('hidden', unreadMsgs === 0);
+      }
+    }
+
+    function syncProfileRefs() {
+      const p = state.profile;
+      const av = p.avatar || DEFAULT_AVATAR;
+      ['feed-status-avatar', 'composer-avatar', 'menu-profile-avatar'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.src = av;
+      });
+      const st = document.getElementById('feed-status-text');
+      if (st) st.textContent = p.statusNote || "Tap to share what's on your mind...";
+      const mn = document.getElementById('menu-profile-name');
+      if (mn) mn.textContent = p.name;
+      const mnote = document.getElementById('menu-profile-note');
+      if (mnote) mnote.textContent = p.statusNote || 'See your profile';
+    }
+
+    // ==================== NAVIGATION & SEARCH ====================
+    let activeTab = 'feed';
+    let globalQuery = '';
+
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('.tab-view').forEach(s => s.classList.add('hidden'));
+      document.getElementById(`tab-${tab}`).classList.remove('hidden');
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const isCurrent = btn.dataset.tab === tab;
+        btn.classList.toggle('text-fh-blue', isCurrent);
+        btn.classList.toggle('text-gray-500', !isCurrent);
+        btn.classList.toggle('dark:text-gray-400', !isCurrent);
+      });
+      if (tab !== 'videos') pauseAllVideos();
+      if (tab === 'feed') { syncProfileRefs(); renderStories(); renderFeed(); }
+      if (tab === 'videos') renderVideos();
+      if (tab === 'messenger') renderChatsList();
+      if (tab === 'menu') { syncProfileRefs(); backToMenuHome(); }
+    }
+
+    function handleGlobalSearch(val) {
+      globalQuery = val.trim().toLowerCase();
+      document.getElementById('clear-search-btn').classList.toggle('hidden', !globalQuery);
+      if (activeTab === 'feed') renderFeed();
+      if (activeTab === 'videos') renderVideos();
+      if (activeTab === 'messenger') renderChatsList();
+      if (!document.getElementById('menu-sub-page').classList.contains('hidden')) renderPageView();
+      if (!document.getElementById('menu-sub-channel').classList.contains('hidden')) renderChannelView();
+    }
+
+    function clearGlobalSearch() {
+      const inp = document.getElementById('global-search');
+      inp.value = '';
+      handleGlobalSearch('');
+    }
+
+    function pauseAllVideos() {
+      document.querySelectorAll('#video-feed-container video').forEach(v => {
+        try { v.pause(); } catch (e) {}
+      });
+    }
+
+    // ==================== FEED & STORIES ====================
+    let pendingFeedMedia = null;
+
+    function refreshFeed() {
+      const icon = document.getElementById('refresh-feed-icon');
+      const btn = document.getElementById('refresh-feed-btn');
+      icon.classList.add('fa-spin');
+      btn.disabled = true;
+      setTimeout(() => {
+        renderStories();
+        renderFeed();
+        icon.classList.remove('fa-spin');
+        btn.disabled = false;
+        showToast('Feed refreshed');
+      }, 600);
+    }
+
+    function renderStories() {
+      const strip = document.getElementById('stories-strip');
+      if (!strip) return;
+      const addBtn = `
+        <label class="shrink-0 w-20 cursor-pointer text-center">
+          <div class="w-20 h-28 rounded-2xl border-2 border-dashed border-fh-blue/60 bg-blue-50 dark:bg-blue-900/20 flex flex-col items-center justify-center gap-1">
+            <div class="w-8 h-8 rounded-full bg-fh-blue text-white flex items-center justify-center"><i class="fa-solid fa-plus text-xs"></i></div>
+            <span class="text-[10px] font-bold text-fh-blue">Add Story</span>
+          </div>
+          <input type="file" accept="image/*,video/*" class="hidden" onchange="addStory(event)" />
+        </label>`;
+      const items = state.stories.map((s, idx) => `
+        <button onclick="openStoryViewer(${idx})" class="shrink-0 w-20 text-left relative">
+          <div class="w-20 h-28 rounded-2xl overflow-hidden border-2 border-fh-blue relative bg-gray-900">
+            ${s.media.type === 'video'
+              ? `<video src="${s.media.url}" class="w-full h-full object-cover opacity-80" muted playsinline></video>`
+              : `<img src="${s.media.url}" onerror="this.src='https://placehold.co/200x300/1877F2/FFFFFF?text=Story'" class="w-full h-full object-cover" />`}
+            <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent"></div>
+            <img src="${s.avatar || DEFAULT_AVATAR}" class="absolute top-1.5 left-1.5 w-6 h-6 rounded-full object-cover border-2 border-fh-blue" />
+            <span class="absolute bottom-1.5 left-1.5 right-1.5 text-[10px] font-bold text-white truncate">${esc(s.author)}</span>
+          </div>
+        </button>`).join('');
+      strip.innerHTML = addBtn + items;
+    }
+
+    function addStory(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const isVideo = file.type.startsWith('video/');
+      const url = URL.createObjectURL(file);
+      state.stories.unshift({
+        id: uid('st'), author: state.profile.name, avatar: state.profile.avatar,
+        time: 'Just now', media: { type: isVideo ? 'video' : 'image', url }
+      });
+      saveState();
+      renderStories();
+      showToast('Story added!');
+      event.target.value = '';
+    }
+
+    let currentStoryIdx = 0;
+    let storyTimeout = null;
+
+    function openStoryViewer(idx) {
+      if (!state.stories.length) return;
+      currentStoryIdx = idx;
+      const viewer = document.getElementById('story-viewer');
+      viewer.classList.remove('hidden');
+      renderCurrentStory();
+    }
+
+    function renderCurrentStory() {
+      const s = state.stories[currentStoryIdx];
+      if (!s) return closeStoryViewer();
+      document.getElementById('story-viewer-avatar').src = s.avatar || DEFAULT_AVATAR;
+      document.getElementById('story-viewer-name').textContent = s.author;
+      document.getElementById('story-viewer-time').textContent = s.time;
+      const box = document.getElementById('story-viewer-media');
+      box.innerHTML = s.media.type === 'video'
+        ? `<video src="${s.media.url}" autoplay playsinline controls class="w-full h-full object-contain"></video>`
+        : `<img src="${s.media.url}" onerror="this.src='https://placehold.co/400x700/1877F2/FFFFFF?text=Story'" class="w-full h-full object-contain" />`;
+      const bar = document.getElementById('story-progress-bar');
+      bar.classList.remove('story-bar-anim');
+      void bar.offsetWidth;
+      bar.classList.add('story-bar-anim');
+      clearTimeout(storyTimeout);
+      storyTimeout = setTimeout(nextStory, 5000);
+    }
+
+    function nextStory() {
+      if (currentStoryIdx < state.stories.length - 1) {
+        currentStoryIdx++;
+        renderCurrentStory();
+      } else {
+        closeStoryViewer();
+      }
+    }
+
+    function prevStory() {
+      if (currentStoryIdx > 0) {
+        currentStoryIdx--;
+        renderCurrentStory();
+      }
+    }
+
+    function closeStoryViewer() {
+      clearTimeout(storyTimeout);
+      document.getElementById('story-viewer').classList.add('hidden');
+    }
+
+    function handleComposerMedia(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const type = file.type.startsWith('video/') ? 'video' : 'image';
+      const url = URL.createObjectURL(file);
+      pendingFeedMedia = { type, url };
+      const prev = document.getElementById('feed-media-preview');
+      prev.classList.remove('hidden');
+      prev.innerHTML = `
+        ${type === 'video' ? `<video src="${url}" controls playsinline class="w-full max-h-56 rounded-xl bg-black"></video>` : `<img src="${url}" class="w-full max-h-56 object-cover rounded-xl" />`}
+        <button onclick="clearComposerMedia()" class="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/65 text-white flex items-center justify-center"><i class="fa-solid fa-xmark text-xs"></i></button>`;
+    }
+
+    function clearComposerMedia() {
+      pendingFeedMedia = null;
+      const prev = document.getElementById('feed-media-preview');
+      prev.classList.add('hidden');
+      prev.innerHTML = '';
+      document.getElementById('feed-media-input').value = '';
+    }
+
+    function publishFeedPost() {
+      const txtEl = document.getElementById('feed-composer-text');
+      const text = txtEl.value.trim();
+      if (!text && !pendingFeedMedia) return showToast('Write something or attach media');
+      const newPost = {
+        id: uid('p'),
+        author: state.profile.name,
+        avatar: state.profile.avatar,
+        time: 'Just now',
+        text,
+        media: pendingFeedMedia ? { ...pendingFeedMedia } : null,
+        likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false, isOwn: true, comments: []
+      };
+      state.posts.unshift(newPost);
+      if (pendingFeedMedia && pendingFeedMedia.type === 'video') {
+        state.videos.unshift({
+          id: uid('v'), author: state.profile.name, avatar: state.profile.avatar,
+          caption: text || 'New video post', category: 'Lifestyle', url: pendingFeedMedia.url,
+          likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false, followed: false, comments: []
+        });
+        showToast('Video posted to Feed & Video Feed!');
+      } else {
+        showToast('Post published!');
+      }
+      txtEl.value = '';
+      clearComposerMedia();
+      saveState();
+      renderFeed();
+    }
+
+    function renderFeed() {
+      const list = document.getElementById('feed-list');
+      if (!list) return;
+      const filtered = state.posts.filter(p => !globalQuery || (p.text || '').toLowerCase().includes(globalQuery) || (p.author || '').toLowerCase().includes(globalQuery));
+      if (!filtered.length) {
+        list.innerHTML = `<div class="bg-white dark:bg-fh-darkCard p-8 text-center text-xs text-gray-500">No posts match your search.</div>`;
+        return;
+      }
+      list.innerHTML = filtered.map(p => renderPostCardHTML(p, 'feed')).join('');
+    }
+
+    function renderPostCardHTML(p, scope) {
+      const quoteBlock = p.repostOf ? `
+        <div class="mt-2 p-2.5 rounded-xl border border-gray-200 dark:border-fh-darkBorder bg-gray-50 dark:bg-fh-darkBg space-y-1.5">
+          <p class="text-[11px] font-bold text-gray-600 dark:text-gray-300"><i class="fa-solid fa-retweet text-emerald-500 mr-1"></i>Reposted from ${esc(p.repostOf.author)}</p>
+          ${p.repostOf.text ? `<p class="text-xs text-gray-700 dark:text-gray-300">${esc(p.repostOf.text)}</p>` : ''}
+          ${p.repostOf.media ? renderMediaWithDataSaver(`${p.id}_rp`, p.repostOf.media, 'w-full rounded-lg max-h-56 object-cover bg-black') : ''}
+        </div>` : '';
+      return `
+        <article class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm fade-in space-y-2.5">
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <img src="${p.avatar || DEFAULT_AVATAR}" alt="" class="w-10 h-10 rounded-full object-cover cursor-pointer" onclick="openMenuSub('profile')" />
+              <div>
+                <p class="text-sm font-bold leading-tight">${esc(p.author)}</p>
+                <p class="text-[11px] text-gray-500 dark:text-gray-400">${esc(p.time)}</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-1">
+              <button onclick="toggleBookmark('feed','${p.id}')" title="Save" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center ${p.bookmarked ? 'text-purple-500' : 'text-gray-400'}">
+                <i class="${p.bookmarked ? 'fa-solid' : 'fa-regular'} fa-bookmark text-xs"></i>
+              </button>
+              ${p.isOwn ? `<button onclick="deleteFeedPost('${p.id}')" title="Delete" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
+            </div>
+          </div>
+          ${p.text ? `<p class="text-sm whitespace-pre-line">${esc(p.text)}</p>` : ''}
+          ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
+          ${quoteBlock}
+          <div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500 dark:text-gray-400">
+            <button onclick="toggleLikePost('${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5 ${p.liked ? 'text-fh-blue' : ''}">
+              <i class="${p.liked ? 'fa-solid' : 'fa-regular'} fa-thumbs-up"></i><span>${p.likes}</span>
+            </button>
+            <button onclick="openCommentsModal('feed','${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5">
+              <i class="fa-regular fa-comment"></i><span>${(p.comments || []).length}</span>
+            </button>
+            <button onclick="openRepostModal('feed','${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-retweet"></i><span>${p.reposts || 0}</span>
+            </button>
+            <button onclick="shareFeedPost('${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-share"></i><span>${p.shares || 0}</span>
+            </button>
+          </div>
+        </article>`;
+    }
+
+    function toggleLikePost(id) {
+      const p = state.posts.find(x => x.id === id);
+      if (!p) return;
+      p.liked = !p.liked;
+      p.likes += p.liked ? 1 : -1;
+      saveState();
+      renderFeed();
+    }
+
+    function shareFeedPost(id) {
+      const p = state.posts.find(x => x.id === id);
+      if (!p) return;
+      p.shares = (p.shares || 0) + 1;
+      saveState();
+      renderFeed();
+      showToast('Post link shared!');
+    }
+
+    function deleteFeedPost(id) {
+      state.posts = state.posts.filter(x => x.id !== id);
+      saveState();
+      renderFeed();
+      if (!document.getElementById('menu-sub-profile').classList.contains('hidden')) renderProfileView();
+      showToast('Post deleted');
+    }
+
+    function toggleBookmark(source, id) {
+      const map = { feed: state.posts, video: state.videos, page: state.page.posts };
+      const item = (map[source] || []).find(x => x.id === id);
+      if (!item) return;
+      item.bookmarked = !item.bookmarked;
+      saveState();
+      if (activeTab === 'feed') renderFeed();
+      if (activeTab === 'videos') renderVideos();
+      if (!document.getElementById('menu-sub-page').classList.contains('hidden')) renderPageView();
+      if (!document.getElementById('menu-sub-profile').classList.contains('hidden')) renderProfileView();
+      showToast(item.bookmarked ? 'Saved to bookmarks' : 'Removed from saved');
+    }
+
+    // ==================== VIDEO FEED ====================
+    let videoMuted = true;
+    let videoObserver = null;
+    let pendingVideoFileUrl = '';
+
+    function renderVideos() {
+      const cont = document.getElementById('video-feed-container');
+      if (!cont) return;
+      const filtered = state.videos.filter(v => !globalQuery || (v.caption || '').toLowerCase().includes(globalQuery) || (v.author || '').toLowerCase().includes(globalQuery));
+      if (!filtered.length) {
+        cont.innerHTML = `<div class="w-full h-full flex items-center justify-center text-white/70 text-xs">No videos found.</div>`;
+        return;
+      }
+      cont.innerHTML = filtered.map(v => `
+        <div class="snap-item relative w-full h-full bg-black flex items-center justify-center overflow-hidden">
+          <video data-vid="${v.id}" src="${v.url}" ${videoMuted ? 'muted' : ''} loop playsinline ${dataSaverMode ? 'controls' : ''} class="w-full h-full object-cover"></video>
+          <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30"></div>
+          <!-- Bottom Info -->
+          <div class="absolute bottom-16 left-3 right-16 text-white space-y-1.5 z-10">
+            <div class="flex items-center gap-2">
+              <img src="${v.avatar || DEFAULT_AVATAR}" class="w-9 h-9 rounded-full object-cover border border-white/60" />
+              <span class="font-bold text-sm">${esc(v.author)}</span>
+              <button onclick="toggleFollowVideo('${v.id}')" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${v.followed ? 'bg-white/25 text-white' : 'bg-fh-blue text-white'}">${v.followed ? 'Following' : 'Follow'}</button>
+            </div>
+            <p class="text-xs leading-snug">${esc(v.caption)}</p>
+            <span class="inline-block px-2 py-0.5 rounded-full bg-white/15 text-[10px]">#${esc(v.category || 'Video')}</span>
+          </div>
+          <!-- Side Rail -->
+          <div class="absolute bottom-20 right-2.5 flex flex-col items-center gap-3.5 text-white z-10">
+            <button onclick="toggleLikeVideo('${v.id}')" class="flex flex-col items-center gap-0.5">
+              <div class="w-10 h-10 rounded-full bg-black/45 backdrop-blur flex items-center justify-center ${v.liked ? 'text-red-500' : ''}"><i class="fa-solid fa-heart text-base"></i></div>
+              <span class="text-[10px] font-bold">${v.likes}</span>
+            </button>
+            <button onclick="openCommentsModal('video','${v.id}')" class="flex flex-col items-center gap-0.5">
+              <div class="w-10 h-10 rounded-full bg-black/45 backdrop-blur flex items-center justify-center"><i class="fa-solid fa-comment text-base"></i></div>
+              <span class="text-[10px] font-bold">${(v.comments || []).length}</span>
+            </button>
+            <button onclick="openRepostModal('video','${v.id}')" class="flex flex-col items-center gap-0.5">
+              <div class="w-10 h-10 rounded-full bg-black/45 backdrop-blur flex items-center justify-center"><i class="fa-solid fa-retweet text-base"></i></div>
+              <span class="text-[10px] font-bold">${v.reposts || 0}</span>
+            </button>
+            <button onclick="toggleBookmark('video','${v.id}')" class="flex flex-col items-center gap-0.5">
+              <div class="w-10 h-10 rounded-full bg-black/45 backdrop-blur flex items-center justify-center ${v.bookmarked ? 'text-amber-400' : ''}"><i class="fa-solid fa-bookmark text-base"></i></div>
+            </button>
+            <button onclick="shareVideo('${v.id}')" class="flex flex-col items-center gap-0.5">
+              <div class="w-10 h-10 rounded-full bg-black/45 backdrop-blur flex items-center justify-center"><i class="fa-solid fa-share text-base"></i></div>
+              <span class="text-[10px] font-bold">${v.shares || 0}</span>
+            </button>
+            <button onclick="toggleVideoMute()" class="w-10 h-10 rounded-full bg-black/45 backdrop-blur flex items-center justify-center">
+              <i class="fa-solid ${videoMuted ? 'fa-volume-xmark' : 'fa-volume-high'} text-sm"></i>
+            </button>
+          </div>
+        </div>`).join('');
+
+      if (videoObserver) videoObserver.disconnect();
+      videoObserver = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+          const vid = entry.target;
+          if (entry.isIntersecting && activeTab === 'videos' && !dataSaverMode) {
+            vid.play().catch(() => {});
+          } else {
+            vid.pause();
+          }
+        });
+      }, { threshold: 0.65 });
+      cont.querySelectorAll('video').forEach(v => videoObserver.observe(v));
+    }
+
+    function toggleVideoMute() {
+      videoMuted = !videoMuted;
+      document.querySelectorAll('#video-feed-container video').forEach(v => v.muted = videoMuted);
+      renderVideos();
+    }
+
+    function toggleLikeVideo(id) {
+      const v = state.videos.find(x => x.id === id);
+      if (!v) return;
+      v.liked = !v.liked;
+      v.likes += v.liked ? 1 : -1;
+      saveState();
+      renderVideos();
+    }
+
+    function toggleFollowVideo(id) {
+      const v = state.videos.find(x => x.id === id);
+      if (!v) return;
+      v.followed = !v.followed;
+      saveState();
+      renderVideos();
+      showToast(v.followed ? `Following ${v.author}` : `Unfollowed ${v.author}`);
+    }
+
+    function shareVideo(id) {
+      const v = state.videos.find(x => x.id === id);
+      if (!v) return;
+      v.shares = (v.shares || 0) + 1;
+      saveState();
+      renderVideos();
+      showToast('Video link copied!');
+    }
+
+    function openPostVideoModal() {
+      pendingVideoFileUrl = '';
+      document.getElementById('video-file-label').textContent = 'Tap to upload video file';
+      document.getElementById('video-url-input').value = '';
+      document.getElementById('video-caption-input').value = '';
+      document.getElementById('post-video-modal').classList.remove('hidden');
+    }
+
+    function closePostVideoModal() {
+      document.getElementById('post-video-modal').classList.add('hidden');
+    }
+
+    function onVideoModalFile(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      pendingVideoFileUrl = URL.createObjectURL(file);
+      document.getElementById('video-file-label').textContent = `Selected: ${file.name}`;
+    }
+
+    function submitNewVideo() {
+      const url = pendingVideoFileUrl || document.getElementById('video-url-input').value.trim();
+      const caption = document.getElementById('video-caption-input').value.trim() || 'New FaceHUB Reel';
+      const category = document.getElementById('video-category-input').value;
+      if (!url) return showToast('Please upload a video or enter a URL');
+      state.videos.unshift({
+        id: uid('v'), author: state.profile.name, avatar: state.profile.avatar,
+        caption, category, url, likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false, followed: false, comments: []
+      });
+      saveState();
+      closePostVideoModal();
+      switchTab('videos');
+      showToast('Video published!');
+    }
+
+    // ==================== COMMENTS & REPOST ====================
+    let commentCtx = null;
+    function openCommentsModal(source, id) {
+      commentCtx = { source, id };
+      document.getElementById('comments-modal').classList.remove('hidden');
+      renderCommentsList();
+    }
+    function closeCommentsModal() {
+      document.getElementById('comments-modal').classList.add('hidden');
+      commentCtx = null;
+    }
+    function renderCommentsList() {
+      if (!commentCtx) return;
+      const arr = commentCtx.source === 'video' ? state.videos : state.posts;
+      const item = arr.find(x => x.id === commentCtx.id);
+      const list = document.getElementById('comments-list');
+      const comments = (item && item.comments) || [];
+      if (!comments.length) {
+        list.innerHTML = `<p class="text-xs text-center text-gray-400 py-6">No comments yet. Be the first!</p>`;
+        return;
+      }
+      list.innerHTML = comments.map(c => `
+        <div class="bg-gray-100 dark:bg-gray-800 rounded-2xl px-3.5 py-2">
+          <p class="text-xs font-bold">${esc(c.author)}</p>
+          <p class="text-xs text-gray-700 dark:text-gray-300">${esc(c.text)}</p>
+        </div>`).join('');
+    }
+    function submitComment() {
+      const inp = document.getElementById('comment-input');
+      const text = inp.value.trim();
+      if (!text || !commentCtx) return;
+      const arr = commentCtx.source === 'video' ? state.videos : state.posts;
+      const item = arr.find(x => x.id === commentCtx.id);
+      if (!item) return;
+      item.comments = item.comments || [];
+      item.comments.push({ id: uid('c'), author: state.profile.name, text });
+      inp.value = '';
+      saveState();
+      renderCommentsList();
+      if (activeTab === 'feed') renderFeed();
+      if (activeTab === 'videos') renderVideos();
+    }
+
+    let repostCtx = null;
+    function openRepostModal(source, id) {
+      let item = null;
+      if (source === 'feed') item = state.posts.find(x => x.id === id);
+      if (source === 'video') item = state.videos.find(x => x.id === id);
+      if (source === 'page') item = state.page.posts.find(x => x.id === id);
+      if (source === 'channel') item = state.channel.messages.find(x => x.id === id);
+      if (!item) return;
+      repostCtx = { source, id, item };
+      document.getElementById('repost-caption').value = '';
+      const author = source === 'page' ? state.page.name : (source === 'channel' ? state.channel.name : item.author);
+      const text = item.text || item.caption || item.question || '';
+      document.getElementById('repost-preview-card').innerHTML = `<p class="font-bold">${esc(author)}</p><p class="text-gray-600 dark:text-gray-400 truncate">${esc(text)}</p>`;
+      document.getElementById('repost-modal').classList.remove('hidden');
+    }
+    function closeRepostModal() {
+      document.getElementById('repost-modal').classList.add('hidden');
+      repostCtx = null;
+    }
+    function confirmRepost(withQuote) {
+      if (!repostCtx) return;
+      const { source, item } = repostCtx;
+      const quote = withQuote ? document.getElementById('repost-caption').value.trim() : '';
+      const origAuthor = source === 'page' ? state.page.name : (source === 'channel' ? state.channel.name : item.author);
+      const origText = item.text || item.caption || item.question || '';
+      const origMedia = item.media || (source === 'video' ? { type: 'video', url: item.url } : null);
+      state.posts.unshift({
+        id: uid('p'),
+        author: state.profile.name,
+        avatar: state.profile.avatar,
+        time: 'Just now',
+        text: quote,
+        media: null,
+        repostOf: { author: origAuthor, text: origText, media: origMedia },
+        likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false, isOwn: true, comments: []
+      });
+      if (typeof item.reposts === 'number') item.reposts++;
+      saveState();
+      closeRepostModal();
+      if (activeTab === 'feed') renderFeed();
+      if (activeTab === 'videos') renderVideos();
+      showToast('Reposted to your Feed & Profile!');
+    }
+
+    // ==================== MESSENGER ====================
+    let activeChatId = null;
+    let pendingChatMedia = null;
+
+    function renderChatsList() {
+      const box = document.getElementById('chats-list');
+      if (!box) return;
+      const q = (document.getElementById('messenger-search').value || globalQuery || '').toLowerCase();
+      const filtered = state.chats.filter(c => !q || c.name.toLowerCase().includes(q));
+      if (!filtered.length) {
+        box.innerHTML = `<p class="p-6 text-center text-xs text-gray-500">No conversations found.</p>`;
+        return;
+      }
+      box.innerHTML = filtered.map(c => {
+        const last = c.messages[c.messages.length - 1];
+        const preview = last ? (last.media ? `[${last.media.type}] ` : '') + (last.text || '') : 'No messages yet';
+        return `
+          <div onclick="openChatThread('${c.id}')" class="px-3.5 py-3 flex items-center gap-3 hover:bg-gray-50 dark:hover:bg-gray-800/60 cursor-pointer">
+            <img src="${c.avatar || DEFAULT_AVATAR}" class="w-12 h-12 rounded-full object-cover shrink-0" />
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between">
+                <p class="font-bold text-sm truncate">${esc(c.name)}</p>
+                <span class="text-[10px] text-gray-400">${last ? esc(last.time) : ''}</span>
+              </div>
+              <p class="text-xs text-gray-500 dark:text-gray-400 truncate">${esc(preview)}</p>
+            </div>
+            ${c.unread ? `<span class="min-w-[18px] h-[18px] px-1 rounded-full bg-fh-blue text-white text-[10px] font-bold flex items-center justify-center">${c.unread}</span>` : ''}
+          </div>`;
+      }).join('');
+    }
+
+    function openChatThread(id) {
+      activeChatId = id;
+      const chat = state.chats.find(c => c.id === id);
+      if (!chat) return;
+      chat.unread = 0;
+      saveState();
+      updateBadges();
+      document.getElementById('chat-header-avatar').src = chat.avatar || DEFAULT_AVATAR;
+      document.getElementById('chat-header-name').textContent = chat.name;
+      document.getElementById('auto-reply-btn').textContent = `Auto-Reply: ${chat.autoReply ? 'ON' : 'OFF'}`;
+      document.getElementById('messenger-thread-view').classList.remove('hidden');
+      renderChatMessages();
+    }
+
+    function closeChatThread() {
+      activeChatId = null;
+      document.getElementById('messenger-thread-view').classList.add('hidden');
+      renderChatsList();
+    }
+
+    function renderChatMessages() {
+      const chat = state.chats.find(c => c.id === activeChatId);
+      const box = document.getElementById('chat-messages');
+      if (!chat || !box) return;
+      box.innerHTML = chat.messages.map(m => {
+        const isMe = m.from === 'me';
+        const mediaHtml = m.media
+          ? (m.media.type === 'video'
+              ? `<video src="${m.media.url}" controls playsinline class="w-48 max-w-full rounded-xl bg-black mb-1"></video>`
+              : `<img src="${m.media.url}" onclick="openLightbox('${m.media.url}')" class="w-48 max-w-full rounded-xl cursor-pointer mb-1 object-cover" />`)
+          : '';
+        return `
+          <div class="flex ${isMe ? 'justify-end' : 'justify-start'} group">
+            <div class="max-w-[78%] rounded-2xl px-3 py-2 text-xs shadow-sm ${isMe ? 'bg-fh-blue text-white rounded-br-md' : 'bg-white dark:bg-fh-darkCard rounded-bl-md'}">
+              ${mediaHtml}
+              ${m.text ? `<p>${esc(m.text)}</p>` : ''}
+              <div class="flex items-center justify-end gap-2 mt-1 text-[9px] ${isMe ? 'text-blue-100' : 'text-gray-400'}">
+                <span>${esc(m.time)}</span>
+                <button onclick="deleteChatMessage('${m.id}')" class="hover:text-red-400"><i class="fa-solid fa-trash"></i></button>
+              </div>
+            </div>
+          </div>`;
+      }).join('');
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function handleChatMedia(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const type = file.type.startsWith('video/') ? 'video' : 'image';
+      const url = URL.createObjectURL(file);
+      pendingChatMedia = { type, url };
+      const prev = document.getElementById('chat-media-preview');
+      prev.classList.remove('hidden');
+      prev.innerHTML = `<div class="inline-flex items-center gap-2 bg-white dark:bg-fh-darkCard px-2.5 py-1.5 rounded-xl text-xs font-semibold">
+        <i class="fa-solid ${type === 'video' ? 'fa-video' : 'fa-image'} text-fh-blue"></i><span>Attached ${type}</span>
+        <button onclick="clearChatMedia()" class="text-red-500 ml-1"><i class="fa-solid fa-xmark"></i></button>
+      </div>`;
+    }
+
+    function clearChatMedia() {
+      pendingChatMedia = null;
+      const prev = document.getElementById('chat-media-preview');
+      prev.classList.add('hidden');
+      prev.innerHTML = '';
+      document.getElementById('chat-media-input').value = '';
+    }
+
+    function sendChatMessage() {
+      const chat = state.chats.find(c => c.id === activeChatId);
+      const inp = document.getElementById('chat-text-input');
+      const text = inp.value.trim();
+      if (!chat || (!text && !pendingChatMedia)) return;
+      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      chat.messages.push({ id: uid('m'), from: 'me', text, time, media: pendingChatMedia ? { ...pendingChatMedia } : null });
+      inp.value = '';
+      clearChatMedia();
+      saveState();
+      renderChatMessages();
+
+      if (chat.autoReply) {
+        const ti = document.getElementById('chat-typing-indicator');
+        ti.classList.remove('hidden');
+        setTimeout(() => {
+          ti.classList.add('hidden');
+          const replies = ['Got it! 👍', 'That looks awesome!', 'Nice one, thanks for sharing!', 'Copy that!'];
+          chat.messages.push({
+            id: uid('m'), from: 'them',
+            text: replies[Math.floor(Math.random() * replies.length)],
+            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), media: null
+          });
+          saveState();
+          if (activeChatId === chat.id) renderChatMessages();
+        }, 1200);
+      }
+    }
+
+    function deleteChatMessage(msgId) {
+      const chat = state.chats.find(c => c.id === activeChatId);
+      if (!chat) return;
+      chat.messages = chat.messages.filter(m => m.id !== msgId);
+      saveState();
+      renderChatMessages();
+    }
+
+    function clearActiveChat() {
+      const chat = state.chats.find(c => c.id === activeChatId);
+      if (!chat) return;
+      chat.messages = [];
+      saveState();
+      renderChatMessages();
+      showToast('Chat cleared');
+    }
+
+    function toggleAutoReply() {
+      const chat = state.chats.find(c => c.id === activeChatId);
+      if (!chat) return;
+      chat.autoReply = !chat.autoReply;
+      document.getElementById('auto-reply-btn').textContent = `Auto-Reply: ${chat.autoReply ? 'ON' : 'OFF'}`;
+      saveState();
+    }
+
+    function openNewChatModal() { document.getElementById('new-chat-modal').classList.remove('hidden'); }
+    function closeNewChatModal() { document.getElementById('new-chat-modal').classList.add('hidden'); }
+    function createNewChat() {
+      const name = document.getElementById('new-chat-name').value.trim();
+      if (!name) return showToast('Enter a contact name');
+      const id = uid('ch');
+      state.chats.unshift({
+        id, name, avatar: `https://placehold.co/120x120/1877F2/FFFFFF?text=${encodeURIComponent(name.slice(0,2).toUpperCase())}`,
+        unread: 0, autoReply: true, messages: []
+      });
+      document.getElementById('new-chat-name').value = '';
+      saveState();
+      closeNewChatModal();
+      openChatThread(id);
+    }
+
+    // ==================== MENU SUB-VIEWS ====================
+    let profileTab = 'posts';
+    let pageTab = 'posts';
+    let channelTab = 'feed';
+    let pendingPageMedia = null;
+    let pendingChannelMedia = null;
+
+    function backToMenuHome() {
+      ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      document.getElementById('menu-home').classList.remove('hidden');
+    }
+
+    function openMenuSub(sub, opt) {
+      if (activeTab !== 'menu') switchTab('menu');
+      document.getElementById('menu-home').classList.add('hidden');
+      ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      document.getElementById(`menu-sub-${sub}`).classList.remove('hidden');
+      if (sub === 'profile') { if (opt) profileTab = opt; renderProfileView(); }
+      if (sub === 'notif') renderNotifView();
+      if (sub === 'page') renderPageView();
+      if (sub === 'channel') renderChannelView();
+    }
+
+    function subHeader(title, rightHtml = '') {
+      return `<div class="sticky top-0 z-10 bg-white/95 dark:bg-fh-darkCard/95 backdrop-blur border-b border-gray-200 dark:border-fh-darkBorder px-3 py-2.5 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <button onclick="backToMenuHome()" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center"><i class="fa-solid fa-arrow-left text-sm"></i></button>
+          <h2 class="font-extrabold text-sm">${esc(title)}</h2>
+        </div>
+        ${rightHtml}
+      </div>`;
+    }
+
+    // ---- PROFILE VIEW ----
+    function renderProfileView() {
+      const p = state.profile;
+      const myPosts = state.posts.filter(x => x.isOwn && !x.repostOf);
+      const myReposts = state.posts.filter(x => x.repostOf);
+      const saved = [
+        ...state.posts.filter(x => x.bookmarked).map(x => ({ kind: 'Feed', text: x.text || '(Media post)', author: x.author })),
+        ...state.videos.filter(x => x.bookmarked).map(x => ({ kind: 'Video', text: x.caption, author: x.author })),
+        ...state.page.posts.filter(x => x.bookmarked).map(x => ({ kind: 'Page', text: x.text, author: state.page.name }))
+      ];
+      const photos = state.posts.filter(x => x.media && x.media.type === 'image').map(x => x.media.url);
+
+      let tabBody = '';
+      if (profileTab === 'posts') tabBody = myPosts.length ? myPosts.map(x => renderPostCardHTML(x, 'feed')).join('') : `<p class="p-6 text-center text-xs text-gray-500">No posts yet.</p>`;
+      if (profileTab === 'reposts') tabBody = myReposts.length ? myReposts.map(x => renderPostCardHTML(x, 'feed')).join('') : `<p class="p-6 text-center text-xs text-gray-500">No reposts yet.</p>`;
+      if (profileTab === 'saved') tabBody = saved.length ? `<div class="p-3 space-y-2">${saved.map(s => `<div class="bg-white dark:bg-fh-darkCard rounded-xl p-3 shadow-sm"><span class="text-[10px] font-bold text-purple-500 uppercase">${s.kind}</span><p class="text-xs font-bold">${esc(s.author)}</p><p class="text-xs text-gray-600 dark:text-gray-300 truncate">${esc(s.text)}</p></div>`).join('')}</div>` : `<p class="p-6 text-center text-xs text-gray-500">No saved items yet.</p>`;
+      if (profileTab === 'about') tabBody = `
+        <div class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-4 shadow-sm space-y-2.5 text-xs">
+          <p><i class="fa-solid fa-briefcase w-5 text-gray-400"></i> ${esc(p.work)}</p>
+          <p><i class="fa-solid fa-graduation-cap w-5 text-gray-400"></i> ${esc(p.education)}</p>
+          <p><i class="fa-solid fa-house w-5 text-gray-400"></i> Lives in <b>${esc(p.livesIn)}</b></p>
+          <p><i class="fa-solid fa-location-dot w-5 text-gray-400"></i> From <b>${esc(p.hometown)}</b></p>
+          <p><i class="fa-solid fa-heart w-5 text-gray-400"></i> ${esc(p.relationship)}</p>
+          <p><i class="fa-solid fa-clock w-5 text-gray-400"></i> Joined ${esc(p.joined)}</p>
+        </div>`;
+      if (profileTab === 'photos') tabBody = photos.length ? `<div class="p-3 grid grid-cols-3 gap-1.5">${photos.map(u => `<img src="${u}" onclick="openLightbox('${u}')" class="aspect-square w-full object-cover rounded-xl cursor-pointer" />`).join('')}</div>` : `<p class="p-6 text-center text-xs text-gray-500">No photos yet.</p>`;
+
+      document.getElementById('menu-sub-profile').innerHTML = `
+        ${subHeader(p.name, `<button onclick="openEditProfileModal()" class="px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-900/20 text-fh-blue text-xs font-bold">Edit</button>`)}
+        <div class="bg-white dark:bg-fh-darkCard shadow-sm">
+          <div class="relative h-36 bg-gray-300 dark:bg-gray-800">
+            <img src="${p.cover || DEFAULT_COVER}" onerror="this.src='${DEFAULT_COVER}'" class="w-full h-full object-cover" />
+            <div class="absolute -bottom-10 left-4">
+              <img src="${p.avatar || DEFAULT_AVATAR}" onerror="this.src='${DEFAULT_AVATAR}'" class="w-20 h-20 rounded-full object-cover border-4 border-white dark:border-fh-darkCard shadow" />
+            </div>
+            <button onclick="openStatusModal()" class="absolute bottom-2 right-3 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur text-white text-[10px] font-semibold">
+              <i class="fa-regular fa-comment-dots mr-1"></i>${esc(p.statusNote || 'Add status')}
+            </button>
+          </div>
+          <div class="pt-12 px-4 pb-3 space-y-2">
+            <h3 class="text-lg font-extrabold">${esc(p.name)}</h3>
+            <p class="text-xs text-gray-600 dark:text-gray-300">${esc(p.bio)}</p>
+            <div class="flex items-center gap-4 text-xs font-semibold pt-1">
+              <span><b>${p.friendsCount}</b> <span class="text-gray-500 font-normal">Friends</span></span>
+              <span><b>${myPosts.length}</b> <span class="text-gray-500 font-normal">Posts</span></span>
+              <span><b>${myReposts.length}</b> <span class="text-gray-500 font-normal">Reposts</span></span>
+            </div>
+          </div>
+          <div class="flex border-t border-gray-100 dark:border-fh-darkBorder text-xs font-bold overflow-x-auto no-scrollbar">
+            ${['posts','reposts','saved','about','photos'].map(t => `<button onclick="profileTab='${t}'; renderProfileView()" class="flex-1 py-2.5 px-3 capitalize border-b-2 ${profileTab===t ? 'border-fh-blue text-fh-blue' : 'border-transparent text-gray-500'}">${t}</button>`).join('')}
+          </div>
+        </div>
+        <div class="space-y-2.5 mt-2.5">${tabBody}</div>`;
+    }
+
+    function openStatusModal() {
+      document.getElementById('status-note-input').value = state.profile.statusNote || '';
+      document.getElementById('status-modal').classList.remove('hidden');
+    }
+    function closeStatusModal() { document.getElementById('status-modal').classList.add('hidden'); }
+    function saveStatusNote() {
+      state.profile.statusNote = document.getElementById('status-note-input').value.trim();
+      saveState(); syncProfileRefs(); closeStatusModal();
+      if (!document.getElementById('menu-sub-profile').classList.contains('hidden')) renderProfileView();
+      showToast('Status note updated');
+    }
+    function clearStatusNote() {
+      state.profile.statusNote = '';
+      saveState(); syncProfileRefs(); closeStatusModal();
+      if (!document.getElementById('menu-sub-profile').classList.contains('hidden')) renderProfileView();
+      showToast('Status note cleared');
+    }
+
+    function openEditProfileModal() {
+      const p = state.profile;
+      document.getElementById('ep-name').value = p.name;
+      document.getElementById('ep-bio').value = p.bio;
+      document.getElementById('ep-work').value = p.work;
+      document.getElementById('ep-education').value = p.education;
+      document.getElementById('ep-livesIn').value = p.livesIn;
+      document.getElementById('ep-hometown').value = p.hometown;
+      document.getElementById('ep-relationship').value = p.relationship;
+      document.getElementById('edit-profile-modal').classList.remove('hidden');
+    }
+    function closeEditProfileModal() { document.getElementById('edit-profile-modal').classList.add('hidden'); }
+    function uploadProfilePhoto(event, kind) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      state.profile[kind] = url;
+      saveState(); syncProfileRefs(); renderProfileView();
+      showToast(kind === 'avatar' ? 'Avatar updated' : 'Cover updated');
+    }
+    function saveProfileEdit() {
+      const p = state.profile;
+      p.name = document.getElementById('ep-name').value.trim() || p.name;
+      p.bio = document.getElementById('ep-bio').value.trim();
+      p.work = document.getElementById('ep-work').value.trim();
+      p.education = document.getElementById('ep-education').value.trim();
+      p.livesIn = document.getElementById('ep-livesIn').value.trim();
+      p.hometown = document.getElementById('ep-hometown').value.trim();
+      p.relationship = document.getElementById('ep-relationship').value.trim();
+      saveState(); syncProfileRefs(); closeEditProfileModal(); renderProfileView();
+      showToast('Profile saved');
+    }
+
+    // ---- NOTIFICATIONS VIEW ----
+    function renderNotifView() {
+      document.getElementById('menu-sub-notif').innerHTML = `
+        ${subHeader('Notifications', `<button onclick="markAllNotifsRead()" class="text-xs font-bold text-fh-blue">Mark all read</button>`)}
+        <div class="divide-y divide-gray-100 dark:divide-fh-darkBorder">
+          ${state.notifications.map(n => `
+            <div onclick="tapNotif('${n.id}')" class="px-4 py-3 flex items-center gap-3 cursor-pointer ${n.read ? '' : 'bg-blue-50/70 dark:bg-blue-900/15'}">
+              <div class="w-9 h-9 rounded-full ${n.read ? 'bg-gray-100 dark:bg-gray-800 text-gray-500' : 'bg-fh-blue text-white'} flex items-center justify-center shrink-0"><i class="fa-solid fa-bell text-xs"></i></div>
+              <div class="flex-1 min-w-0">
+                <p class="text-xs font-semibold">${esc(n.text)}</p>
+                <p class="text-[10px] text-gray-400">${esc(n.time)}</p>
+              </div>
+              ${!n.read ? `<span class="w-2.5 h-2.5 rounded-full bg-fh-blue shrink-0"></span>` : ''}
+            </div>`).join('')}
+        </div>`;
+    }
+    function markAllNotifsRead() {
+      state.notifications.forEach(n => n.read = true);
+      saveState(); updateBadges(); renderNotifView();
+      showToast('All notifications marked read');
+    }
+    function tapNotif(id) {
+      const n = state.notifications.find(x => x.id === id);
+      if (!n) return;
+      n.read = true;
+      saveState(); updateBadges();
+      if (n.target === 'feed') switchTab('feed');
+      else if (n.target === 'messenger') switchTab('messenger');
+      else if (n.target === 'page') openMenuSub('page');
+    }
+
+    // ---- PAGE VIEW (Facebook-style Admin) ----
+    function renderPageView() {
+      const pg = state.page;
+      const maxReach = Math.max(...pg.reach, 1);
+      const filteredPosts = pg.posts.filter(p => !globalQuery || (p.text || '').toLowerCase().includes(globalQuery));
+      let body = '';
+      if (pageTab === 'posts') {
+        body = `
+          <div class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2">
+            <textarea id="page-post-text" rows="2" placeholder="Publish update as ${esc(pg.name)}..." class="w-full bg-gray-100 dark:bg-gray-800 rounded-xl p-2.5 text-xs resize-none focus:outline-none"></textarea>
+            <div class="flex items-center justify-between">
+              <label class="text-xs font-semibold text-emerald-600 cursor-pointer"><i class="fa-solid fa-photo-film mr-1"></i>Photo/Video<input type="file" accept="image/*,video/*" class="hidden" onchange="handlePageMedia(event)" /></label>
+              <button onclick="publishPagePost()" class="px-4 py-1.5 rounded-xl text-white text-xs font-bold" style="background:${pg.themeColor}">Publish</button>
+            </div>
+          </div>
+          <div class="space-y-2.5">${filteredPosts.map(p => `
+            <article class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2">
+              <div class="flex items-center justify-between text-xs">
+                <div class="flex items-center gap-2">
+                  <span class="font-bold">${esc(pg.name)}</span>
+                  ${p.pinned ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-bold">PINNED</span>` : ''}
+                </div>
+                <div class="flex items-center gap-1">
+                  <button onclick="togglePinPagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-amber-500"><i class="fa-solid fa-thumbtack text-xs"></i></button>
+                  <button onclick="deletePagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-red-50 text-red-500"><i class="fa-solid fa-trash text-xs"></i></button>
+                </div>
+              </div>
+              <p class="text-xs">${esc(p.text)}</p>
+              ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
+              <div class="flex items-center gap-3 pt-1 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500">
+                <button onclick="openRepostModal('page','${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-retweet mr-1"></i>Repost (${p.reposts||0})</button>
+                <button onclick="toggleBookmark('page','${p.id}')" class="font-semibold ${p.bookmarked ? 'text-purple-500' : ''}"><i class="fa-solid fa-bookmark mr-1"></i>${p.bookmarked ? 'Saved' : 'Save'}</button>
+              </div>
+            </article>`).join('')}</div>`;
+      } else if (pageTab === 'insights') {
+        body = `
+          <div class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-4 shadow-sm space-y-3">
+            <h3 class="font-bold text-sm">Weekly Reach Insights</h3>
+            <div class="grid grid-cols-2 gap-2 text-center">
+              <div class="p-3 rounded-xl bg-blue-50 dark:bg-blue-900/20"><p class="text-lg font-black text-fh-blue">${pg.followers.toLocaleString()}</p><p class="text-[10px] text-gray-500">Followers</p></div>
+              <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-900/20"><p class="text-lg font-black text-emerald-600">${pg.reach.reduce((a,b)=>a+b,0).toLocaleString()}</p><p class="text-[10px] text-gray-500">7-Day Reach</p></div>
+            </div>
+            <div class="flex items-end gap-2 h-28 pt-4">
+              ${pg.reach.map((val, i) => `<div class="flex-1 flex flex-col items-center gap-1"><div class="w-full rounded-t-lg transition-all" style="height:${Math.round((val/maxReach)*100)}%; background:${pg.themeColor}"></div><span class="text-[9px] text-gray-400">D${i+1}</span></div>`).join('')}
+            </div>
+          </div>`;
+      } else {
+        body = `
+          <div class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-4 shadow-sm space-y-3">
+            <h3 class="font-bold text-sm">Edit Page Info &amp; Roles</h3>
+            <input id="pg-edit-name" value="${esc(pg.name)}" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
+            <input id="pg-edit-bio" value="${esc(pg.bio)}" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
+            <div class="flex items-center gap-2 text-xs">
+              <span>Theme Color:</span>
+              <input id="pg-edit-color" type="color" value="${pg.themeColor}" class="w-8 h-8 rounded cursor-pointer border-0" />
+            </div>
+            <button onclick="savePageSettings()" class="w-full py-2 rounded-xl text-white text-xs font-bold" style="background:${pg.themeColor}">Save Page Settings</button>
+            <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder space-y-1.5">
+              <p class="text-xs font-bold">Admin Roles</p>
+              ${pg.roles.map(r => `<div class="flex justify-between text-xs"><span>${esc(r.name)}</span><span class="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-[10px] font-bold">${esc(r.role)}</span></div>`).join('')}
+            </div>
+          </div>`;
+      }
+
+      document.getElementById('menu-sub-page').innerHTML = `
+        ${subHeader('Page Dashboard')}
+        <div class="p-4 text-white" style="background:${pg.themeColor}">
+          <h3 class="text-base font-extrabold">${esc(pg.name)}</h3>
+          <p class="text-[11px] opacity-90">${esc(pg.category)} • ${pg.followers.toLocaleString()} followers</p>
+        </div>
+        <div class="bg-white dark:bg-fh-darkCard flex border-b border-gray-200 dark:border-fh-darkBorder text-xs font-bold">
+          ${['posts','insights','manage'].map(t => `<button onclick="pageTab='${t}'; renderPageView()" class="flex-1 py-2.5 capitalize border-b-2 ${pageTab===t ? 'border-fh-blue text-fh-blue' : 'border-transparent text-gray-500'}">${t}</button>`).join('')}
+        </div>
+        <div class="space-y-2.5 mt-2">${body}</div>`;
+    }
+
+    function handlePageMedia(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      pendingPageMedia = { type: file.type.startsWith('video/') ? 'video' : 'image', url: URL.createObjectURL(file) };
+      showToast(`Page ${pendingPageMedia.type} attached`);
+    }
+    function publishPagePost() {
+      const txt = document.getElementById('page-post-text').value.trim();
+      if (!txt && !pendingPageMedia) return showToast('Enter text or attach media');
+      state.page.posts.unshift({
+        id: uid('pg'), text: txt, time: 'Just now', pinned: false, likes: 0, liked: false, reposts: 0, bookmarked: false,
+        media: pendingPageMedia ? { ...pendingPageMedia } : null
+      });
+      if (pendingPageMedia && pendingPageMedia.type === 'video') {
+        state.videos.unshift({
+          id: uid('v'), author: state.page.name, avatar: DEFAULT_AVATAR, caption: txt || 'Page Video', category: 'Tech',
+          url: pendingPageMedia.url, likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false, followed: false, comments: []
+        });
+      }
+      pendingPageMedia = null;
+      saveState(); renderPageView();
+      showToast('Published to Page!');
+    }
+    function togglePinPagePost(id) {
+      const p = state.page.posts.find(x => x.id === id);
+      if (p) { p.pinned = !p.pinned; saveState(); renderPageView(); }
+    }
+    function deletePagePost(id) {
+      state.page.posts = state.page.posts.filter(x => x.id !== id);
+      saveState(); renderPageView(); showToast('Page post deleted');
+    }
+    function savePageSettings() {
+      state.page.name = document.getElementById('pg-edit-name').value.trim() || state.page.name;
+      state.page.bio = document.getElementById('pg-edit-bio').value.trim();
+      state.page.themeColor = document.getElementById('pg-edit-color').value;
+      saveState(); renderPageView(); showToast('Page settings saved');
+    }
+
+    // ---- CHANNEL VIEW (Telegram-style Admin) ----
+    function renderChannelView() {
+      const ch = state.channel;
+      const pinned = ch.messages.find(m => m.pinned);
+      const filteredMsgs = ch.messages.filter(m => !globalQuery || (m.text || m.question || '').toLowerCase().includes(globalQuery));
+      let body = '';
+      if (channelTab === 'feed') {
+        body = `
+          ${pinned ? `<div class="mx-3 mt-2 px-3 py-2 rounded-xl bg-sky-50 dark:bg-sky-900/20 border-l-4 border-fh-tg text-xs"><span class="font-bold text-fh-tg">Pinned:</span> ${esc(pinned.text || pinned.question)}</div>` : ''}
+          <div class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-3 shadow-sm space-y-2">
+            <textarea id="tg-compose-text" rows="2" placeholder="Broadcast a message..." class="w-full bg-gray-100 dark:bg-gray-800 rounded-xl p-2.5 text-xs resize-none focus:outline-none"></textarea>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div class="flex items-center gap-3">
+                <label class="text-fh-tg font-semibold cursor-pointer"><i class="fa-solid fa-paperclip mr-1"></i>Media<input type="file" accept="image/*,video/*" class="hidden" onchange="handleChannelMedia(event)" /></label>
+                <label class="inline-flex items-center gap-1"><input id="tg-sign" type="checkbox" ${ch.signMessages ? 'checked' : ''} />Sign</label>
+                <label class="inline-flex items-center gap-1"><input id="tg-silent" type="checkbox" ${ch.silentDefault ? 'checked' : ''} />Silent</label>
+              </div>
+              <div class="flex gap-1.5">
+                <button onclick="sendChannelPoll()" class="px-2.5 py-1 rounded-xl bg-gray-100 dark:bg-gray-800 font-bold text-[10px]">+ Poll</button>
+                <button onclick="sendChannelBroadcast()" class="px-3.5 py-1 rounded-xl bg-fh-tg text-white font-bold text-xs">Send</button>
+              </div>
+            </div>
+          </div>
+          <div class="px-3 space-y-2.5 pb-4">${filteredMsgs.map(m => {
+            if (m.type === 'poll') {
+              const total = m.options.reduce((a,b)=>a+b.votes,0) || 1;
+              return `<div class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm space-y-2">
+                <div class="flex justify-between items-start"><p class="text-xs font-bold">${esc(m.question)}</p><button onclick="deleteChannelMsg('${m.id}')" class="text-red-400 text-xs"><i class="fa-solid fa-trash"></i></button></div>
+                <div class="space-y-1.5">${m.options.map((o, i) => {
+                  const pct = Math.round((o.votes/total)*100);
+                  return `<button onclick="voteChannelPoll('${m.id}',${i})" class="w-full text-left relative overflow-hidden rounded-xl border border-gray-200 dark:border-fh-darkBorder px-3 py-2 text-xs">
+                    <div class="absolute inset-y-0 left-0 bg-sky-100 dark:bg-sky-900/30" style="width:${pct}%"></div>
+                    <div class="relative flex justify-between"><span class="${m.votedIndex===i?'font-bold text-fh-tg':''}">${esc(o.text)}</span><span>${pct}%</span></div>
+                  </button>`;
+                }).join('')}</div>
+              </div>`;
+            }
+            return `<div class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm space-y-2">
+              <p class="text-xs">${esc(m.text)}</p>
+              ${m.media ? renderMediaWithDataSaver(m.id, m.media) : ''}
+              <div class="flex items-center justify-between text-[10px] text-gray-400 pt-1 border-t border-gray-100 dark:border-fh-darkBorder">
+                <span>${m.author ? esc(m.author)+' • ' : ''}${esc(m.time)} • <i class="fa-regular fa-eye"></i> ${m.views||0}</span>
+                <div class="flex items-center gap-2.5">
+                  <button onclick="openRepostModal('channel','${m.id}')" class="hover:text-fh-blue"><i class="fa-solid fa-retweet"></i></button>
+                  <button onclick="pinChannelMsg('${m.id}')" class="${m.pinned?'text-fh-tg':''}"><i class="fa-solid fa-thumbtack"></i></button>
+                  <button onclick="deleteChannelMsg('${m.id}')" class="hover:text-red-500"><i class="fa-solid fa-trash"></i></button>
+                </div>
+              </div>
+            </div>`;
+          }).join('')}</div>`;
+      } else if (channelTab === 'settings') {
+        const invite = `https://facehub.ch/${ch.handle}`;
+        body = `
+          <div class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-4 shadow-sm space-y-3 text-xs">
+            <label class="flex items-center justify-between">
+              <span class="font-bold">Public Channel</span>
+              <input type="checkbox" ${ch.isPublic?'checked':''} onchange="state.channel.isPublic=this.checked; saveState(); renderChannelView()" />
+            </label>
+            <div>
+              <p class="font-bold mb-1">Invite Link</p>
+              <div class="flex gap-2">
+                <input readonly value="${invite}" class="flex-1 px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-[11px]" />
+                <button onclick="copyInviteLink('${invite}')" class="px-3 py-2 rounded-xl bg-fh-tg text-white font-bold">Copy</button>
+              </div>
+            </div>
+          </div>`;
+      } else {
+        body = `
+          <div class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-4 shadow-sm space-y-2">
+            <p class="text-xs font-bold">Subscribers &amp; Admins (${ch.subscribers.length})</p>
+            ${ch.subscribers.map(s => `<div class="flex justify-between items-center py-1.5 border-b border-gray-100 dark:border-fh-darkBorder text-xs"><span>${esc(s.name)}</span><span class="px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900/30 text-fh-tg text-[10px] font-bold">${esc(s.role)}</span></div>`).join('')}
+          </div>`;
+      }
+
+      document.getElementById('menu-sub-channel').innerHTML = `
+        ${subHeader(ch.name)}
+        <div class="bg-fh-tg text-white p-4">
+          <p class="font-extrabold text-sm">${esc(ch.name)}</p>
+          <p class="text-[11px] opacity-90">${ch.isPublic ? 'Public' : 'Private'} Channel • ${ch.subscribers.length} subscribers</p>
+        </div>
+        <div class="bg-white dark:bg-fh-darkCard flex border-b border-gray-200 dark:border-fh-darkBorder text-xs font-bold">
+          ${['feed','settings','members'].map(t => `<button onclick="channelTab='${t}'; renderChannelView()" class="flex-1 py-2.5 capitalize border-b-2 ${channelTab===t ? 'border-fh-tg text-fh-tg' : 'border-transparent text-gray-500'}">${t}</button>`).join('')}
+        </div>
+        ${body}`;
+    }
+
+    function handleChannelMedia(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      pendingChannelMedia = { type: file.type.startsWith('video/') ? 'video' : 'image', url: URL.createObjectURL(file) };
+      showToast(`Channel ${pendingChannelMedia.type} attached`);
+    }
+    function sendChannelBroadcast() {
+      const text = document.getElementById('tg-compose-text').value.trim();
+      if (!text && !pendingChannelMedia) return showToast('Enter a broadcast message or media');
+      const signed = document.getElementById('tg-sign').checked;
+      const silent = document.getElementById('tg-silent').checked;
+      state.channel.messages.unshift({
+        id: uid('tg'), type: 'post', author: signed ? state.profile.name : '',
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        text, pinned: false, silent, media: pendingChannelMedia ? { ...pendingChannelMedia } : null, views: 1
+      });
+      pendingChannelMedia = null;
+      saveState(); renderChannelView(); showToast('Broadcast sent!');
+    }
+    function sendChannelPoll() {
+      state.channel.messages.unshift({
+        id: uid('tg'), type: 'poll', author: state.profile.name,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        question: 'Quick Channel Poll: Rate FaceHUB!',
+        options: [{ text: 'Awesome 🔥', votes: 1 }, { text: 'Good 👍', votes: 0 }],
+        votedIndex: null, pinned: false, views: 1
+      });
+      saveState(); renderChannelView(); showToast('Poll posted!');
+    }
+    function voteChannelPoll(id, idx) {
+      const m = state.channel.messages.find(x => x.id === id);
+      if (!m || m.votedIndex === idx) return;
+      if (m.votedIndex !== null) m.options[m.votedIndex].votes--;
+      m.votedIndex = idx;
+      m.options[idx].votes++;
+      saveState(); renderChannelView();
+    }
+    function pinChannelMsg(id) {
+      state.channel.messages.forEach(m => m.pinned = m.id === id ? !m.pinned : false);
+      saveState(); renderChannelView();
+    }
+    function deleteChannelMsg(id) {
+      state.channel.messages = state.channel.messages.filter(m => m.id !== id);
+      saveState(); renderChannelView(); showToast('Message deleted');
+    }
+    function copyInviteLink(link) {
+      if (navigator.clipboard) navigator.clipboard.writeText(link).catch(() => {});
+      showToast('Invite link copied!');
+    }
+
+    // ==================== BACKUP, RESET & AUTH ====================
+    function exportBackup() {
+      try {
+        const blob = new Blob([JSON.stringify(sanitizeForStorage(state), null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `facehub-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a); a.click(); a.remove();
+        URL.revokeObjectURL(url);
+        showToast('Backup exported (.json)');
+      } catch (e) { showToast('Export failed'); }
+    }
+
+    function importBackup(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || '{}'));
+          state = Object.assign(createDefaultState(), parsed);
+          saveState(); updateBadges(); syncProfileRefs(); renderFeed(); renderVideos(); renderChatsList();
+          showToast('Backup restored!');
+        } catch (err) { showToast('Invalid JSON backup file'); }
+        event.target.value = '';
+      };
+      reader.readAsText(file);
+    }
+
+    function openResetConfirmModal() { document.getElementById('reset-confirm-modal').classList.remove('hidden'); }
+    function closeResetConfirmModal() { document.getElementById('reset-confirm-modal').classList.add('hidden'); }
+    function confirmResetDemoData() {
+      try { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(DATA_SAVER_KEY); } catch (e) {}
+      closeResetConfirmModal();
+      showToast('Resetting demo data...');
+      setTimeout(() => location.reload(), 400);
+    }
+
+    function openLogoutModal() { document.getElementById('logout-modal').classList.remove('hidden'); }
+    function closeLogoutModal() { document.getElementById('logout-modal').classList.add('hidden'); }
+    function confirmLogout() {
+      state.loggedIn = false; saveState(); closeLogoutModal();
+      document.getElementById('login-screen').classList.remove('hidden');
+    }
+    function performLogin() {
+      const name = document.getElementById('login-name-input').value.trim();
+      if (name) state.profile.name = name;
+      state.loggedIn = true; saveState(); syncProfileRefs();
+      document.getElementById('login-screen').classList.add('hidden');
+      showToast(`Welcome back, ${state.profile.name}!`);
+    }
+
+    // ==================== LIGHTBOX & GLOBAL ESCAPE ====================
+    function openLightbox(url) {
+      document.getElementById('lightbox-img').src = url;
+      document.getElementById('lightbox-modal').classList.remove('hidden');
+    }
+    function closeLightbox() { document.getElementById('lightbox-modal').classList.add('hidden'); }
+
+    const MODAL_CLOSERS = {
+      'story-viewer': closeStoryViewer,
+      'lightbox-modal': closeLightbox,
+      'comments-modal': closeCommentsModal,
+      'repost-modal': closeRepostModal,
+      'post-video-modal': closePostVideoModal,
+      'new-chat-modal': closeNewChatModal,
+      'status-modal': closeStatusModal,
+      'edit-profile-modal': closeEditProfileModal,
+      'reset-confirm-modal': closeResetConfirmModal,
+      'logout-modal': closeLogoutModal
+    };
+
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      for (const [id, fn] of Object.entries(MODAL_CLOSERS)) {
+        const el = document.getElementById(id);
+        if (el && !el.classList.contains('hidden')) { fn(); break; }
+      }
+    });
+
+    // ==================== INIT ====================
+    window.addEventListener('DOMContentLoaded', () => {
+      applyTheme(localStorage.getItem(THEME_KEY) || 'light');
+      syncDataSaverUI();
+      if (!state.loggedIn) document.getElementById('login-screen').classList.remove('hidden');
+      updateBadges();
+      syncProfileRefs();
+      switchTab('feed');
+    });
+  </script>
+</body>
+</html>
