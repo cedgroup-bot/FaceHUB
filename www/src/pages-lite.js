@@ -146,6 +146,39 @@
   const originalOpen=window.openMenuSub;
   const originalFeedPublish=window.publishFeedPost;
   window.publishFeedPost=function(){if(actingPage()){publishFocus();toast('You are posting as '+current().name+'. Use the Page composer.');return;}if(originalFeedPublish)return originalFeedPublish();};
+  let pageFeedCommentCtx=null;
+  const originalToggleLike=window.toggleLikePost, originalOpenComments=window.openCommentsModal, originalSubmitComment=window.submitComment, originalShare=window.shareFeedPost;
+  function pageForPost(post){return post?.pageId?data.pages.find(p=>p.id===post.pageId):null;}
+  window.toggleLikePost=function(id){
+    const post=(typeof state!=='undefined'?state.posts:[]).find(x=>x.id===id), page=pageForPost(post);
+    if(!page){if(originalToggleLike)return originalToggleLike(id);return;}
+    const item=page.posts.find(x=>x.id===id);if(!item)return;
+    item.reactions=item.reactions||{};item.reactions.Like=(item.reactions.Like||0)+1;item.myReaction='Like';
+    page.notifications=page.notifications||[];page.notifications.unshift({id:uid(),text:'New Like reaction on a Page post.',at:Date.now()});
+    post.likes=(post.likes||0)+1;post.liked=true;save();if(window.renderFeed)window.renderFeed();
+  };
+  window.openCommentsModal=function(source,id){
+    const post=source==='feed'?(typeof state!=='undefined'?state.posts:[]).find(x=>x.id===id):null,page=pageForPost(post);
+    if(!page){if(originalOpenComments)return originalOpenComments(source,id);return;}
+    const item=page.posts.find(x=>x.id===id);if(!item)return;
+    pageFeedCommentCtx={page,item};$('comments-modal').classList.remove('hidden');
+    const list=$('comments-list');
+    list.innerHTML=(item.comments||[]).map(c=>'<div class="bg-gray-100 dark:bg-gray-800 rounded-2xl px-3.5 py-2 text-xs"><b>'+esc(c.author)+'</b> <span class="text-[9px] text-fh-blue">'+esc(c.identity)+'</span><p>'+esc(c.text)+'</p>'+(c.replies||[]).map(r=>'<p class="ml-3 mt-1"><b>'+esc(r.author)+'</b> · '+esc(r.text)+'</p>').join('')+'</div>').join('')||'<p class="text-xs text-center text-gray-400 py-6">No comments yet.</p>';
+  };
+  window.submitComment=function(){
+    if(!pageFeedCommentCtx){if(originalSubmitComment)return originalSubmitComment();return;}
+    const input=$('comment-input'),text=input.value.trim();if(!text)return;
+    const {page,item}=pageFeedCommentCtx;
+    item.comments=item.comments||[];item.comments.push({id:uid(),author:identityName(),identity:actingPage()?'Page':'Personal profile',text,replies:[]});
+    page.notifications=page.notifications||[];page.notifications.unshift({id:uid(),text:'New comment on a Page post.',at:Date.now()});
+    input.value='';save();window.openCommentsModal('feed',item.id);if(window.renderFeed)window.renderFeed();
+  };
+  window.shareFeedPost=function(id){
+    const post=(typeof state!=='undefined'?state.posts:[]).find(x=>x.id===id),page=pageForPost(post);
+    if(!page){if(originalShare)return originalShare(id);return;}
+    const item=page.posts.find(x=>x.id===id);if(item){item.shares=(item.shares||0)+1;page.notifications=page.notifications||[];page.notifications.unshift({id:uid(),text:'A Page post was shared.',at:Date.now()});}
+    post.shares=(post.shares||0)+1;save();if(window.renderFeed)window.renderFeed();toast('Page post shared.');
+  };
   window.openMenuSub=switchFromMenu;
   window.renderPageView=renderPageView;
   function invite(){const p=current();const text='Follow '+p.name+' on FaceHUB';if(navigator.share)navigator.share({title:p.name,text}).catch(()=>{});else if(navigator.clipboard)navigator.clipboard.writeText(text).then(()=>toast('Invite text copied.'));else toast(text);}
