@@ -1726,48 +1726,6 @@
       catch (error) { showToast(error.message || 'Could not create Channel'); }
     }
 
-    async function refreshPageDashboard(pageId = state.page?.id) {
-      state.page = await window.FaceHUB.api.loadPageDashboard(pageId);
-      renderPageView();
-    }
-    async function publishPagePost() {
-      const txt = document.getElementById('page-post-text').value.trim();
-      if (!txt && !pendingPageFile) return showToast('Enter text or attach media');
-      try {
-        await window.FaceHUB.api.createPagePost(state.page.id, txt, pendingPageFile);
-        pendingPageMedia = null; pendingPageFile = null;
-        await refreshPageDashboard();
-        showToast('Published to Page online!');
-      } catch (error) { showToast(error.message || 'Could not publish Page post'); }
-    }
-    async function togglePinPagePost(id) {
-      const post = state.page.posts.find(x => x.id === id);
-      if (!post) return;
-      try {
-        await window.FaceHUB.api.setPagePostPinned(id, !post.pinned);
-        await refreshPageDashboard();
-      } catch (error) { showToast(error.message || 'Could not pin Page post'); }
-    }
-    async function deletePagePost(id) {
-      try {
-        await window.FaceHUB.api.deletePagePost(id);
-        await refreshPageDashboard();
-        showToast('Page post deleted');
-      } catch (error) { showToast(error.message || 'Could not delete Page post'); }
-    }
-    async function savePageSettings() {
-      try {
-        const page = await window.FaceHUB.api.updatePageSettings(state.page.id, {
-          name: document.getElementById('pg-edit-name').value.trim() || state.page.name,
-          description: document.getElementById('pg-edit-bio').value.trim(),
-          themeColor: document.getElementById('pg-edit-color').value
-        });
-        state.page.name = page.name; state.page.bio = page.description;
-        state.page.themeColor = page.theme_color; renderPageView();
-        showToast('Page settings saved online');
-      } catch (error) { showToast(error.message || 'Could not save Page settings'); }
-    }
-
     // ---- CHANNEL VIEW (Telegram-style Admin) ----
     function renderChannelView() {
       const ch = state.channel;
