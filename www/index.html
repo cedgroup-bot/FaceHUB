@@ -1219,6 +1219,7 @@
     }
 
     function openPostVideoModal() {
+      pendingVideoFile = null;
       pendingVideoFileUrl = '';
       document.getElementById('video-file-label').textContent = 'Tap to upload video file';
       document.getElementById('video-url-input').value = '';
@@ -2050,7 +2051,7 @@
         id: post.id, author: post.author, avatar: post.avatar, caption: post.text,
         category: 'Lifestyle', url: post.media.url, authorId: post.authorId, likes: post.likes, liked: post.liked,
         shares: post.shares, reposts: post.reposts, bookmarked: post.bookmarked,
-        followed: false, comments: post.comments
+        followed: post.followed, comments: post.comments
       }));
       renderFeed();
       renderVideos();
