@@ -1,9 +1,9 @@
-import { getSession, watchAuth, signUp, signIn, signOut, ensureProfile, getProfile, loadFeed, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadStories, createStory, loadNotifications, markNotificationsRead, createConversation, loadConversations, loadMessages, sendMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, createPage, createPagePost, updatePageSettings, setPagePostPinned, deletePagePost, followPage, unfollowPage, loadChannelDashboard, createChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, supabase } from './backend.js';
+import { getSession, watchAuth, signUp, signIn, sendPasswordReset, updatePassword, signOut, ensureProfile, getProfile, loadFeed, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadStories, createStory, loadNotifications, markNotificationsRead, createConversation, loadConversations, loadMessages, sendMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, createPage, createPagePost, updatePageSettings, setPagePostPinned, deletePagePost, followPage, unfollowPage, loadChannelDashboard, createChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, supabase } from './backend.js';
 
 const runtime = { ready: false, session: null, error: null };
 window.FaceHUB = window.FaceHUB || {};
 window.FaceHUB.runtime = runtime;
-window.FaceHUB.api = { signUp, signIn, signOut, ensureProfile, getProfile, loadFeed, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadStories, createStory, loadNotifications, markNotificationsRead, createConversation, loadConversations, loadMessages, sendMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, createPage, createPagePost, updatePageSettings, setPagePostPinned, deletePagePost, followPage, unfollowPage, loadChannelDashboard, createChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, supabase };
+window.FaceHUB.api = { signUp, signIn, sendPasswordReset, updatePassword, signOut, ensureProfile, getProfile, loadFeed, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadStories, createStory, loadNotifications, markNotificationsRead, createConversation, loadConversations, loadMessages, sendMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, createPage, createPagePost, updatePageSettings, setPagePostPinned, deletePagePost, followPage, unfollowPage, loadChannelDashboard, createChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, supabase };
 
 try {
   runtime.session = await getSession();
@@ -12,8 +12,9 @@ try {
   if (typeof window.faceHubHandleSession === 'function') {
     await window.faceHubHandleSession(runtime.session);
   }
-  watchAuth((_event, session) => {
+  watchAuth((event, session) => {
     runtime.session = session;
+    if (event === 'PASSWORD_RECOVERY') window.dispatchEvent(new CustomEvent('facehub:password-recovery'));
     window.dispatchEvent(new CustomEvent('facehub:auth-state', { detail: { session } }));
     if (typeof window.faceHubHandleSession === 'function') {
       Promise.resolve(window.faceHubHandleSession(session)).catch(error => console.error('[FaceHUB] Session update failed:', error));
