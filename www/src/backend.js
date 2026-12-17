@@ -387,6 +387,60 @@ export async function sendMessage(conversationId, body, file = null) {
   return data;
 }
 
+
+export async function toggleBookmark(postId) {
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  const userId = userData.user?.id;
+  if (!userId) throw new Error('Sign in before saving posts.');
+  const { data: existing, error } = await supabase.from('bookmarks')
+    .select('post_id').eq('post_id', postId).eq('user_id', userId).maybeSingle();
+  if (error) throw error;
+  if (existing) {
+    const removed = await supabase.from('bookmarks').delete().eq('post_id', postId).eq('user_id', userId);
+    if (removed.error) throw removed.error;
+    return false;
+  }
+  const inserted = await supabase.from('bookmarks').insert({ post_id: postId, user_id: userId });
+  if (inserted.error) throw inserted.error;
+  return true;
+}
+
+export async function deletePost(postId) {
+  const { error } = await supabase.from('posts').delete().eq('id', postId);
+  if (error) throw error;
+}
+
+export async function updateProfile(fields) {
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  const user = userData.user;
+  if (!user) throw new Error('Sign in before editing your profile.');
+  const allowed = ['display_name','bio','avatar_url','cover_url','location','website'];
+  const patch = Object.fromEntries(Object.entries(fields).filter(([key]) => allowed.includes(key)));
+  const { data, error } = await supabase.from('profiles').update(patch)
+    .eq('id', user.id).select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function uploadProfileImage(file, kind = 'avatar') {
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  const user = userData.user;
+  if (!user) throw new Error('Sign in before uploading profile images.');
+  if (!file.type.startsWith('image/')) throw new Error('Choose an image file.');
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const path = `${user.id}/profile/${kind}-${crypto.randomUUID()}-${safeName}`;
+  const { error } = await supabase.storage.from('facehub-avatars').upload(path, file, {
+    contentType: file.type, upsert: false
+  });
+  if (error) throw error;
+  const { data } = supabase.storage.from('facehub-avatars').getPublicUrl(path);
+  const field = kind === 'cover' ? 'cover_url' : 'avatar_url';
+  return await updateProfile({ [field]: data.publicUrl });
+}
+
 export function watchAuth(callback) {
   return supabase.auth.onAuthStateChange((event, session) => callback(event, session));
 }
