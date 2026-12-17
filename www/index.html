@@ -1119,6 +1119,7 @@
     let videoMuted = true;
     let videoObserver = null;
     let pendingVideoFileUrl = '';
+    let pendingVideoFile = null;
 
     function renderVideos() {
       const cont = document.getElementById('video-feed-container');
@@ -1189,22 +1190,23 @@
       renderVideos();
     }
 
-    function toggleLikeVideo(id) {
-      const v = state.videos.find(x => x.id === id);
-      if (!v) return;
-      v.liked = !v.liked;
-      v.likes += v.liked ? 1 : -1;
-      saveState();
-      renderVideos();
+    async function toggleLikeVideo(id) {
+      try {
+        await window.FaceHUB.api.togglePostReaction(id, 'like');
+        await faceHubRefreshFeed();
+      } catch (error) { showToast(error.message || 'Could not react to video'); }
     }
 
-    function toggleFollowVideo(id) {
+    async function toggleFollowVideo(id) {
       const v = state.videos.find(x => x.id === id);
-      if (!v) return;
-      v.followed = !v.followed;
-      saveState();
-      renderVideos();
-      showToast(v.followed ? `Following ${v.author}` : `Unfollowed ${v.author}`);
+      if (!v || !v.authorId) return showToast('This video author cannot be followed yet');
+      try {
+        if (v.followed) await window.FaceHUB.api.unfollowUser(v.authorId);
+        else await window.FaceHUB.api.followUser(v.authorId);
+        v.followed = !v.followed;
+        renderVideos();
+        showToast(v.followed ? `Following ${v.author}` : `Unfollowed ${v.author}`);
+      } catch (error) { showToast(error.message || 'Could not update follow'); }
     }
 
     function shareVideo(id) {
@@ -1231,23 +1233,23 @@
     function onVideoModalFile(event) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
+      pendingVideoFile = file;
       pendingVideoFileUrl = URL.createObjectURL(file);
       document.getElementById('video-file-label').textContent = `Selected: ${file.name}`;
     }
 
-    function submitNewVideo() {
-      const url = pendingVideoFileUrl || document.getElementById('video-url-input').value.trim();
+    async function submitNewVideo() {
       const caption = document.getElementById('video-caption-input').value.trim() || 'New FaceHUB Reel';
-      const category = document.getElementById('video-category-input').value;
-      if (!url) return showToast('Please upload a video or enter a URL');
-      state.videos.unshift({
-        id: uid('v'), author: state.profile.name, avatar: state.profile.avatar,
-        caption, category, url, likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false, followed: false, comments: []
-      });
-      saveState();
-      closePostVideoModal();
-      switchTab('videos');
-      showToast('Video published!');
+      if (!pendingVideoFile) return showToast('Upload a video file to publish it online.');
+      try {
+        await window.FaceHUB.api.createPost({ body: caption, visibility: 'public', files: [pendingVideoFile] });
+        pendingVideoFile = null;
+        pendingVideoFileUrl = '';
+        closePostVideoModal();
+        await faceHubRefreshFeed();
+        switchTab('videos');
+        showToast('Video published online!');
+      } catch (error) { showToast(error.message || 'Could not publish video'); }
     }
 
     // ==================== COMMENTS & REPOST ====================
@@ -2046,7 +2048,7 @@
       state.posts = posts.map(post => ({ ...post, isOwn: post.authorId === userId }));
       state.videos = state.posts.filter(post => post.media?.type === 'video').map(post => ({
         id: post.id, author: post.author, avatar: post.avatar, caption: post.text,
-        category: 'Lifestyle', url: post.media.url, likes: post.likes, liked: post.liked,
+        category: 'Lifestyle', url: post.media.url, authorId: post.authorId, likes: post.likes, liked: post.liked,
         shares: post.shares, reposts: post.reposts, bookmarked: post.bookmarked,
         followed: false, comments: post.comments
       }));
