@@ -732,7 +732,9 @@
       btn.disabled = true;
       try {
         await faceHubRefreshFeed();
+        if (sessionRevision !== faceHubSessionRevision) return;
         state.stories = await window.FaceHUB.api.loadStories();
+        if (sessionRevision !== faceHubSessionRevision) return;
         renderStories();
         showToast('Feed refreshed');
       } catch (error) { showToast(error.message || 'Could not refresh feed'); }
@@ -1994,7 +1996,9 @@
       updateBadges();
     }
 
+    let faceHubSessionRevision = 0;
     async function faceHubHandleSession(session) {
+      const sessionRevision = ++faceHubSessionRevision;
       state.loggedIn = !!session;
       const login = document.getElementById('login-screen');
       if (!session) {
@@ -2005,6 +2009,10 @@
         state.stories = [];
         state.chats = [];
         state.notifications = [];
+        state.profile = createDefaultState().profile;
+        state.page = createDefaultState().page;
+        state.channel = createDefaultState().channel;
+        syncProfileRefs();
         renderFeed();
         renderVideos();
         renderChatsList();
@@ -2014,6 +2022,7 @@
       document.body.classList.add('facehub-authenticated');
       try {
         const profile = await window.FaceHUB.api.ensureProfile(session.user);
+        if (sessionRevision !== faceHubSessionRevision) return;
         state.profile.name = profile.display_name || session.user.email?.split('@')[0] || 'FaceHUB member';
         state.profile.avatar = profile.avatar_url || DEFAULT_AVATAR;
         state.profile.cover = profile.cover_url || DEFAULT_COVER;
@@ -2039,16 +2048,21 @@
           id: n.id, text: `${n.actor} ${n.body}`, time: n.time, read: n.read,
           target: n.kind === 'message' ? 'messenger' : 'feed'
         }));
+        if (sessionRevision !== faceHubSessionRevision) return;
         await faceHubLoadConversations();
+        if (sessionRevision !== faceHubSessionRevision) return;
         try { state.page = await window.FaceHUB.api.loadPageDashboard(); }
         catch (pageError) { console.warn('[FaceHUB] Pages migration pending:', pageError); }
+        if (sessionRevision !== faceHubSessionRevision) return;
         try { state.channel = await window.FaceHUB.api.loadChannelDashboard(); }
         catch (channelError) { console.warn('[FaceHUB] Channels migration pending:', channelError); }
+        if (sessionRevision !== faceHubSessionRevision) return;
         renderStories();
         renderNotifView();
         renderChatsList();
         updateBadges();
       } catch (error) {
+        if (sessionRevision !== faceHubSessionRevision) return;
         document.body.classList.remove('facehub-authenticated');
         if (login) login.classList.remove('hidden');
         const errorEl = document.getElementById('login-error');
