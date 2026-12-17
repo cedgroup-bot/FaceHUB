@@ -449,6 +449,243 @@ export async function uploadProfileImage(file, kind = 'avatar') {
   return await updateProfile({ [field]: data.publicUrl });
 }
 
+
+async function currentFaceHubUser() {
+  const { data, error } = await supabase.auth.getUser();
+  if (error) throw error;
+  if (!data.user) throw new Error('Sign in to use Pages and Channels.');
+  return data.user;
+}
+
+async function uploadSocialMedia(user, scope, parentId, file) {
+  if (!file) return { path: null, type: null };
+  if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
+    throw new Error('Choose an image or video file.');
+  }
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const path = `${user.id}/${scope}/${parentId}/${crypto.randomUUID()}-${safeName}`;
+  const { error } = await supabase.storage.from('facehub-media').upload(path, file, {
+    contentType: file.type, upsert: false
+  });
+  if (error) throw error;
+  return { path, type: file.type.startsWith('video/') ? 'video' : 'image' };
+}
+
+async function signedSocialMedia(path) {
+  if (!path) return null;
+  const { data, error } = await supabase.storage.from('facehub-media').createSignedUrl(path, 3600);
+  if (error) throw error;
+  return data.signedUrl;
+}
+
+export async function loadPageDashboard() {
+  const user = await currentFaceHubUser();
+  let { data: page, error } = await supabase.from('pages')
+    .select('id, name, description, theme_color, follower_count, created_at')
+    .eq('created_by', user.id).order('created_at', { ascending: true }).limit(1).maybeSingle();
+  if (error) throw error;
+  if (!page) {
+    const created = await supabase.from('pages').insert({
+      created_by: user.id, name: 'FaceHUB Creators Hub',
+      description: 'Official tips, builds, and creator updates for FaceHUB.',
+      theme_color: '#1877F2'
+    }).select().single();
+    if (created.error) throw created.error;
+    page = created.data;
+    const member = await supabase.from('page_members').insert({
+      page_id: page.id, user_id: user.id, role: 'owner'
+    });
+    if (member.error) throw member.error;
+  }
+  const [{ data: posts, error: postsError }, { data: membership, error: membershipError }, { data: followed, error: followedError }] = await Promise.all([
+    supabase.from('page_posts').select('id, body, media_path, media_type, pinned, created_at')
+      .eq('page_id', page.id).order('created_at', { ascending: false }).limit(50),
+    supabase.from('page_members').select('role').eq('page_id', page.id).eq('user_id', user.id).maybeSingle(),
+    supabase.from('page_followers').select('page_id').eq('page_id', page.id).eq('user_id', user.id).maybeSingle()
+  ]);
+  if (postsError) throw postsError;
+  if (membershipError) throw membershipError;
+  if (followedError) throw followedError;
+  const mappedPosts = await Promise.all((posts || []).map(async post => ({
+    id: post.id, text: post.body, pinned: post.pinned,
+    time: new Date(post.created_at).toLocaleString(), reposts: 0, bookmarked: false,
+    media: post.media_path ? {
+      type: post.media_type, url: await signedSocialMedia(post.media_path), storagePath: post.media_path
+    } : null
+  })));
+  return {
+    id: page.id, name: page.name, bio: page.description, themeColor: page.theme_color,
+    followers: page.follower_count || 0, reach: [0,0,0,0,0,0,0],
+    roles: [{ name: user.email || 'You', role: membership?.role || 'owner' }],
+    posts: mappedPosts, isFollowing: !!followed
+  };
+}
+
+export async function createPagePost(pageId, body, file = null) {
+  const user = await currentFaceHubUser();
+  const media = await uploadSocialMedia(user, 'pages', pageId, file);
+  const { data, error } = await supabase.from('page_posts').insert({
+    page_id: pageId, author_id: user.id, body: body.trim(),
+    media_path: media.path, media_type: media.type
+  }).select().single();
+  if (error) {
+    if (media.path) await supabase.storage.from('facehub-media').remove([media.path]);
+    throw error;
+  }
+  return data;
+}
+
+export async function updatePageSettings(pageId, fields) {
+  const patch = {};
+  if (typeof fields.name === 'string') patch.name = fields.name.trim();
+  if (typeof fields.description === 'string') patch.description = fields.description.trim();
+  if (typeof fields.themeColor === 'string' && /^#[0-9a-f]{6}$/i.test(fields.themeColor)) patch.theme_color = fields.themeColor;
+  const { data, error } = await supabase.from('pages').update(patch)
+    .eq('id', pageId).select('id, name, description, theme_color, follower_count').single();
+  if (error) throw error;
+  return data;
+}
+
+export async function setPagePostPinned(postId, pinned) {
+  const { error } = await supabase.from('page_posts').update({ pinned })
+    .eq('id', postId);
+  if (error) throw error;
+}
+
+export async function deletePagePost(postId) {
+  const { error } = await supabase.from('page_posts').delete().eq('id', postId);
+  if (error) throw error;
+}
+
+export async function followPage(pageId) {
+  const user = await currentFaceHubUser();
+  const { error } = await supabase.from('page_followers').insert({ page_id: pageId, user_id: user.id });
+  if (error && error.code !== '23505') throw error;
+}
+
+export async function unfollowPage(pageId) {
+  const user = await currentFaceHubUser();
+  const { error } = await supabase.from('page_followers').delete()
+    .eq('page_id', pageId).eq('user_id', user.id);
+  if (error) throw error;
+}
+
+export async function loadChannelDashboard() {
+  const user = await currentFaceHubUser();
+  let { data: channel, error } = await supabase.from('channels')
+    .select('id, name, description, is_public, handle, subscriber_count, created_at')
+    .eq('created_by', user.id).order('created_at', { ascending: true }).limit(1).maybeSingle();
+  if (error) throw error;
+  if (!channel) {
+    const created = await supabase.from('channels').insert({
+      created_by: user.id, name: 'FaceHUB Updates Channel',
+      description: 'Official FaceHUB updates, polls, and media.',
+      is_public: true
+    }).select().single();
+    if (created.error) throw created.error;
+    channel = created.data;
+    const handle = `fh_${channel.id.replace(/-/g, '').slice(0, 12)}`;
+    const updated = await supabase.from('channels').update({ handle }).eq('id', channel.id);
+    if (updated.error) throw updated.error;
+    channel.handle = handle;
+    const member = await supabase.from('channel_members').insert({
+      channel_id: channel.id, user_id: user.id, role: 'owner'
+    });
+    if (member.error) throw member.error;
+  }
+  const [{ data: messages, error: messagesError }, { data: membership, error: membershipError }] = await Promise.all([
+    supabase.from('channel_messages')
+      .select('id, author_id, body, media_path, media_type, message_type, poll_options, pinned, silent, signed_author, created_at')
+      .eq('channel_id', channel.id).order('created_at', { ascending: false }).limit(100),
+    supabase.from('channel_members').select('role').eq('channel_id', channel.id).eq('user_id', user.id).maybeSingle()
+  ]);
+  if (messagesError) throw messagesError;
+  if (membershipError) throw membershipError;
+  const messageIds = (messages || []).filter(message => message.message_type === 'poll').map(message => message.id);
+  const { data: votes, error: votesError } = messageIds.length
+    ? await supabase.from('channel_poll_votes').select('message_id, option_index').eq('user_id', user.id).in('message_id', messageIds)
+    : { data: [], error: null };
+  if (votesError) throw votesError;
+  const voteByMessage = new Map((votes || []).map(vote => [vote.message_id, vote.option_index]));
+  const mapped = await Promise.all((messages || []).map(async message => ({
+    id: message.id, type: message.message_type, author: message.signed_author ? 'Channel Admin' : '',
+    time: new Date(message.created_at).toLocaleString(), text: message.body,
+    question: message.body, options: message.poll_options || [],
+    votedIndex: voteByMessage.has(message.id) ? voteByMessage.get(message.id) : null,
+    pinned: message.pinned, silent: message.silent, views: 0,
+    media: message.media_path ? {
+      type: message.media_type, url: await signedSocialMedia(message.media_path), storagePath: message.media_path
+    } : null
+  })));
+  return {
+    id: channel.id, name: channel.name, handle: channel.handle || channel.id,
+    description: channel.description, isPublic: channel.is_public,
+    subscribers: [{ name: user.email || 'You', role: membership?.role || 'owner' }],
+    subscriberCount: channel.subscriber_count || 0, messages: mapped,
+    signMessages: true, silentDefault: false, role: membership?.role || 'owner'
+  };
+}
+
+export async function updateChannelSettings(channelId, fields) {
+  const patch = {};
+  if (typeof fields.name === 'string') patch.name = fields.name.trim();
+  if (typeof fields.description === 'string') patch.description = fields.description.trim();
+  if (typeof fields.isPublic === 'boolean') patch.is_public = fields.isPublic;
+  const { data, error } = await supabase.from('channels').update(patch)
+    .eq('id', channelId).select('id, name, description, is_public, handle, subscriber_count').single();
+  if (error) throw error;
+  return data;
+}
+
+export async function sendChannelBroadcast(channelId, body, file = null, { signed = true, silent = false } = {}) {
+  const user = await currentFaceHubUser();
+  const media = await uploadSocialMedia(user, 'channels', channelId, file);
+  const { data, error } = await supabase.from('channel_messages').insert({
+    channel_id: channelId, author_id: user.id, body: body.trim(),
+    media_path: media.path, media_type: media.type,
+    message_type: 'post', signed_author: signed, silent
+  }).select().single();
+  if (error) {
+    if (media.path) await supabase.storage.from('facehub-media').remove([media.path]);
+    throw error;
+  }
+  return data;
+}
+
+export async function createChannelPoll(channelId, question, options) {
+  const user = await currentFaceHubUser();
+  const pollOptions = options.map(text => ({ text, votes: 0 }));
+  const { data, error } = await supabase.from('channel_messages').insert({
+    channel_id: channelId, author_id: user.id, body: question,
+    message_type: 'poll', poll_options: pollOptions, signed_author: true
+  }).select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function voteChannelPoll(messageId, optionIndex) {
+  const user = await currentFaceHubUser();
+  const { error } = await supabase.from('channel_poll_votes').upsert({
+    message_id: messageId, user_id: user.id, option_index: optionIndex
+  }, { onConflict: 'message_id,user_id' });
+  if (error) throw error;
+}
+
+export async function setChannelMessagePinned(channelId, messageId, pinned) {
+  if (pinned) {
+    const clear = await supabase.from('channel_messages').update({ pinned: false }).eq('channel_id', channelId);
+    if (clear.error) throw clear.error;
+  }
+  const { error } = await supabase.from('channel_messages').update({ pinned })
+    .eq('id', messageId).eq('channel_id', channelId);
+  if (error) throw error;
+}
+
+export async function deleteChannelMessage(messageId) {
+  const { error } = await supabase.from('channel_messages').delete().eq('id', messageId);
+  if (error) throw error;
+}
+
 export function watchAuth(callback) {
   return supabase.auth.onAuthStateChange((event, session) => callback(event, session));
 }
