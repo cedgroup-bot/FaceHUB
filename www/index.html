@@ -174,7 +174,6 @@
               </div>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
-              <button onclick="toggleAutoReply()" id="auto-reply-btn" title="Auto-reply simulation" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400">Auto-Reply: ON</button>
               <button onclick="clearActiveChat()" title="Clear chat" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>
             </div>
           </div>
@@ -1248,7 +1247,6 @@
       if (!chat) return;
       document.getElementById('chat-header-avatar').src = chat.avatar || DEFAULT_AVATAR;
       document.getElementById('chat-header-name').textContent = chat.name;
-      document.getElementById('auto-reply-btn').classList.add('hidden');
       document.getElementById('messenger-thread-view').classList.remove('hidden');
       try {
         const messages = await window.FaceHUB.api.loadMessages(id);
@@ -1346,14 +1344,6 @@
       saveState();
       renderChatMessages();
       showToast('Chat cleared');
-    }
-
-    function toggleAutoReply() {
-      const chat = state.chats.find(c => c.id === activeChatId);
-      if (!chat) return;
-      chat.autoReply = !chat.autoReply;
-      document.getElementById('auto-reply-btn').textContent = `Auto-Reply: ${chat.autoReply ? 'ON' : 'OFF'}`;
-      saveState();
     }
 
     function openNewChatModal() { document.getElementById('new-chat-modal').classList.remove('hidden'); }
@@ -1738,12 +1728,13 @@
         return;
       }
       const pinned = ch.messages.find(m => m.pinned);
+      const canManageChannel = ['owner','admin'].includes(ch.role);
       const filteredMsgs = ch.messages.filter(m => !globalQuery || (m.text || m.question || '').toLowerCase().includes(globalQuery));
       let body = '';
       if (channelTab === 'feed') {
         body = `
           ${pinned ? `<div class="mx-3 mt-2 px-3 py-2 rounded-xl bg-sky-50 dark:bg-sky-900/20 border-l-4 border-fh-tg text-xs"><span class="font-bold text-fh-tg">Pinned:</span> ${esc(pinned.text || pinned.question)}</div>` : ''}
-          <div class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-3 shadow-sm space-y-2">
+          ${canManageChannel ? `<div class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-3 shadow-sm space-y-2">
             <textarea id="tg-compose-text" rows="2" placeholder="Broadcast a message..." class="w-full bg-gray-100 dark:bg-gray-800 rounded-xl p-2.5 text-xs resize-none focus:outline-none"></textarea>
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <div class="flex items-center gap-3">
@@ -1756,12 +1747,12 @@
                 <button onclick="sendChannelBroadcast()" class="px-3.5 py-1 rounded-xl bg-fh-tg text-white font-bold text-xs">Send</button>
               </div>
             </div>
-          </div>
+          </div>` : `<div class="mx-3 mt-3 rounded-xl bg-sky-50 dark:bg-sky-900/20 p-3 text-xs text-gray-600 dark:text-gray-300">You are viewing this Channel as a subscriber.</div>`}
           <div class="px-3 space-y-2.5 pb-4">${filteredMsgs.map(m => {
             if (m.type === 'poll') {
               const total = m.options.reduce((a,b)=>a+b.votes,0) || 1;
               return `<div class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm space-y-2">
-                <div class="flex justify-between items-start"><p class="text-xs font-bold">${esc(m.question)}</p><button onclick="deleteChannelMsg('${m.id}')" class="text-red-400 text-xs"><i class="fa-solid fa-trash"></i></button></div>
+                <div class="flex justify-between items-start"><p class="text-xs font-bold">${esc(m.question)}</p>${canManageChannel ? `<button onclick="deleteChannelMsg('${m.id}')" class="text-red-400 text-xs"><i class="fa-solid fa-trash"></i></button>` : ''}</div>
                 <div class="space-y-1.5">${m.options.map((o, i) => {
                   const pct = Math.round((o.votes/total)*100);
                   return `<button onclick="voteChannelPoll('${m.id}',${i})" class="w-full text-left relative overflow-hidden rounded-xl border border-gray-200 dark:border-fh-darkBorder px-3 py-2 text-xs">
