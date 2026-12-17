@@ -63,6 +63,7 @@ create policy channel_poll_votes_delete_self on public.channel_poll_votes
   for delete to authenticated using (user_id = (select auth.uid()));
 
 -- Public channels can be joined by the signed-in user. Private channels remain owner-managed.
+drop policy if exists channel_members_join_public on public.channel_members;
 create policy channel_members_join_public on public.channel_members
   for insert to authenticated with check (
     user_id = (select auth.uid()) and exists (
