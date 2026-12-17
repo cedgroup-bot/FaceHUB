@@ -239,6 +239,26 @@ export async function searchProfiles(searchText, limit = 20) {
   return data || [];
 }
 
+export async function loadStoryFriends() {
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  const userId = userData.user?.id;
+  if (!userId) throw new Error('Sign in to choose story friends.');
+  const [outgoing, incoming] = await Promise.all([
+    supabase.from('follows').select('following_id').eq('follower_id', userId),
+    supabase.from('follows').select('follower_id').eq('following_id', userId)
+  ]);
+  if (outgoing.error) throw outgoing.error;
+  if (incoming.error) throw incoming.error;
+  const followers = new Set((incoming.data || []).map(row => row.follower_id));
+  const mutualIds = [...new Set((outgoing.data || []).map(row => row.following_id).filter(id => followers.has(id)))];
+  if (!mutualIds.length) return [];
+  const { data, error } = await supabase.from('profiles').select('id, display_name, avatar_url')
+    .in('id', mutualIds).order('display_name', { ascending: true });
+  if (error) throw error;
+  return data || [];
+}
+
 export async function loadStories() {
   const { data: stories, error } = await supabase.from('stories')
     .select('id, user_id, media_path, media_type, text_content, background, visibility, caption, created_at, expires_at')
