@@ -30,29 +30,6 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Add Android platform
         run: npx cap add android
-      - name: Apply FaceHUB Android launcher icon and native splash
-        shell: bash
-        run: |
-          set -euo pipefail
-          command -v convert >/dev/null || (sudo apt-get update && sudo apt-get install -y imagemagick)
-          mkdir -p /tmp/facehub-brand
-          convert -background none www/assets/facehub-icon.svg -resize 512x512 /tmp/facehub-brand/icon.png
-          convert -background '#0755df' www/assets/facehub-splash.svg -resize 1080x1920^ -gravity center -extent 1080x1920 android/app/src/main/res/drawable/splash.png
-          for dir in android/app/src/main/res/mipmap-*; do
-            [ -d "$dir" ] || continue
-            case "$(basename "$dir")" in
-              *-ldpi) size=36 ;;
-              *-mdpi) size=48 ;;
-              *-hdpi) size=72 ;;
-              *-xhdpi) size=96 ;;
-              *-xxhdpi) size=144 ;;
-              *-xxxhdpi) size=192 ;;
-              *) continue ;;
-            esac
-            convert /tmp/facehub-brand/icon.png -resize "${size}x${size}" "$dir/ic_launcher.png"
-            convert /tmp/facehub-brand/icon.png -resize "${size}x${size}" "$dir/ic_launcher_round.png"
-          done
-          echo "FaceHUB launcher icon and native splash assets generated."
       - name: Set Android app version
         id: app_version
         shell: bash
@@ -75,6 +52,45 @@ jobs:
           NODE
       - name: Sync web assets
         run: npx cap sync android
+      - name: Apply FaceHUB Android launcher icon and splash resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v convert >/dev/null || (sudo apt-get update && sudo apt-get install -y imagemagick)
+          RES="android/app/src/main/res"
+          mkdir -p "$RES/drawable-nodpi" "$RES/mipmap-anydpi-v26" "$RES/values" /tmp/facehub-brand
+          convert -background none www/assets/facehub-icon.svg -resize 512x512 /tmp/facehub-brand/icon.png
+          # Legacy launcher icons for older Android versions.
+          for spec in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:144" "mipmap-xxxhdpi:192"; do
+            dir="${spec%%:*}"; size="${spec##*:}"
+            mkdir -p "$RES/$dir"
+            convert /tmp/facehub-brand/icon.png -resize "${size}x${size}" "$RES/$dir/ic_launcher.png"
+            convert /tmp/facehub-brand/icon.png -resize "${size}x${size}" "$RES/$dir/ic_launcher_round.png"
+          done
+          # Adaptive foreground artwork; Android applies the device-specific icon mask.
+          cat > /tmp/facehub-brand/foreground.svg <<'SVG'
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+            <g fill="#fff">
+              <path d="M178 430V245h-47v-66h47v-39c0-75 42-112 112-112 25 0 48 2 61 5v66h-39c-30 0-39 15-39 38v42h75l-10 66h-65v185Z"/>
+              <circle cx="357" cy="246" r="27"/><circle cx="410" cy="275" r="21"/><circle cx="317" cy="282" r="19"/>
+              <path d="M286 376c4-51 34-80 72-80s67 29 72 80Z M115 420c84 48 235 33 318-52-48 93-198 145-318 52Z"/>
+            </g>
+          </svg>
+          SVG
+          convert -background none /tmp/facehub-brand/foreground.svg -resize 432x432 "$RES/drawable-nodpi/facehub_launcher_foreground.png"
+          cat > "$RES/values/facehub_launcher.xml" <<'XML'
+          <resources><color name="facehub_launcher_background">#0755DF</color></resources>
+          XML
+          for name in ic_launcher ic_launcher_round; do
+            cat > "$RES/mipmap-anydpi-v26/$name.xml" <<XML
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/facehub_launcher_background"/>
+              <foreground android:drawable="@drawable/facehub_launcher_foreground"/>
+          </adaptive-icon>
+          XML
+          done
+          convert -background '#0755df' www/assets/facehub-splash.svg -resize 1080x1920^ -gravity center -extent 1080x1920 "$RES/drawable/splash.png"
+          echo "Generated legacy and adaptive FaceHUB launcher icons and splash resource."
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace
