@@ -241,52 +241,128 @@ export async function searchProfiles(searchText, limit = 20) {
 
 export async function loadStories() {
   const { data: stories, error } = await supabase.from('stories')
-    .select('id, user_id, media_path, caption, created_at, expires_at')
-    .gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false });
+    .select('id, user_id, media_path, media_type, text_content, background, visibility, caption, created_at, expires_at')
+    .gt('expires_at', new Date().toISOString()).is('archived_at', null)
+    .order('created_at', { ascending: false });
   if (error) throw error;
-  const ids = [...new Set((stories || []).map(story => story.user_id))];
-  if (!ids.length) return [];
+  if (!stories?.length) return [];
+  const ids = [...new Set(stories.map(story => story.user_id))];
   const { data: profiles, error: profileError } = await supabase.from('profiles')
     .select('id, display_name, avatar_url').in('id', ids);
   if (profileError) throw profileError;
   const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
   return await Promise.all(stories.map(async story => {
-    const { data: signed, error: signedError } = await supabase.storage
-      .from('facehub-media').createSignedUrl(story.media_path, 3600);
-    if (signedError) throw signedError;
+    let mediaUrl = null;
+    if (story.media_path) {
+      const { data: signed, error: signedError } = await supabase.storage
+        .from('facehub-media').createSignedUrl(story.media_path, 3600);
+      if (signedError) throw signedError;
+      mediaUrl = signed.signedUrl;
+    }
     const profile = byId.get(story.user_id);
     return {
       id: story.id, userId: story.user_id, author: profile?.display_name || 'FaceHUB member',
-      avatar: profile?.avatar_url || '', time: new Date(story.created_at).toLocaleString(),
-      media: { type: /\.(mp4|webm|mov)$/i.test(story.media_path) ? 'video' : 'image', url: signed.signedUrl }, caption: story.caption
+      avatar: profile?.avatar_url || '', createdAt: new Date(story.created_at).getTime(),
+      expiresAt: new Date(story.expires_at).getTime(), time: new Date(story.created_at).toLocaleString(),
+      media: { type: story.media_type || (/\\.(mp4|webm|mov)$/i.test(story.media_path || '') ? 'video' : 'image'), url: mediaUrl },
+      text: story.text_content || '', background: story.background || '', caption: story.caption || '',
+      privacy: story.visibility || 'friends', isRemote: true
     };
   }));
 }
 
-export async function createStory(file, caption = '') {
+export async function createStory({ file = null, caption = '', text = '', background = '', mediaType = '', privacy = 'friends', customAudience = [] } = {}) {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
   const user = userData.user;
   if (!user) throw new Error('Sign in before posting a story.');
-  if (!file || (!file.type?.startsWith('image/') && !file.type?.startsWith('video/'))) {
+  const type = mediaType || (file?.type?.startsWith('video/') ? 'video' : file?.type?.startsWith('image/') ? 'image' : 'text');
+  if (!['image','video','text'].includes(type)) throw new Error('Choose a valid story type.');
+  if (type !== 'text' && (!file || (type === 'video' && !file.type?.startsWith('video/')) || (type === 'image' && !file.type?.startsWith('image/')))) {
     throw new Error('Choose a valid photo or video for your story.');
   }
-  if (file.size > 50 * 1024 * 1024) throw new Error('Story media must be 50 MB or smaller.');
-  const safeName = String(file.name || 'story-media').replace(/[^a-zA-Z0-9._-]/g, '_');
-  const path = `${user.id}/stories/${crypto.randomUUID()}-${safeName}`;
-  const upload = await supabase.storage.from('facehub-media').upload(path, file, {
-    contentType: file.type, upsert: false
-  });
-  if (upload.error) throw upload.error;
+  if (file && file.size > 50 * 1024 * 1024) throw new Error('Story media must be 50 MB or smaller.');
+  if (type === 'text' && !String(text).trim()) throw new Error('Write something first.');
+  if (!['public','friends','custom'].includes(privacy)) throw new Error('Choose a valid audience.');
+  if (privacy === 'custom' && !customAudience.length) throw new Error('Choose at least one person for your custom audience.');
+  let path = null;
+  if (file) {
+    const safeName = String(file.name || 'story-media').replace(/[^a-zA-Z0-9._-]/g, '_');
+    path = `${user.id}/stories/${crypto.randomUUID()}-${safeName}`;
+    const upload = await supabase.storage.from('facehub-media').upload(path, file, {
+      contentType: file.type || 'application/octet-stream', upsert: false
+    });
+    if (upload.error) throw upload.error;
+  }
   const { data, error } = await supabase.from('stories').insert({
-    user_id: user.id, media_path: path, caption: String(caption || '').trim(),
+    user_id: user.id, media_path: path, media_type: type,
+    text_content: String(text || '').trim(), background: String(background || ''),
+    caption: String(caption || '').trim(), visibility: privacy,
     expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
   }).select().single();
   if (error) {
-    await supabase.storage.from('facehub-media').remove([path]);
+    if (path) await supabase.storage.from('facehub-media').remove([path]);
     throw error;
   }
+  if (privacy === 'custom') {
+    const rows = [...new Set(customAudience)].filter(id => id && id !== user.id).map(user_id => ({ story_id: data.id, user_id }));
+    const result = await supabase.from('story_custom_audience').insert(rows);
+    if (result.error) {
+      await supabase.from('stories').delete().eq('id', data.id);
+      if (path) await supabase.storage.from('facehub-media').remove([path]);
+      throw result.error;
+    }
+  }
   return data;
+}
+
+export async function reactToStory(storyId, emoji) {
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  if (!userData.user) throw new Error('Sign in before reacting.');
+  const { error } = await supabase.from('story_reactions').upsert(
+    { story_id: storyId, user_id: userData.user.id, emoji }, { onConflict: 'story_id,user_id' }
+  );
+  if (error) throw error;
+}
+
+export async function replyToStory(storyId, body) {
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  if (!userData.user) throw new Error('Sign in before replying.');
+  const { data, error } = await supabase.from('story_replies').insert({
+    story_id: storyId, user_id: userData.user.id, body: String(body || '').trim()
+  }).select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function recordStoryView(storyId) {
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  if (!userData.user) throw new Error('Sign in before viewing stories.');
+  const { error } = await supabase.from('story_views').upsert(
+    { story_id: storyId, viewer_id: userData.user.id }, { onConflict: 'story_id,viewer_id' }
+  );
+  if (error) throw error;
+}
+
+export async function archiveStory(storyId) {
+  const { error } = await supabase.from('stories').update({ archived_at: new Date().toISOString() }).eq('id', storyId);
+  if (error) throw error;
+}
+
+export async function deleteStory(storyId) {
+  const { error } = await supabase.from('stories').delete().eq('id', storyId);
+  if (error) throw error;
+}
+
+export async function loadStoryArchive() {
+  const { data, error } = await supabase.from('stories')
+    .select('id, user_id, media_path, media_type, text_content, background, caption, created_at, expires_at, archived_at')
+    .not('archived_at', 'is', null).order('archived_at', { ascending: false });
+  if (error) throw error;
+  return data || [];
 }
 
 export async function loadNotifications(limit = 30) {
