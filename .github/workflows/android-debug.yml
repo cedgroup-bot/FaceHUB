@@ -1,4 +1,4 @@
-name: Android Debug APK - Clean Demo and Stories Fixes
+name: FaceHUB Android APK
 
 on:
   workflow_dispatch:
@@ -10,13 +10,15 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -28,6 +30,24 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Add Android platform
         run: npx cap add android
+      - name: Set Android app version
+        shell: bash
+        run: |
+          APP_VERSION="$(node -p "require('./package.json').version")"
+          node - "$APP_VERSION" "$GITHUB_RUN_NUMBER" <<'NODE'
+          const fs = require('fs');
+          const version = process.argv[2];
+          const code = process.argv[3];
+          const file = 'android/app/build.gradle';
+          let gradle = fs.readFileSync(file, 'utf8');
+          if (!/versionCode\\s+\\d+/.test(gradle) || !/versionName\\s+['"][^'"]+['"]/.test(gradle)) {
+            throw new Error('Could not locate Android versionCode/versionName in generated Gradle file.');
+          }
+          gradle = gradle.replace(/versionCode\\s+\\d+/, 'versionCode ' + code);
+          gradle = gradle.replace(/versionName\\s+['"][^'"]+['"]/, 'versionName "' + version + '"');
+          fs.writeFileSync(file, gradle);
+          console.log('Building FaceHUB v' + version + ' (versionCode ' + code + ')');
+          NODE
       - name: Sync web assets
         run: npx cap sync android
       - name: Build debug APK
@@ -40,3 +60,23 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Increment patch version for the next update
+        if: success()
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const file = 'package.json';
+          const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+          const parts = pkg.version.split('.').map(Number);
+          if (parts.length !== 3 || parts.some(Number.isNaN)) throw new Error('Expected semver MAJOR.MINOR.PATCH');
+          parts[2] += 1;
+          pkg.version = parts.join('.');
+          fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\\n');
+          console.log('Next source version: ' + pkg.version);
+          NODE
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json
+          git commit -m "chore: prepare next FaceHUB patch version [skip ci]"
+          git push
