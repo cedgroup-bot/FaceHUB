@@ -524,151 +524,11 @@
 
     function createDefaultState() {
       return {
-        loggedIn: true,
-        profile: {
-          name: 'Alex Rivera',
-          avatar: 'https://placehold.co/150x150/1877F2/FFFFFF?text=AR',
-          cover: 'https://placehold.co/640x240/0F172A/38BDF8?text=Welcome+to+My+FaceHUB',
-          bio: 'Mobile creator & tech enthusiast 🚀 Building cool things on FaceHUB.',
-          statusNote: 'Loving the new FaceHUB APK! 🔥',
-          work: 'Independent Developer at FaceHUB Studio',
-          education: 'BS Information Technology',
-          livesIn: 'Manila, Philippines',
-          hometown: 'Antique, Philippines',
-          relationship: 'Single',
-          joined: 'January 2024',
-          friendsCount: 428
-        },
-        stories: [
-          {
-            id: 'st_1', author: 'Maya Chen', avatar: 'https://placehold.co/120x120/EC4899/FFFFFF?text=MC',
-            time: '1h ago', media: { type: 'image', url: 'https://placehold.co/400x700/EC4899/FFFFFF?text=Weekend+Vibes' }
-          },
-          {
-            id: 'st_2', author: 'Kenji Sato', avatar: 'https://placehold.co/120x120/10B981/FFFFFF?text=KS',
-            time: '3h ago', media: { type: 'image', url: 'https://placehold.co/400x700/10B981/FFFFFF?text=Coffee+%26+Code' }
-          }
-        ],
-        posts: [
-          {
-            id: 'p_1',
-            author: 'FaceHUB Official',
-            avatar: 'https://placehold.co/120x120/1877F2/FFFFFF?text=FH',
-            time: '2h ago',
-            text: 'Welcome to FaceHUB! Switch between Feed, Video Feed, Messenger, Facebook-style Pages, and Telegram-style Channels right inside one fast app. 🎉',
-            media: { type: 'image', url: 'https://placehold.co/600x360/1877F2/FFFFFF?text=Welcome+to+FaceHUB' },
-            likes: 124, liked: false, shares: 18, reposts: 9, bookmarked: false, isOwn: false,
-            comments: [
-              { id: 'c_1', author: 'Maya Chen', text: 'So clean and fast on mobile!' }
-            ]
-          },
-          {
-            id: 'p_2',
-            author: 'Alex Rivera',
-            avatar: 'https://placehold.co/150x150/1877F2/FFFFFF?text=AR',
-            time: '5h ago',
-            text: 'Just posted a quick demo in the Video Feed. Try turning on Data Saver Mode inside the Menu tab too!',
-            media: null,
-            likes: 42, liked: true, shares: 4, reposts: 2, bookmarked: true, isOwn: true,
-            comments: []
-          }
-        ],
-        videos: [
-          {
-            id: 'v_1',
-            author: 'TechPulse Reels',
-            avatar: 'https://placehold.co/120x120/6366F1/FFFFFF?text=TP',
-            caption: 'Smooth vertical snap-scroll video feed demo! #FaceHUB #Reels',
-            category: 'Tech',
-            url: 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4',
-            likes: 342, liked: false, shares: 29, reposts: 15, bookmarked: false, followed: false,
-            comments: [{ id: 'vc_1', author: 'Kenji Sato', text: 'Auto-pause on scroll works great!' }]
-          },
-          {
-            id: 'v_2',
-            author: 'Daily Clips',
-            avatar: 'https://placehold.co/120x120/F59E0B/FFFFFF?text=DC',
-            caption: 'Nature break right in your feed 🌿 #Relax #Lifestyle',
-            category: 'Lifestyle',
-            url: 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/friday.mp4',
-            likes: 189, liked: false, shares: 12, reposts: 6, bookmarked: false, followed: true,
-            comments: []
-          }
-        ],
-        chats: [
-          {
-            id: 'ch_1', name: 'Maya Chen', avatar: 'https://placehold.co/120x120/EC4899/FFFFFF?text=MC',
-            unread: 2, autoReply: true,
-            messages: [
-              { id: 'm_1', from: 'them', text: 'Hey! Have you tried the new Channel polls?', time: '10:12 AM', media: null },
-              { id: 'm_2', from: 'me', text: 'Yes! And you can send photos & videos right here too.', time: '10:14 AM', media: null },
-              { id: 'm_3', from: 'them', text: 'Awesome, sending you a snap later!', time: '10:15 AM', media: null }
-            ]
-          },
-          {
-            id: 'ch_2', name: 'Kenji Sato', avatar: 'https://placehold.co/120x120/10B981/FFFFFF?text=KS',
-            unread: 0, autoReply: true,
-            messages: [
-              { id: 'm_4', from: 'them', text: 'Ready for the FaceHUB page update?', time: 'Yesterday', media: null }
-            ]
-          }
-        ],
-        notifications: [
-          { id: 'n_1', text: 'Maya Chen liked your post.', time: '5m ago', read: false, target: 'feed' },
-          { id: 'n_2', text: 'New message from Maya Chen in Messenger.', time: '12m ago', read: false, target: 'messenger' },
-          { id: 'n_3', text: 'Your Page reached 1.4K accounts this week!', time: '1h ago', read: true, target: 'page' }
-        ],
-        page: {
-          name: 'FaceHUB Creators Hub',
-          category: 'Digital Creator • Tech Page',
-          bio: 'Official tips, APK builds, and creator tutorials for FaceHUB.',
-          followers: 12480,
-          reach: [420, 680, 590, 910, 1120, 840, 1420],
-          themeColor: '#1877F2',
-          roles: [
-            { name: 'Alex Rivera', role: 'Admin' },
-            { name: 'Maya Chen', role: 'Editor' }
-          ],
-          posts: [
-            {
-              id: 'pg_1',
-              text: 'Welcome to the Page Professional Dashboard! Pin important updates, publish photos/videos, and track weekly reach.',
-              time: '3h ago', pinned: true, likes: 88, liked: false, reposts: 11, bookmarked: false,
-              media: { type: 'image', url: 'https://placehold.co/600x320/1877F2/FFFFFF?text=Creator+Page+Insights' }
-            }
-          ]
-        },
-        channel: {
-          name: 'FaceHUB Updates Channel',
-          handle: 'facehub_updates',
-          description: 'Telegram-style broadcast channel for instant APK updates, polls & media.',
-          isPublic: true,
-          signMessages: true,
-          silentDefault: false,
-          subscribers: [
-            { name: 'Alex Rivera', role: 'Owner' },
-            { name: 'Maya Chen', role: 'Admin' },
-            { name: 'Kenji Sato', role: 'Subscriber' },
-            { name: 'Liam Cruz', role: 'Subscriber' }
-          ],
-          messages: [
-            {
-              id: 'tg_1', type: 'post', author: 'Alex Rivera', time: '09:00 AM',
-              text: '📢 FaceHUB v3.0 APK web build is live! Use the Poll below to vote for our next feature.',
-              pinned: true, silent: false, media: null, views: 1420
-            },
-            {
-              id: 'tg_2', type: 'poll', author: 'Alex Rivera', time: '09:05 AM',
-              question: 'Which feature should we ship next?',
-              options: [
-                { text: 'Voice Notes in Messenger', votes: 34 },
-                { text: 'Live Video Rooms', votes: 21 },
-                { text: 'Custom Sticker Packs', votes: 15 }
-              ],
-              votedIndex: null, pinned: false, silent: false, views: 980
-            }
-          ]
-        }
+        loggedIn: false,
+        profile: { name: '', avatar: '', cover: '', bio: '', statusNote: '', work: '', education: '', livesIn: '', hometown: '', relationship: '', joined: '', friendsCount: 0 },
+        stories: [], posts: [], videos: [], chats: [], notifications: [],
+        page: { name: '', category: '', bio: '', followers: 0, reach: [], themeColor: '#1877F2', roles: [], posts: [] },
+        channel: { name: '', handle: '', description: '', isPublic: true, signMessages: true, silentDefault: false, subscribers: [], messages: [] }
       };
     }
 
@@ -690,14 +550,9 @@
     }
 
     function loadState() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return createDefaultState();
-        const parsed = JSON.parse(raw);
-        return Object.assign(createDefaultState(), parsed);
-      } catch (e) {
-        return createDefaultState();
-      }
+      // Supabase is the source of truth. Remove legacy local demo fixtures.
+      try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+      return createDefaultState();
     }
 
     let state = loadState();
