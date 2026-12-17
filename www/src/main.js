@@ -1,16 +1,23 @@
-import { getSession, watchAuth } from './backend.js';
+import { getSession, watchAuth, signUp, signIn, signOut, ensureProfile, getProfile, loadFeed, createPost, supabase } from './backend.js';
 
 const runtime = { ready: false, session: null, error: null };
 window.FaceHUB = window.FaceHUB || {};
 window.FaceHUB.runtime = runtime;
+window.FaceHUB.api = { signUp, signIn, signOut, ensureProfile, getProfile, loadFeed, createPost, supabase };
 
 try {
   runtime.session = await getSession();
   runtime.ready = true;
   window.dispatchEvent(new CustomEvent('facehub:backend-ready', { detail: runtime }));
+  if (typeof window.faceHubHandleSession === 'function') {
+    await window.faceHubHandleSession(runtime.session);
+  }
   watchAuth((_event, session) => {
     runtime.session = session;
     window.dispatchEvent(new CustomEvent('facehub:auth-state', { detail: { session } }));
+    if (typeof window.faceHubHandleSession === 'function') {
+      Promise.resolve(window.faceHubHandleSession(session)).catch(error => console.error('[FaceHUB] Session update failed:', error));
+    }
   });
 } catch (error) {
   runtime.error = error;
