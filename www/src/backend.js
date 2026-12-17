@@ -687,7 +687,7 @@ export async function loadChannelDashboard(channelId = null) {
     description: channel.description, isPublic: channel.is_public,
     subscribers: [{ name: user.email || 'You', role: activeRole || 'subscriber' }],
     subscriberCount: channel.subscriber_count || 0, messages: mapped,
-    signMessages: channel.sign_messages !== false, silentDefault: false, role: membership?.role || 'owner'
+    signMessages: channel.sign_messages !== false, silentDefault: false, role: activeRole || 'subscriber'
   };
 }
 
