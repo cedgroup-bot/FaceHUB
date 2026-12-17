@@ -91,16 +91,25 @@ jobs:
           done
           convert -background '#0755df' www/assets/facehub-splash.svg -resize 1080x1920^ -gravity center -extent 1080x1920 "$RES/drawable/splash.png"
           # Match the native launch window to FaceHUB's blue brand color to eliminate the white flash.
-          cat >> "$RES/values/styles.xml" <<'XML'
-          <resources>
-              <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-                  <item name="android:background">#0755DF</item>
-                  <item name="windowSplashScreenBackground">#0755DF</item>
-                  <item name="windowSplashScreenAnimatedIcon">@drawable/facehub_launcher_foreground</item>
-                  <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
-              </style>
-          </resources>
-          XML
+          node <<'NODE'
+          const fs = require('fs');
+          const file = 'android/app/src/main/res/values/styles.xml';
+          let xml = fs.readFileSync(file, 'utf8');
+          const launchStyle = [
+            '    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">',
+            '        <item name="android:background">#0755DF</item>',
+            '        <item name="windowSplashScreenBackground">#0755DF</item>',
+            '        <item name="windowSplashScreenAnimatedIcon">@drawable/facehub_launcher_foreground</item>',
+            '        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>',
+            '    </style>'
+          ].join('\\n');
+          if (!xml.includes('name="AppTheme.NoActionBarLaunch"')) {
+            xml = xml.replace('</resources>', launchStyle + '\\n</resources>');
+          } else {
+            throw new Error('Launch theme already exists; refusing duplicate style.');
+          }
+          fs.writeFileSync(file, xml);
+          NODE
           mkdir -p "$RES/values-v31"
           cat > "$RES/values-v31/styles.xml" <<'XML'
           <resources>
