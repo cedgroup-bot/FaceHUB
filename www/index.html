@@ -496,8 +496,13 @@
       <h1 class="text-3xl font-black tracking-tight mb-1">FaceHUB</h1>
       <p class="text-xs text-blue-100 mb-6">Feed • Video Feed • Messenger • Page • Channel</p>
       <div class="w-full max-w-xs space-y-3 bg-white/10 backdrop-blur rounded-2xl p-5 border border-white/20">
-        <input id="login-name-input" type="text" placeholder="Enter your name" class="w-full px-4 py-2.5 rounded-xl bg-white/90 text-gray-900 text-sm focus:outline-none" />
-        <button onclick="performLogin()" class="w-full py-2.5 rounded-xl bg-white text-fh-blue font-extrabold text-sm shadow hover:bg-blue-50 transition">Log In</button>
+        <input id="login-name-input" type="text" autocomplete="name" placeholder="Your display name" class="hidden w-full px-4 py-2.5 rounded-xl bg-white/90 text-gray-900 text-sm focus:outline-none" />
+        <input id="login-email-input" type="email" autocomplete="email" placeholder="Email address" class="w-full px-4 py-2.5 rounded-xl bg-white/90 text-gray-900 text-sm focus:outline-none" />
+        <input id="login-password-input" type="password" autocomplete="current-password" placeholder="Password" class="w-full px-4 py-2.5 rounded-xl bg-white/90 text-gray-900 text-sm focus:outline-none" />
+        <p id="login-error" class="hidden text-xs text-amber-100" role="alert"></p>
+        <button id="login-submit-btn" onclick="performLogin()" class="w-full py-2.5 rounded-xl bg-white text-fh-blue font-extrabold text-sm shadow hover:bg-blue-50 transition">Log In</button>
+        <button id="login-mode-btn" onclick="toggleAuthMode()" class="w-full py-1.5 text-xs font-semibold text-blue-100">Create a new account</button>
+        <p class="text-[10px] text-blue-100 text-center">Your account and social content are stored securely online.</p>
       </div>
     </div>
   </div>
@@ -695,6 +700,7 @@
     }
 
     let state = loadState();
+    state.loggedIn = false; // Local demo login is disabled; Supabase Auth controls access.
     let dataSaverMode = localStorage.getItem(DATA_SAVER_KEY) === 'true';
     const loadedMediaIds = new Set();
 
@@ -864,6 +870,8 @@
 
     // ==================== FEED & STORIES ====================
     let pendingFeedMedia = null;
+    let pendingFeedFile = null;
+    let authMode = 'signin';
 
     function refreshFeed() {
       const icon = document.getElementById('refresh-feed-icon');
@@ -975,6 +983,7 @@
       const type = file.type.startsWith('video/') ? 'video' : 'image';
       const url = URL.createObjectURL(file);
       pendingFeedMedia = { type, url };
+      pendingFeedFile = file;
       const prev = document.getElementById('feed-media-preview');
       prev.classList.remove('hidden');
       prev.innerHTML = `
@@ -984,40 +993,31 @@
 
     function clearComposerMedia() {
       pendingFeedMedia = null;
+      pendingFeedFile = null;
       const prev = document.getElementById('feed-media-preview');
       prev.classList.add('hidden');
       prev.innerHTML = '';
       document.getElementById('feed-media-input').value = '';
     }
 
-    function publishFeedPost() {
+    async function publishFeedPost() {
       const txtEl = document.getElementById('feed-composer-text');
       const text = txtEl.value.trim();
-      if (!text && !pendingFeedMedia) return showToast('Write something or attach media');
-      const newPost = {
-        id: uid('p'),
-        author: state.profile.name,
-        avatar: state.profile.avatar,
-        time: 'Just now',
-        text,
-        media: pendingFeedMedia ? { ...pendingFeedMedia } : null,
-        likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false, isOwn: true, comments: []
-      };
-      state.posts.unshift(newPost);
-      if (pendingFeedMedia && pendingFeedMedia.type === 'video') {
-        state.videos.unshift({
-          id: uid('v'), author: state.profile.name, avatar: state.profile.avatar,
-          caption: text || 'New video post', category: 'Lifestyle', url: pendingFeedMedia.url,
-          likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false, followed: false, comments: []
-        });
-        showToast('Video posted to Feed & Video Feed!');
-      } else {
-        showToast('Post published!');
+      if (!text && !pendingFeedFile) return showToast('Write something or attach media');
+      if (!window.FaceHUB?.runtime?.session) return showToast('Sign in before publishing');
+      const button = document.querySelector('button[onclick="publishFeedPost()"]');
+      if (button) button.disabled = true;
+      try {
+        await window.FaceHUB.api.createPost({ body: text, visibility: 'public', files: pendingFeedFile ? [pendingFeedFile] : [] });
+        txtEl.value = '';
+        clearComposerMedia();
+        await faceHubRefreshFeed();
+        showToast('Post published online!');
+      } catch (error) {
+        showToast(error.message || 'Could not publish post');
+      } finally {
+        if (button) button.disabled = false;
       }
-      txtEl.value = '';
-      clearComposerMedia();
-      saveState();
-      renderFeed();
     }
 
     function renderFeed() {
@@ -1966,17 +1966,129 @@
 
     function openLogoutModal() { document.getElementById('logout-modal').classList.remove('hidden'); }
     function closeLogoutModal() { document.getElementById('logout-modal').classList.add('hidden'); }
-    function confirmLogout() {
-      state.loggedIn = false; saveState(); closeLogoutModal();
-      document.getElementById('login-screen').classList.remove('hidden');
+    async function confirmLogout() {
+      closeLogoutModal();
+      try {
+        await window.FaceHUB.api.signOut();
+        await faceHubHandleSession(null);
+        showToast('You have logged out.');
+      } catch (error) {
+        showToast(error.message || 'Could not log out');
+      }
     }
-    function performLogin() {
-      const name = document.getElementById('login-name-input').value.trim();
-      if (name) state.profile.name = name;
-      state.loggedIn = true; saveState(); syncProfileRefs();
-      document.getElementById('login-screen').classList.add('hidden');
-      showToast(`Welcome back, ${state.profile.name}!`);
+
+    function toggleAuthMode() {
+      authMode = authMode === 'signin' ? 'signup' : 'signin';
+      const name = document.getElementById('login-name-input');
+      const password = document.getElementById('login-password-input');
+      const submit = document.getElementById('login-submit-btn');
+      const mode = document.getElementById('login-mode-btn');
+      name.classList.toggle('hidden', authMode !== 'signup');
+      password.autocomplete = authMode === 'signup' ? 'new-password' : 'current-password';
+      submit.textContent = authMode === 'signup' ? 'Create Account' : 'Log In';
+      mode.textContent = authMode === 'signup' ? 'Already have an account? Log in' : 'Create a new account';
+      document.getElementById('login-error').classList.add('hidden');
     }
+
+    async function performLogin() {
+      const email = document.getElementById('login-email-input').value.trim();
+      const password = document.getElementById('login-password-input').value;
+      const displayName = document.getElementById('login-name-input').value.trim();
+      const errorEl = document.getElementById('login-error');
+      const submit = document.getElementById('login-submit-btn');
+      errorEl.classList.add('hidden');
+      if (!email || !password || (authMode === 'signup' && !displayName)) {
+        errorEl.textContent = 'Enter your email, password, and display name when creating an account.';
+        errorEl.classList.remove('hidden');
+        return;
+      }
+      if (!window.FaceHUB?.api) {
+        errorEl.textContent = 'Connecting securely. Please try again in a moment.';
+        errorEl.classList.remove('hidden');
+        return;
+      }
+      submit.disabled = true;
+      submit.textContent = 'Please wait...';
+      try {
+        if (authMode === 'signup') {
+          const result = await window.FaceHUB.api.signUp({ email, password, displayName });
+          if (!result.session) {
+            errorEl.textContent = 'Account created. Check your email to confirm it, then log in.';
+            errorEl.classList.remove('hidden');
+            return;
+          }
+          await faceHubHandleSession(result.session);
+          showToast('Welcome to FaceHUB!');
+        } else {
+          const result = await window.FaceHUB.api.signIn({ email, password });
+          await faceHubHandleSession(result.session);
+          showToast(`Welcome back, ${state.profile.name}!`);
+        }
+      } catch (error) {
+        errorEl.textContent = error.message || 'Authentication failed.';
+        errorEl.classList.remove('hidden');
+      } finally {
+        submit.disabled = false;
+        submit.textContent = authMode === 'signup' ? 'Create Account' : 'Log In';
+      }
+    }
+
+    async function faceHubRefreshFeed() {
+      const posts = await window.FaceHUB.api.loadFeed();
+      const userId = window.FaceHUB.runtime.session?.user?.id;
+      state.posts = posts.map(post => ({ ...post, isOwn: post.authorId === userId }));
+      state.videos = state.posts.filter(post => post.media?.type === 'video').map(post => ({
+        id: post.id, author: post.author, avatar: post.avatar, caption: post.text,
+        category: 'Lifestyle', url: post.media.url, likes: post.likes, liked: post.liked,
+        shares: post.shares, reposts: post.reposts, bookmarked: post.bookmarked,
+        followed: false, comments: post.comments
+      }));
+      renderFeed();
+      renderVideos();
+      updateBadges();
+    }
+
+    async function faceHubHandleSession(session) {
+      state.loggedIn = !!session;
+      const login = document.getElementById('login-screen');
+      if (!session) {
+        if (login) login.classList.remove('hidden');
+        state.posts = [];
+        state.videos = [];
+        state.stories = [];
+        state.chats = [];
+        state.notifications = [];
+        renderFeed();
+        renderVideos();
+        renderChatsList();
+        return;
+      }
+      if (login) login.classList.add('hidden');
+      try {
+        const profile = await window.FaceHUB.api.ensureProfile(session.user);
+        state.profile.name = profile.display_name || session.user.email?.split('@')[0] || 'FaceHUB member';
+        state.profile.avatar = profile.avatar_url || DEFAULT_AVATAR;
+        state.profile.cover = profile.cover_url || DEFAULT_COVER;
+        state.profile.bio = profile.bio || '';
+        state.posts = [];
+        state.videos = [];
+        state.stories = [];
+        state.chats = [];
+        state.notifications = [];
+        state.page.posts = [];
+        state.channel.messages = [];
+        syncProfileRefs();
+        await faceHubRefreshFeed();
+        renderStories();
+        renderChatsList();
+        updateBadges();
+      } catch (error) {
+        showToast(error.message || 'Could not load your FaceHUB account');
+      }
+    }
+
+    window.faceHubHandleSession = faceHubHandleSession;
+    window.faceHubRefreshFeed = faceHubRefreshFeed;
 
     // ==================== LIGHTBOX & GLOBAL ESCAPE ====================
     function openLightbox(url) {
