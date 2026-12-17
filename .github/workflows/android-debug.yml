@@ -3,6 +3,8 @@ name: Android Debug APK - Clean Demo and Stories Fixes
 on:
   workflow_dispatch:
   push:
+    branches: [main, fix/android-auth-rendering-gate]
+  pull_request:
     branches: [main]
 
 concurrency:
