@@ -36,6 +36,12 @@ try {
       applySession(session);
     }
   });
+  await sessionQueue;
+  // Signal the splash controller only after the persisted auth state has been
+  // applied to the UI, preventing a blank WebView frame between splash and login/feed.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    window.dispatchEvent(new CustomEvent('facehub:app-first-render', { detail: runtime }));
+  }));
   window.dispatchEvent(new CustomEvent('facehub:backend-ready', { detail: runtime }));
 } catch (error) {
   runtime.error = error;
