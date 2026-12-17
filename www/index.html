@@ -1770,8 +1770,8 @@
                 <span>${m.author ? esc(m.author)+' • ' : ''}${esc(m.time)} • <i class="fa-regular fa-eye"></i> ${m.views||0}</span>
                 <div class="flex items-center gap-2.5">
                   <button onclick="openRepostModal('channel','${m.id}')" class="hover:text-fh-blue"><i class="fa-solid fa-retweet"></i></button>
-                  <button onclick="pinChannelMsg('${m.id}')" class="${m.pinned?'text-fh-tg':''}"><i class="fa-solid fa-thumbtack"></i></button>
-                  <button onclick="deleteChannelMsg('${m.id}')" class="hover:text-red-500"><i class="fa-solid fa-trash"></i></button>
+                  ${canManageChannel ? `<button onclick="pinChannelMsg('${m.id}')" class="${m.pinned?'text-fh-tg':''}" aria-label="Pin message"><i class="fa-solid fa-thumbtack"></i></button>
+                  <button onclick="deleteChannelMsg('${m.id}')" class="hover:text-red-500" aria-label="Delete message"><i class="fa-solid fa-trash"></i></button>` : ''}
                 </div>
               </div>
             </div>`;
@@ -1937,7 +1937,7 @@
       }
     }
 
-    async function requestPasswordReset() {
+    async async function requestPasswordReset() {
       const email = document.getElementById('login-email-input').value.trim();
       const errorEl = document.getElementById('login-error');
       errorEl.classList.add('hidden');
@@ -1960,6 +1960,7 @@
       const password = document.getElementById('login-password-input');
       const submit = document.getElementById('login-submit-btn');
       const mode = document.getElementById('login-mode-btn');
+      document.getElementById('forgot-password-btn').classList.toggle('hidden', authMode !== 'signin');
       name.classList.toggle('hidden', authMode !== 'signup');
       password.autocomplete = authMode === 'signup' ? 'new-password' : 'current-password';
       submit.textContent = authMode === 'signup' ? 'Create Account' : 'Log In';
