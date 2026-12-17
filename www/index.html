@@ -1088,24 +1088,30 @@
       showToast('Post link shared!');
     }
 
-    function deleteFeedPost(id) {
-      state.posts = state.posts.filter(x => x.id !== id);
-      saveState();
-      renderFeed();
-      if (!document.getElementById('menu-sub-profile').classList.contains('hidden')) renderProfileView();
-      showToast('Post deleted');
+    async function deleteFeedPost(id) {
+      try {
+        await window.FaceHUB.api.deletePost(id);
+        await faceHubRefreshFeed();
+        if (!document.getElementById('menu-sub-profile').classList.contains('hidden')) renderProfileView();
+        showToast('Post deleted');
+      } catch (error) { showToast(error.message || 'Could not delete post'); }
     }
 
-    function toggleBookmark(source, id) {
+    async function toggleBookmark(source, id) {
       const map = { feed: state.posts, video: state.videos, page: state.page.posts };
       const item = (map[source] || []).find(x => x.id === id);
       if (!item) return;
+      if (source === 'feed' || source === 'video') {
+        try {
+          item.bookmarked = await window.FaceHUB.api.toggleBookmark(id);
+          await faceHubRefreshFeed();
+          showToast(item.bookmarked ? 'Saved online' : 'Removed from saved');
+        } catch (error) { showToast(error.message || 'Could not update saved posts'); }
+        return;
+      }
       item.bookmarked = !item.bookmarked;
       saveState();
-      if (activeTab === 'feed') renderFeed();
-      if (activeTab === 'videos') renderVideos();
       if (!document.getElementById('menu-sub-page').classList.contains('hidden')) renderPageView();
-      if (!document.getElementById('menu-sub-profile').classList.contains('hidden')) renderProfileView();
       showToast(item.bookmarked ? 'Saved to bookmarks' : 'Removed from saved');
     }
 
@@ -1612,25 +1618,34 @@
       document.getElementById('edit-profile-modal').classList.remove('hidden');
     }
     function closeEditProfileModal() { document.getElementById('edit-profile-modal').classList.add('hidden'); }
-    function uploadProfilePhoto(event, kind) {
+    async function uploadProfilePhoto(event, kind) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
-      const url = URL.createObjectURL(file);
-      state.profile[kind] = url;
-      saveState(); syncProfileRefs(); renderProfileView();
-      showToast(kind === 'avatar' ? 'Avatar updated' : 'Cover updated');
+      try {
+        const profile = await window.FaceHUB.api.uploadProfileImage(file, kind);
+        state.profile.avatar = profile.avatar_url || state.profile.avatar;
+        state.profile.cover = profile.cover_url || state.profile.cover;
+        syncProfileRefs(); renderProfileView();
+        showToast(kind === 'avatar' ? 'Avatar updated online' : 'Cover updated online');
+      } catch (error) { showToast(error.message || 'Could not upload profile image'); }
+      finally { event.target.value = ''; }
     }
-    function saveProfileEdit() {
+    async function saveProfileEdit() {
       const p = state.profile;
-      p.name = document.getElementById('ep-name').value.trim() || p.name;
-      p.bio = document.getElementById('ep-bio').value.trim();
-      p.work = document.getElementById('ep-work').value.trim();
-      p.education = document.getElementById('ep-education').value.trim();
-      p.livesIn = document.getElementById('ep-livesIn').value.trim();
-      p.hometown = document.getElementById('ep-hometown').value.trim();
-      p.relationship = document.getElementById('ep-relationship').value.trim();
-      saveState(); syncProfileRefs(); closeEditProfileModal(); renderProfileView();
-      showToast('Profile saved');
+      const displayName = document.getElementById('ep-name').value.trim() || p.name;
+      const bio = document.getElementById('ep-bio').value.trim();
+      try {
+        const profile = await window.FaceHUB.api.updateProfile({ display_name: displayName, bio });
+        p.name = profile.display_name;
+        p.bio = profile.bio || '';
+        p.work = document.getElementById('ep-work').value.trim();
+        p.education = document.getElementById('ep-education').value.trim();
+        p.livesIn = document.getElementById('ep-livesIn').value.trim();
+        p.hometown = document.getElementById('ep-hometown').value.trim();
+        p.relationship = document.getElementById('ep-relationship').value.trim();
+        saveState(); syncProfileRefs(); closeEditProfileModal(); renderProfileView();
+        showToast('Name and bio saved online; other profile details are still device-local.');
+      } catch (error) { showToast(error.message || 'Could not save profile'); }
     }
 
     // ---- NOTIFICATIONS VIEW ----
@@ -2062,6 +2077,13 @@
         state.profile.avatar = profile.avatar_url || DEFAULT_AVATAR;
         state.profile.cover = profile.cover_url || DEFAULT_COVER;
         state.profile.bio = profile.bio || '';
+        state.profile.statusNote = '';
+        state.profile.work = '';
+        state.profile.education = '';
+        state.profile.livesIn = profile.location || '';
+        state.profile.hometown = '';
+        state.profile.relationship = '';
+        state.profile.joined = profile.created_at ? new Date(profile.created_at).toLocaleDateString() : '';
         state.posts = [];
         state.videos = [];
         state.stories = [];
