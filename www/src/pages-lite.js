@@ -16,6 +16,7 @@
   if (!Array.isArray(data.pages) || !data.pages.length) data.pages = base().pages;
   data.activeIdentity = data.activeIdentity || {type:'profile',pageId:null};
   let tab = 'posts', pendingMedia = null, visitor = false;
+  const loadedMedia = new Set();
   const current = () => data.pages.find(p => p.id === data.activeIdentity.pageId) || data.pages[0];
   const actingPage = () => data.activeIdentity.type === 'page' && !!current();
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch(e) { toast('Storage is full. Reduce photo/video size.'); } };
@@ -127,6 +128,8 @@
   function share(id){const x=findPost(id);if(!x)return;x.shares=(x.shares||0)+1;notify('A Page post was shared.');save();renderPageView();toast('Share recorded.');}
   function pin(id){const x=findPost(id);if(!x)return;x.pinned=!x.pinned;save();renderPageView();}
   function remove(id){if(!confirm('Delete this Page post?'))return;const p=current();p.posts=p.posts.filter(x=>x.id!==id);if(typeof state!=='undefined')state.posts=state.posts.filter(x=>x.id!==id);save();renderPageView();if(window.renderFeed)window.renderFeed();}
+  function loadMedia(id){loadedMedia.add(id);renderPageView();}
+  function editPost(id){const x=findPost(id);if(!x)return;const text=prompt('Edit Page post:',x.text||'');if(text===null)return;x.text=text;save();renderPageView();}
   function toggleComments(id,value){const x=findPost(id);if(!x)return;x.commentsEnabled=!!value;save();renderPageView();}
   function follow(){const p=current();p.following=!p.following;p.followers=Math.max(0,p.followers+(p.following?1:-1));p.likes=Math.max(0,p.likes+(p.following?1:-1));save();renderPageView();}
   function message(){const p=current();p.inbox.unshift({id:uid(),from:profileName(),text:prompt('Message '+p.name+':')||'',reply:''});p.inbox=p.inbox.filter(x=>x.text);save();toast('Message saved to local Page inbox.');}
@@ -146,7 +149,7 @@
   window.openMenuSub=switchFromMenu;
   window.renderPageView=renderPageView;
   function invite(){const p=current();const text='Follow '+p.name+' on FaceHUB';if(navigator.share)navigator.share({title:p.name,text}).catch(()=>{});else if(navigator.clipboard)navigator.clipboard.writeText(text).then(()=>toast('Invite text copied.'));else toast(text);}
-  window.FaceHubPages={switchIdentity,create:openCreatePage,closeCreate,publish,react,comment,reply,share,pin,remove,follow,message,replyInbox,backup,restore,dataSaver:setDataSaver,publishFocus,manage,select,tab:setTab,visitor:visitorMode,invite,comments:toggleComments};
+  window.FaceHubPages={switchIdentity,create:openCreatePage,closeCreate,publish,react,comment,reply,share,pin,remove,follow,message,replyInbox,backup,restore,dataSaver:setDataSaver,publishFocus,manage,select,tab:setTab,visitor:visitorMode,invite,comments:toggleComments,loadMedia,edit:editPost};
   function init(){addHeaderSwitcher();syncIdentity();const prev=window.syncProfileRefs;window.syncProfileRefs=function(){if(prev)prev();syncIdentity();};}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
   setTimeout(init,500);
