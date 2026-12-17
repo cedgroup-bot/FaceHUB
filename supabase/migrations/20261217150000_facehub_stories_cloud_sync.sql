@@ -58,6 +58,7 @@ create policy stories_read_visible on public.stories for select to authenticated
 drop policy if exists stories_insert_self on public.stories;
 create policy stories_insert_self on public.stories for insert to authenticated
   with check (user_id = (select auth.uid()));
+drop policy if exists stories_update_self on public.stories;
 create policy stories_update_self on public.stories for update to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 create policy stories_delete_self on public.stories for delete to authenticated
@@ -82,7 +83,12 @@ create policy story_reactions_read_visible on public.story_reactions for select 
   ))
 );
 create policy story_reactions_insert_self on public.story_reactions for insert to authenticated with check (
-  user_id = (select auth.uid()) and exists (select 1 from public.stories s where s.id = story_id and s.user_id <> (select auth.uid()) and s.expires_at > now())
+  user_id = (select auth.uid()) and exists (select 1 from public.stories s where s.id = story_id and s.user_id <> (select auth.uid())
+    and s.archived_at is null and s.expires_at > now()
+    and (s.visibility = 'public'
+      or (s.visibility = 'friends' and exists (select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = s.user_id)
+        and exists (select 1 from public.follows f where f.follower_id = s.user_id and f.following_id = (select auth.uid())))
+      or (s.visibility = 'custom' and exists (select 1 from public.story_custom_audience a where a.story_id = s.id and a.user_id = (select auth.uid()))))
 );
 create policy story_reactions_update_self on public.story_reactions for update to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
@@ -103,7 +109,13 @@ create policy story_replies_delete_self on public.story_replies for delete to au
 create policy story_views_read_owner_or_self on public.story_views for select to authenticated using (
   viewer_id = (select auth.uid()) or exists (select 1 from public.stories s where s.id = story_id and s.user_id = (select auth.uid()))
 );
-create policy story_views_insert_self on public.story_views for insert to authenticated with check (viewer_id = (select auth.uid()));
+create policy story_views_insert_self on public.story_views for insert to authenticated with check (
+  viewer_id = (select auth.uid()) and exists (select 1 from public.stories s where s.id = story_id and s.archived_at is null and s.expires_at > now()
+    and (s.user_id = (select auth.uid()) or s.visibility = 'public'
+      or (s.visibility = 'friends' and exists (select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = s.user_id)
+        and exists (select 1 from public.follows f where f.follower_id = s.user_id and f.following_id = (select auth.uid())))
+      or (s.visibility = 'custom' and exists (select 1 from public.story_custom_audience a where a.story_id = s.id and a.user_id = (select auth.uid()))))
+);
 create policy story_views_update_self on public.story_views for update to authenticated using (viewer_id = (select auth.uid())) with check (viewer_id = (select auth.uid()));
 
 -- Storage media reads mirror story visibility; own uploads remain scoped to the caller's folder.
