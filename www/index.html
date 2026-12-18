@@ -1845,9 +1845,9 @@
     }
 
     async function sharePagePost(id) {
-      const post = state.page.posts.find(item => item.id === id) || (currentSharedPagePost?.id === id ? currentSharedPagePost : null);
+      const post = state.page.posts.find(item => item.id === id) || currentPublicPage?.posts.find(item => item.id === id) || (currentSharedPagePost?.id === id ? currentSharedPagePost : null);
       if (!post) return showToast('Page post not found');
-      const pageName = currentSharedPagePost?.id === id ? currentSharedPagePost.page.name : state.page.name;
+      const pageName = currentPublicPage?.posts.some(item => item.id === id) ? currentPublicPage.name : (currentSharedPagePost?.id === id ? currentSharedPagePost.page.name : state.page.name);
       const url = pagePostDeepLink(id);
       const shareText = (post.text || 'View this Page post') + '\n' + (pageName || 'FaceHUB') + '\n' + url;
       const shareData = { title: pageName || 'FaceHUB Page', text: (post.text || 'View this Page post') + '\n' + (pageName || 'FaceHUB'), url };
