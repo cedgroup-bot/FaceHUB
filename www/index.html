@@ -55,6 +55,11 @@
     .fh-burst{position:absolute;font-size:34px;animation:fhBurst .85s ease-out forwards;pointer-events:none}
     @keyframes fhBurst{to{transform:translateY(-110px) scale(1.5);opacity:0}}
     .fh-story-gradient{background:linear-gradient(135deg,#1877f2,#6d28d9)}
+    /* Keep native video seeking, but remove distracting timestamp labels and loading chrome. */
+    video::-webkit-media-controls-time-remaining-display,
+    video::-webkit-media-controls-current-time-display,
+    video::-webkit-media-controls-loading-panel { display:none !important; }
+    video { background:#000; }
 
   </style>
 </head>
@@ -699,6 +704,7 @@
     let globalQuery = '';
 
     function switchTab(tab) {
+      if (tab !== activeTab) pauseAllVideos();
       activeTab = tab;
       document.querySelectorAll('.tab-view').forEach(s => s.classList.add('hidden'));
       document.getElementById(`tab-${tab}`).classList.remove('hidden');
@@ -708,7 +714,6 @@
         btn.classList.toggle('text-gray-500', !isCurrent);
         btn.classList.toggle('dark:text-gray-400', !isCurrent);
       });
-      if (tab !== 'videos') pauseAllVideos();
       if (tab === 'feed') { syncProfileRefs(); renderStories(); renderFeed(); }
       if (tab === 'videos') renderVideos();
       if (tab === 'messenger') renderChatsList();
@@ -732,10 +737,27 @@
     }
 
     function pauseAllVideos() {
-      document.querySelectorAll('#video-feed-container video').forEach(v => {
-        try { v.pause(); } catch (e) {}
+      // Navigation must stop every video surface, including inline Feed posts,
+      // repost previews, profile posts, and the full-screen Video Feed.
+      document.querySelectorAll('video').forEach(v => {
+        try { v.pause(); v.muted = true; } catch (e) {}
+      });
+      videoMuted = true;
+      document.querySelectorAll('.fh-video-mute-icon').forEach(icon => {
+        icon.className = 'fh-video-mute-icon fa-solid fa-volume-xmark text-sm';
+      });
+      document.querySelectorAll('.fh-video-mute-btn').forEach(button => {
+        button.setAttribute('aria-label', 'Turn video sound on');
+        button.title = 'Turn sound on';
       });
     }
+
+    // Android WebView may keep media audio alive while the app is backgrounded.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) pauseAllVideos();
+    });
+    window.addEventListener('pagehide', pauseAllVideos);
+    window.addEventListener('blur', pauseAllVideos);
 
     // ==================== FEED & STORIES ====================
     let pendingFeedMedia = null;
@@ -1040,7 +1062,7 @@
       }
       cont.innerHTML = filtered.map(v => `
         <div class="snap-item relative w-full h-full bg-black flex items-center justify-center overflow-hidden">
-          <video data-vid="${v.id}" src="${v.url}" ${videoMuted ? 'muted' : ''} loop playsinline ${dataSaverMode ? 'controls' : ''} class="w-full h-full object-cover"></video>
+          <video data-vid="${v.id}" src="${v.url}" ${videoMuted ? 'muted' : ''} loop playsinline controls preload="metadata" class="w-full h-full object-cover"></video>
           <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30"></div>
           <!-- Bottom Info -->
           <div class="absolute bottom-16 left-3 right-16 text-white space-y-1.5 z-10">
@@ -1095,7 +1117,7 @@
 
     function toggleVideoMute() {
       videoMuted = !videoMuted;
-      const videos = [...document.querySelectorAll('#video-feed-container video')];
+      const videos = [...document.querySelectorAll('video')];
       videos.forEach(v => {
         v.muted = videoMuted;
         if (!videoMuted && activeTab === 'videos') {
