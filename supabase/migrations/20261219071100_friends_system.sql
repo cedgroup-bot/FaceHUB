@@ -115,12 +115,13 @@ drop policy if exists "Participants can respond to friend requests" on public.fr
 create policy "Participants can respond to friend requests"
 on public.friend_requests for update to authenticated
 using (
-  status = 'pending'
+  ((status = 'pending')
+    or (status in ('accepted','declined') and responded_at > now() - interval '10 seconds'))
   and ((select auth.uid()) = requester_id or (select auth.uid()) = recipient_id)
 )
 with check (
   (requester_id = (select auth.uid()) and status = 'cancelled')
-  or (recipient_id = (select auth.uid()) and status in ('accepted','declined'))
+  or (recipient_id = (select auth.uid()) and status in ('accepted','declined','pending'))
 );
 
 drop policy if exists "Participants can remove friend requests" on public.friend_requests;
