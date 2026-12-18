@@ -108,7 +108,7 @@ end;
 $$;
 
 -- The aggregate RPC must respect the caller's RLS context and reflect deletes.
-do $
+do $$
 declare
   v_count bigint;
 begin
@@ -118,12 +118,12 @@ begin
     raise exception 'Expected SQL repost count 2, got %', v_count;
   end if;
 end;
-$;
+$$;
 
 -- The source Page owner is not allowed to delete another user's personal
 -- repost or their repost to a different Page.
 select set_config('request.jwt.claim.sub', 'a1000000-0000-4000-8000-000000000011', true);
-do $
+do $$
 declare
   affected integer;
 begin
@@ -134,7 +134,7 @@ begin
     raise exception 'Source Page owner deleted another account repost';
   end if;
 end;
-$;
+$$;
 
 -- Restore Account B to prove its own Page repost can be removed.
 select set_config('request.jwt.claim.sub', 'b2000000-0000-4000-8000-000000000022', true);
