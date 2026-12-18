@@ -79,12 +79,11 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
   if (before) query = query.lt('created_at', before);
   const { data: posts, error } = await query;
   if (error) throw error;
-  if (!posts?.length) return [];
   const { data: currentUserData, error: currentUserError } = await supabase.auth.getUser();
   if (currentUserError) throw currentUserError;
   const currentUserId = currentUserData.user?.id;
 
-  const authorIds = [...new Set(posts.map(post => post.author_id))];
+  const authorIds = [...new Set((posts || []).map(post => post.author_id))];
   const [{ data: profiles, error: profileError }, { data: follows, error: followsError }] = await Promise.all([
     supabase.from('profiles').select('id, display_name, avatar_url').in('id', authorIds),
     supabase.from('follows').select('following_id').eq('follower_id', currentUserId)
@@ -94,7 +93,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
   const profileById = new Map((profiles || []).map(profile => [profile.id, profile]));
   const followingIds = new Set((follows || []).map(row => row.following_id));
 
-  return await Promise.all(posts.map(async post => {
+  const regularPosts = await Promise.all((posts || []).map(async post => {
     const author = profileById.get(post.author_id);
     const firstMedia = (post.post_media || []).sort((a,b) => a.position - b.position)[0];
     let media = null;
@@ -124,6 +123,36 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       followed: followingIds.has(post.author_id)
     };
   }));
+
+  const { data: followedPages, error: followedPagesError } = await supabase.from('page_followers')
+    .select('page_id').eq('user_id', currentUserId);
+  if (followedPagesError) throw followedPagesError;
+  const pageIds = (followedPages || []).map(row => row.page_id);
+  let pagePosts = [];
+  if (pageIds.length) {
+    const { data: pageRows, error: pagePostsError } = await supabase.from('page_posts')
+      .select('id, page_id, body, media_path, media_type, created_at, pages!inner(id, name, avatar_path, theme_color)')
+      .in('page_id', pageIds).order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
+    if (pagePostsError) throw pagePostsError;
+    const ids = (pageRows || []).map(row => row.id);
+    const { data: summaries, error: summariesError } = ids.length
+      ? await supabase.rpc('get_page_post_engagement_summary', { p_post_ids: ids })
+      : { data: [], error: null };
+    if (summariesError) throw summariesError;
+    const summaryById = new Map((summaries || []).map(row => [row.post_id, row]));
+    pagePosts = await Promise.all((pageRows || []).map(async row => ({
+      id: row.id, isPagePost: true, pageId: row.page_id, pageName: row.pages.name,
+      author: row.pages.name, avatar: row.pages.avatar_path ? await signedSocialMedia(row.pages.avatar_path) : '',
+      themeColor: row.pages.theme_color || '#1877F2', text: row.body || '',
+      time: new Date(row.created_at).toLocaleString(),
+      media: row.media_path ? { type: row.media_type, url: await signedSocialMedia(row.media_path), storagePath: row.media_path } : null,
+      likes: Number(summaryById.get(row.id)?.reaction_count || 0),
+      liked: summaryById.get(row.id)?.my_reaction === 'like',
+      commentCount: Number(summaryById.get(row.id)?.comment_count || 0),
+      bookmarked: false, isOwn: false
+    })));
+  }
+  return [...regularPosts, ...pagePosts].sort((a, b) => new Date(b.createdAt || b.time) - new Date(a.createdAt || a.time));
 }
 
 export async function createPost({ body = '', visibility = 'public', files = [] } = {}) {
