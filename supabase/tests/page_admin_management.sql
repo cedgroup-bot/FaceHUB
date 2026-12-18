@@ -101,5 +101,56 @@ begin
 end;
 $$;
 
+
+
+-- Page owners and delegated admins may edit Page posts; ordinary users cannot.
+select set_config('request.jwt.claim.sub','b2000000-0000-4000-8000-000000000002',true);
+do $
+declare
+ affected integer;
+begin
+ update public.page_posts
+ set body='Edited by delegated Page admin'
+ where id='f6000000-0000-4000-8000-000000000006';
+ get diagnostics affected = row_count;
+ if affected <> 1 then
+  raise exception 'Delegated Page admin could not edit Page post (rows: %)', affected;
+ end if;
+end;
+$;
+
+select set_config('request.jwt.claim.sub','e5000000-0000-4000-8000-000000000005',true);
+do $
+declare
+ affected integer;
+ actual_body text;
+begin
+ update public.page_posts
+ set body='Unauthorized ordinary-user edit'
+ where id='f6000000-0000-4000-8000-000000000006';
+ get diagnostics affected = row_count;
+ select body into actual_body from public.page_posts
+ where id='f6000000-0000-4000-8000-000000000006';
+ if affected <> 0 or actual_body <> 'Edited by delegated Page admin' then
+  raise exception 'Ordinary user unexpectedly edited Page post (rows: %, body: %)', affected, actual_body;
+ end if;
+end;
+$;
+
+select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
+do $
+declare
+ affected integer;
+begin
+ update public.page_posts
+ set body='Edited by Page owner'
+ where id='f6000000-0000-4000-8000-000000000006';
+ get diagnostics affected = row_count;
+ if affected <> 1 then
+  raise exception 'Page owner could not edit Page post (rows: %)', affected;
+ end if;
+end;
+$;
+
 reset role;
 rollback;
