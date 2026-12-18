@@ -9,6 +9,10 @@ on conflict (id) do nothing;
 insert into public.follows(follower_id,following_id)
 values ('b2000000-0000-4000-8000-000000000002','a1000000-0000-4000-8000-000000000001')
 on conflict do nothing;
+-- Story visibility 'friends' requires a mutual follow; preserve the one-way follow test for feed posts.
+insert into public.follows(follower_id,following_id)
+values ('a1000000-0000-4000-8000-000000000001','b2000000-0000-4000-8000-000000000002')
+on conflict do nothing;
 insert into public.posts(id,author_id,body,visibility)
 values
  ('d4000000-0000-4000-8000-000000000004','a1000000-0000-4000-8000-000000000001','Public media','public'),

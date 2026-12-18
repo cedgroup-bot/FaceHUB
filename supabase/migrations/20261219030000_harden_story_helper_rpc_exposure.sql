@@ -1,0 +1,172 @@
+-- Ensure the Story schema exists on clean installs before installing its RLS helpers.
+-- This ports the database prerequisites of the older Stories PR without its stale web/config changes.
+alter table public.stories
+  alter column media_path drop not null,
+  add column if not exists media_type text not null default 'image'
+    check (media_type in ('image','video','text')),
+  add column if not exists text_content text not null default '' check (char_length(text_content) <= 240),
+  add column if not exists background text not null default '',
+  add column if not exists visibility text not null default 'friends'
+    check (visibility in ('public','friends','custom')),
+  add column if not exists archived_at timestamptz,
+  add column if not exists caption_x numeric not null default 50 check (caption_x between 0 and 100),
+  add column if not exists caption_y numeric not null default 82 check (caption_y between 0 and 100);
+
+create table if not exists public.story_custom_audience (
+  story_id uuid not null references public.stories(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (story_id,user_id)
+);
+create table if not exists public.story_reactions (
+  story_id uuid not null references public.stories(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  emoji text not null check (char_length(emoji) between 1 and 16),
+  created_at timestamptz not null default now(),
+  primary key (story_id,user_id)
+);
+create table if not exists public.story_replies (
+  id uuid primary key default gen_random_uuid(),
+  story_id uuid not null references public.stories(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  body text not null check (char_length(body) between 1 and 1000),
+  created_at timestamptz not null default now()
+);
+create index if not exists story_replies_story_idx on public.story_replies(story_id,created_at);
+create table if not exists public.story_views (
+  story_id uuid not null references public.stories(id) on delete cascade,
+  viewer_id uuid not null references auth.users(id) on delete cascade,
+  viewed_at timestamptz not null default now(),
+  primary key (story_id,viewer_id)
+);
+
+alter table public.story_custom_audience enable row level security;
+alter table public.story_reactions enable row level security;
+alter table public.story_replies enable row level security;
+alter table public.story_views enable row level security;
+
+-- Move Story SECURITY DEFINER helpers out of the exposed public API schema.
+-- Replace every dependent policy before dropping the old public RPC functions.
+create schema if not exists private;
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
+
+create or replace function private.is_story_owner(target_story_id uuid)
+returns boolean
+language sql stable security definer
+set search_path = pg_catalog, public, auth
+as $$
+  select exists (
+    select 1 from public.stories s
+    where s.id = target_story_id and s.user_id = (select auth.uid())
+  );
+$$;
+
+create or replace function private.can_view_story(target_story_id uuid)
+returns boolean
+language sql stable security definer
+set search_path = pg_catalog, public, auth, private
+as $$
+  select exists (
+    select 1 from public.stories s
+    where s.id = target_story_id and (
+      s.user_id = (select auth.uid())
+      or (s.archived_at is null and s.expires_at > now() and (
+        s.visibility = 'public'
+        or (s.visibility = 'friends'
+          and exists (select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = s.user_id)
+          and exists (select 1 from public.follows f where f.follower_id = s.user_id and f.following_id = (select auth.uid())))
+        or (s.visibility = 'custom' and exists (
+          select 1 from public.story_custom_audience a
+          where a.story_id = s.id and a.user_id = (select auth.uid())
+        ))
+      ))
+    )
+  );
+$$;
+
+revoke all on function private.is_story_owner(uuid) from public, anon, authenticated;
+revoke all on function private.can_view_story(uuid) from public, anon, authenticated;
+grant execute on function private.is_story_owner(uuid) to authenticated;
+grant execute on function private.can_view_story(uuid) to authenticated;
+
+drop policy if exists stories_read_followed on public.stories;
+drop policy if exists stories_read_visible on public.stories;
+create policy stories_read_visible on public.stories for select to authenticated
+  using (private.can_view_story(id));
+
+drop policy if exists stories_update_self on public.stories;
+create policy stories_update_self on public.stories for update to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+
+drop policy if exists story_audience_read_owner on public.story_custom_audience;
+drop policy if exists story_audience_insert_owner on public.story_custom_audience;
+drop policy if exists story_audience_delete_owner on public.story_custom_audience;
+create policy story_audience_read_owner on public.story_custom_audience for select to authenticated
+  using (private.is_story_owner(story_id));
+create policy story_audience_insert_owner on public.story_custom_audience for insert to authenticated
+  with check (private.is_story_owner(story_id));
+create policy story_audience_delete_owner on public.story_custom_audience for delete to authenticated
+  using (private.is_story_owner(story_id));
+
+drop policy if exists story_reactions_read_visible on public.story_reactions;
+drop policy if exists story_reactions_insert_self on public.story_reactions;
+drop policy if exists story_reactions_update_self on public.story_reactions;
+create policy story_reactions_read_visible on public.story_reactions for select to authenticated
+  using (private.can_view_story(story_id));
+create policy story_reactions_insert_self on public.story_reactions for insert to authenticated
+  with check (user_id = (select auth.uid()) and private.can_view_story(story_id) and not private.is_story_owner(story_id));
+create policy story_reactions_update_self on public.story_reactions for update to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()) and private.can_view_story(story_id));
+
+drop policy if exists story_replies_read_owner_or_sender on public.story_replies;
+drop policy if exists story_replies_insert_visible on public.story_replies;
+create policy story_replies_read_owner_or_sender on public.story_replies for select to authenticated
+  using (user_id = (select auth.uid()) or private.is_story_owner(story_id));
+create policy story_replies_insert_visible on public.story_replies for insert to authenticated
+  with check (user_id = (select auth.uid()) and private.can_view_story(story_id) and not private.is_story_owner(story_id));
+
+drop policy if exists story_views_read_owner_or_self on public.story_views;
+drop policy if exists story_views_insert_self on public.story_views;
+drop policy if exists story_views_update_self on public.story_views;
+create policy story_views_read_owner_or_self on public.story_views for select to authenticated
+  using (viewer_id = (select auth.uid()) or private.is_story_owner(story_id));
+create policy story_views_insert_self on public.story_views for insert to authenticated
+  with check (viewer_id = (select auth.uid()) and private.can_view_story(story_id));
+create policy story_views_update_self on public.story_views for update to authenticated
+  using (viewer_id = (select auth.uid()))
+  with check (viewer_id = (select auth.uid()) and private.can_view_story(story_id));
+
+-- Preserve existing post-media visibility while redirecting Story checks to private.can_view_story.
+drop policy if exists facehub_media_read_authorized on storage.objects;
+create policy facehub_media_read_authorized on storage.objects for select to authenticated
+using (
+  bucket_id = 'facehub-media' and (
+    (storage.foldername(name))[1] = (select auth.uid())::text
+    or exists (
+      select 1 from public.post_media pm
+      join public.posts p on p.id = pm.post_id
+      where pm.storage_path = name and (
+        p.author_id = (select auth.uid())
+        or p.visibility = 'public'
+        or (p.visibility = 'followers' and exists (
+          select 1 from public.follows f
+          where f.follower_id = (select auth.uid()) and f.following_id = p.author_id
+        ))
+      )
+    )
+    or exists (
+      select 1 from public.stories s
+      where s.media_path = name and private.can_view_story(s.id)
+    )
+  )
+);
+
+grant select, insert, update, delete on public.story_custom_audience, public.story_reactions, public.story_replies, public.story_views to authenticated;
+grant update on public.stories to authenticated;
+
+drop function if exists public.can_view_story(uuid);
+drop function if exists public.is_story_owner(uuid);
