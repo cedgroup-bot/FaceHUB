@@ -120,8 +120,9 @@ returns trigger
 language plpgsql
 set search_path = public, pg_temp
 as $$
-declare c public.call_sessions%rowtype;
-declare actor uuid := auth.uid();
+declare
+  c public.call_sessions%rowtype;
+  actor uuid := auth.uid();
 begin
   if actor is null or new.sender_id <> actor then
     raise insufficient_privilege using message = 'Call signal sender must match the signed-in user';
