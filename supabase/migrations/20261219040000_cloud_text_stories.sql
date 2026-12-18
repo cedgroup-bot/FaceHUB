@@ -32,7 +32,7 @@ begin
           'linear-gradient(135deg,#f97316,#dc2626)',
           'linear-gradient(135deg,#059669,#0f766e)',
           'linear-gradient(135deg,#111827,#475569)',
-          'linear-gradient(135deg,#f59e0b,#ea5808)'
+          'linear-gradient(135deg,#f59e0b,#ea580c)'
         )
       );
   end if;
