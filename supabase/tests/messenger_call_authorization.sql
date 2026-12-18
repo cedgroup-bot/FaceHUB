@@ -87,10 +87,43 @@ begin
   if not blocked then raise exception 'Callee was able to forge a caller offer'; end if;
 end;
 $test$;
+do $test$
+declare blocked boolean := false;
+begin
+  begin
+    update public.call_sessions set status='accepted'
+    where id='e5500000-0000-4000-8000-000000000055';
+  exception when insufficient_privilege then blocked := true;
+  end;
+  if not blocked then raise exception 'Callee accepted a call without answered_at'; end if;
+  blocked := false;
+  begin
+    update public.call_sessions set status='missed'
+    where id='e5500000-0000-4000-8000-000000000055';
+  exception when insufficient_privilege then blocked := true;
+  end;
+  if not blocked then raise exception 'Callee ended a ringing call without ended_at'; end if;
+end;
+$test$;
 update public.call_sessions set status='accepted', answered_at=now()
 where id='e5500000-0000-4000-8000-000000000055' and callee_id='b2200000-0000-4000-8000-000000000022';
 insert into public.call_signals(call_id,sender_id,signal_type,payload)
 values ('e5500000-0000-4000-8000-000000000055','b2200000-0000-4000-8000-000000000022','answer','{"type":"answer","sdp":"test"}');
+select set_config('request.jwt.claim.sub','a1100000-0000-4000-8000-000000000011',true);
+do $test$
+declare blocked boolean := false;
+begin
+  begin
+    update public.call_sessions set status='ended'
+    where id='e5500000-0000-4000-8000-000000000055';
+  exception when insufficient_privilege then blocked := true;
+  end;
+  if not blocked then raise exception 'Participant ended an accepted call without ended_at'; end if;
+end;
+$test$;
+update public.call_sessions set status='ended', ended_at=now()
+where id='e5500000-0000-4000-8000-000000000055';
+
 select set_config('request.jwt.claim.sub','c3300000-0000-4000-8000-000000000033',true);
 do $test$
 declare blocked boolean := false;
