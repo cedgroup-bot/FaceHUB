@@ -56,5 +56,22 @@ begin
  ) then raise exception 'Owner could not revoke delegated admin'; end if;
 end;
 $$;
+
+-- The owner cannot accidentally remove the only owner membership directly.
+select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
+do $
+declare
+ affected integer;
+begin
+ delete from public.page_members
+ where page_id='d4000000-0000-4000-8000-000000000004'
+   and user_id='a1000000-0000-4000-8000-000000000001';
+ get diagnostics affected = row_count;
+ if affected <> 0 then
+  raise exception 'Page owner must not be able to remove their own owner membership';
+ end if;
+end;
+$;
+
 reset role;
 rollback;
