@@ -17,6 +17,16 @@ begin
   end if;
 
   if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'page_media_cleanup_jobs'
+      and column_name = 'claim_token'
+      and is_nullable = 'YES'
+  ) then
+    raise exception 'Cleanup jobs must store unique claim fencing tokens';
+  end if;
+
+  if not exists (
     select 1 from pg_constraint
     where conrelid = 'public.page_media_cleanup_jobs'::regclass
       and contype = 'c'
