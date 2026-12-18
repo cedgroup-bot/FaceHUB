@@ -88,9 +88,18 @@ begin
       when page_media_cleanup_jobs.status = 'complete' then 'complete'
       else 'pending'
     end,
+    attempts = case
+      when page_media_cleanup_jobs.status = 'complete' then page_media_cleanup_jobs.attempts
+      else 0
+    end,
+    claimed_at = null,
     next_attempt_at = case
       when page_media_cleanup_jobs.status = 'complete' then page_media_cleanup_jobs.next_attempt_at
       else now()
+    end,
+    last_error = case
+      when page_media_cleanup_jobs.status = 'complete' then page_media_cleanup_jobs.last_error
+      else null
     end
   returning id into job_id;
 
