@@ -1,4 +1,23 @@
 -- Page publishing and admin delegation.
+-- SECURITY DEFINER helper prevents recursive page_members RLS evaluation.
+create or replace function public.facehub_is_page_admin(p_page_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $
+  select exists (
+    select 1 from public.page_members pm
+    where pm.page_id = p_page_id
+      and pm.user_id = auth.uid()
+      and pm.role in ('owner','admin')
+  );
+$;
+
+revoke all on function public.facehub_is_page_admin(uuid) from public;
+grant execute on function public.facehub_is_page_admin(uuid) to authenticated;
+
 -- Only Page owners/admins may publish as the Page. Editors and ordinary users cannot.
 drop policy if exists page_posts_insert_editor on public.page_posts;
 drop policy if exists page_posts_update_editor on public.page_posts;
@@ -65,11 +84,6 @@ create policy page_members_insert_owner_or_admin on public.page_members
     (
       user_id <> (select auth.uid())
       and role in ('admin','editor','moderator')
-      and exists (
-        select 1 from public.page_members actor
-        where actor.page_id = page_members.page_id
-          and actor.user_id = (select auth.uid())
-          and actor.role in ('owner','admin')
-      )
+      and public.facehub_is_page_admin(page_members.page_id)
     )
   );
