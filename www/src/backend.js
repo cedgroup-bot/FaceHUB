@@ -85,7 +85,9 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
 
   const authorIds = [...new Set((posts || []).map(post => post.author_id))];
   const [{ data: profiles, error: profileError }, { data: follows, error: followsError }] = await Promise.all([
-    supabase.from('profiles').select('id, display_name, avatar_url').in('id', authorIds),
+    authorIds.length
+      ? supabase.from('profiles').select('id, display_name, avatar_url').in('id', authorIds)
+      : Promise.resolve({ data: [], error: null }),
     supabase.from('follows').select('following_id').eq('follower_id', currentUserId)
   ]);
   if (profileError) throw profileError;
