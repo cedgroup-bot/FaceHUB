@@ -1355,6 +1355,21 @@
         renderCommentsList();
       } catch (error) { showToast(error.message || 'Could not load comments'); }
     }
+    async function sharePagePost(pagePostId) {
+      const post = state.posts.find(item => item.isPagePost && item.sourcePostId === pagePostId) || (state.page?.posts || []).find(item => item.id === pagePostId);
+      if (!post) { showToast('Page post is no longer available'); return; }
+      const pageName = post.author || state.page?.name || 'FaceHUB Page';
+      const message = [pageName, post.text || ''].filter(Boolean).join('\\n\\n');
+      try {
+        if (navigator.share) { await navigator.share({ title: pageName, text: message }); return; }
+        if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(message); showToast('Page post text copied. You can paste it into a message.'); return; }
+        const field = document.createElement('textarea'); field.value = message; field.setAttribute('readonly', '');
+        field.style.position = 'fixed'; field.style.opacity = '0'; document.body.appendChild(field); field.select();
+        const copied = document.execCommand('copy'); field.remove();
+        if (!copied) throw new Error('Sharing is not available on this device.');
+        showToast('Page post text copied. You can paste it into a message.');
+      } catch (error) { if (error?.name !== 'AbortError') showToast(error.message || 'Could not share Page post'); }
+    }
     async function togglePageFeedLike(pagePostId) {
       const post = state.posts.find(item => item.isPagePost && item.sourcePostId === pagePostId);
       if (!post || post._likePending) return;
@@ -1929,7 +1944,9 @@
       const filteredPosts = posts.filter(p => !globalQuery || (p.text || '').toLowerCase().includes(globalQuery));
       const photos = posts.filter(p => p.media?.type === 'image');
       const videos = posts.filter(p => p.media?.type === 'video');
-      const engagement = posts.reduce((sum,p) => sum + (Number(p.likes)||0) + (Number(p.commentsCount)||0), 0);
+      const reactionTotal = posts.reduce((sum,p) => sum + (Number(p.likes)||0), 0);
+      const commentTotal = posts.reduce((sum,p) => sum + (Number(p.commentsCount ?? p.comments?.length)||0), 0);
+      const engagement = reactionTotal + commentTotal;
       let body = '';
       if (pageTab === 'posts') {
         body = `
@@ -1954,7 +1971,7 @@
               ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
               <div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500">
                 <span><i class="fa-regular fa-thumbs-up mr-1"></i>${Number(p.likes)||0} reactions</span>
-                <div class="flex items-center gap-3"><button onclick="openRepostModal('page','${p.id}')" class="font-semibold"><i class="fa-solid fa-retweet mr-1"></i>Share</button><button onclick="toggleBookmark('page','${p.id}')" class="font-semibold ${p.bookmarked?'text-purple-500':''}"><i class="fa-solid fa-bookmark mr-1"></i>${p.bookmarked?'Saved':'Save'}</button></div>
+                <div class="flex items-center gap-3"><button onclick="sharePagePost('${p.id}')" class="font-semibold"><i class="fa-solid fa-retweet mr-1"></i>Share</button><button onclick="toggleBookmark('page','${p.id}')" class="font-semibold ${p.bookmarked?'text-purple-500':''}"><i class="fa-solid fa-bookmark mr-1"></i>${p.bookmarked?'Saved':'Save'}</button></div>
               </div>
             </article>`).join('') : '<div class="p-8 text-center bg-white dark:bg-fh-darkCard rounded-xl text-xs text-gray-500">No Page posts yet. Publish your first update above.</div>'}`;
       } else if (pageTab === 'about') {
@@ -1980,7 +1997,7 @@
             <div class="p-3 rounded-xl bg-purple-50 dark:bg-purple-900/20"><p class="text-xl font-black text-purple-600">${engagement}</p><p class="text-[10px] text-gray-500">Recorded engagement</p></div>
             <div class="p-3 rounded-xl bg-gray-100 dark:bg-gray-800"><p class="text-xl font-black">${videoViews}</p><p class="text-[10px] text-gray-500">Video views data</p></div>
           </div>
-          <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder"><p class="text-xs font-bold">Recent content</p><p class="text-xs text-gray-500 mt-1">${photos.length} photos · ${videos.length} videos · ${posts.filter(p=>p.pinned).length} pinned posts</p></div>
+          <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder space-y-1"><p class="text-xs font-bold">Engagement breakdown</p><p class="text-xs text-gray-500">${reactionTotal.toLocaleString()} reactions · ${commentTotal.toLocaleString()} comments</p><p class="text-xs font-bold mt-2">Recent content</p><p class="text-xs text-gray-500 mt-1">${photos.length} photos · ${videos.length} videos · ${posts.filter(p=>p.pinned).length} pinned posts</p></div>
         </div>`;
       } else {
         body = `
