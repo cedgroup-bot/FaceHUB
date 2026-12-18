@@ -162,6 +162,28 @@ grant execute on function public.set_page_post_reaction(uuid,text) to authentica
 grant execute on function public.add_page_post_comment(uuid,text) to authenticated;
 
 
+-- A user's reaction belongs to one post and cannot be transferred by direct table updates.
+create or replace function public.prevent_page_post_reaction_identity_change()
+returns trigger
+language plpgsql
+security invoker
+set search_path = pg_catalog, public
+as $fn$
+begin
+  if new.post_id is distinct from old.post_id
+     or new.user_id is distinct from old.user_id then
+    raise exception 'Reaction post and owner cannot be changed'
+      using errcode = '22023';
+  end if;
+  return new;
+end;
+$fn$;
+
+drop trigger if exists page_post_reactions_identity_immutable on public.page_post_reactions;
+create trigger page_post_reactions_identity_immutable
+before update on public.page_post_reactions
+for each row execute function public.prevent_page_post_reaction_identity_change();
+
 -- Keep comment edit timestamps accurate and calculate dashboard engagement in SQL.
 create or replace function public.set_page_post_comment_updated_at()
 returns trigger
