@@ -16,6 +16,8 @@ insert into public.stories(id,user_id,media_path,expires_at,visibility) values
 ('88880000-0000-4000-8000-000000000008','a1110000-0000-4000-8000-000000000001',null,now()-interval '1 minute','public');
 insert into public.stories(id,user_id,media_path,media_type,text_content,background,visibility,expires_at) values
 ('99990000-0000-4000-8000-000000000009','a1110000-0000-4000-8000-000000000001',null,'text','Cloud text story','linear-gradient(135deg,#1877f2,#6d28d9)','friends',now()+interval '1 hour');
+insert into public.stories(id,user_id,media_path,media_type,text_content,background,visibility,expires_at) values
+('aaaa0000-0000-4000-8000-00000000000a','a1110000-0000-4000-8000-000000000001',null,'text','Gold gradient Story','linear-gradient(135deg,#f59e0b,#ea580c)','friends',now()+interval '1 hour');
 update public.stories set archived_at=now() where id='77770000-0000-4000-8000-000000000007';
 insert into public.story_custom_audience(story_id,user_id) values
 ('f6660000-0000-4000-8000-000000000006','b2220000-0000-4000-8000-000000000002');
@@ -52,6 +54,7 @@ select set_config('request.jwt.claim.sub','b2220000-0000-4000-8000-000000000002'
 do $test$ begin
  if not exists(select 1 from public.stories where id='e5550000-0000-4000-8000-000000000005') then raise exception 'Mutual friend cannot view Friends Story'; end if;
  if not exists(select 1 from public.stories where id='99990000-0000-4000-8000-000000000009' and media_type='text' and text_content='Cloud text story') then raise exception 'Mutual friend cannot read the owner''s cloud text Story'; end if;
+ if not exists(select 1 from public.stories where id='aaaa0000-0000-4000-8000-00000000000a' and background='linear-gradient(135deg,#f59e0b,#ea580c)') then raise exception 'Mutual friend cannot read a text Story using the Gold gradient'; end if;
  if not exists(select 1 from public.stories where id='f6660000-0000-4000-8000-000000000006') then raise exception 'Custom audience member cannot view custom Story'; end if;
  if exists(select 1 from public.story_custom_audience where story_id='f6660000-0000-4000-8000-000000000006') then raise exception 'Custom audience leaked to non-owner'; end if;
  if exists(select 1 from public.stories where id='77770000-0000-4000-8000-000000000007') then raise exception 'Mutual friend can view archived Story'; end if;
