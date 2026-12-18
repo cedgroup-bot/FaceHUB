@@ -903,6 +903,20 @@ export async function uploadPageBranding(pageId, file, kind = 'avatar') {
   return await signedSocialMedia(media.path);
 }
 
+export async function updatePagePost(postId, body) {
+  const cleanBody = String(body ?? '').trim();
+  if (!cleanBody) throw new Error('Page post text cannot be empty.');
+  if (cleanBody.length > 5000) throw new Error('Page posts must be 5,000 characters or fewer.');
+  const { data, error } = await supabase.from('page_posts')
+    .update({ body: cleanBody })
+    .eq('id', postId)
+    .select('id, page_id, body, updated_at')
+    .single();
+  if (error) throw error;
+  if (!data) throw new Error('Page post not found or you do not have permission to edit it.');
+  return data;
+}
+
 export async function setPagePostPinned(postId, pinned) {
   const { error } = await supabase.from('page_posts').update({ pinned })
     .eq('id', postId);
