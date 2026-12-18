@@ -263,6 +263,26 @@ export async function loadStories() {
   }));
 }
 
+export async function deleteStory(storyId) {
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  const user = userData.user;
+  if (!user) throw new Error('Sign in before deleting a story.');
+  if (!storyId) throw new Error('Story ID is missing.');
+  const { data: story, error: findError } = await supabase.from('stories')
+    .select('id, user_id, media_path').eq('id', storyId).eq('user_id', user.id).maybeSingle();
+  if (findError) throw new Error(`Could not verify story ownership: ${findError.message}`);
+  if (!story) throw new Error('Story not found or you do not own it.');
+  const { error: deleteError } = await supabase.from('stories').delete()
+    .eq('id', story.id).eq('user_id', user.id);
+  if (deleteError) throw new Error(`Could not delete story: ${deleteError.message}`);
+  if (story.media_path) {
+    const { error: storageError } = await supabase.storage.from('facehub-media').remove([story.media_path]);
+    if (storageError) console.warn('[FaceHUB] Story deleted but media cleanup failed:', storageError.message);
+  }
+  return true;
+}
+
 export async function createStory(file, caption = '', options = {}) {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
