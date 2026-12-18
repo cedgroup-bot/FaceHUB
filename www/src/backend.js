@@ -628,7 +628,7 @@ async function loadPageRepostCards(pageId) {
     const source = sourceById.get(row.source_post_id);
     if (!source) return null;
     return {
-      id: row.id, isRepost: true, originalPostId: source.id,
+      id: row.id, createdAt: row.created_at, isRepost: true, originalPostId: source.id,
       reposterName: profileById.get(row.user_id)?.display_name || 'FaceHUB member',
       text: row.caption || '', originalPageName: source.page.name,
       originalText: source.body || '', time: new Date(row.created_at).toLocaleString(),
@@ -682,7 +682,7 @@ export async function loadPageDashboard(pageId = null) {
   const engagementByPostId = new Map((engagementRows || []).map(row => [row.post_id, row]));
   const repostCounts = await loadPagePostRepostCounts(postIds);
   const mappedPosts = await Promise.all((posts || []).map(async post => ({
-    id: post.id, text: post.body, pinned: post.pinned,
+    id: post.id, createdAt: post.created_at, text: post.body, pinned: post.pinned,
     reactionCount: Number(engagementByPostId.get(post.id)?.reaction_count || 0),
     myReaction: engagementByPostId.get(post.id)?.my_reaction || null,
     commentCount: Number(engagementByPostId.get(post.id)?.comment_count || 0),
@@ -702,7 +702,7 @@ export async function loadPageDashboard(pageId = null) {
       name: member.user_id === user.id ? (user.email || 'You') : (profileById.get(member.user_id) || 'FaceHUB member'),
       role: member.role
     })),
-    posts: [...mappedPosts, ...targetPageReposts], isFollowing: !!followed
+    posts: [...mappedPosts, ...targetPageReposts].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)), isFollowing: !!followed
   };
 }
 
@@ -779,7 +779,7 @@ export async function loadPublicPageById(pageId) {
   const summaryById = new Map((summaries || []).map(row => [row.post_id, row]));
   const repostCounts = await loadPagePostRepostCounts(postIds);
   const mappedPosts = await Promise.all((posts || []).map(async post => ({
-    id: post.id, text: post.body || '', pinned: !!post.pinned,
+    id: post.id, createdAt: post.created_at, text: post.body || '', pinned: !!post.pinned,
     time: new Date(post.created_at).toLocaleString(),
     reactionCount: Number(summaryById.get(post.id)?.reaction_count || 0),
     commentCount: Number(summaryById.get(post.id)?.comment_count || 0),
@@ -793,7 +793,7 @@ export async function loadPublicPageById(pageId) {
     themeColor: page.theme_color || '#1877F2', followers: Number(page.follower_count || 0),
     avatar: page.avatar_path ? await signedSocialMedia(page.avatar_path) : '',
     cover: page.cover_path ? await signedSocialMedia(page.cover_path) : '',
-    isFollowing: !!followed, posts: [...mappedPosts, ...targetPageReposts]
+    isFollowing: !!followed, posts: [...mappedPosts, ...targetPageReposts].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
   };
 }
 
