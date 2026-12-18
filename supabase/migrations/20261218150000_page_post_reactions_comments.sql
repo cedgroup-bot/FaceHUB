@@ -168,12 +168,18 @@ returns trigger
 language plpgsql
 security invoker
 set search_path = pg_catalog, public
-as $
+as $fn$
 begin
+  if new.post_id is distinct from old.post_id
+     or new.author_id is distinct from old.author_id
+     or new.created_at is distinct from old.created_at then
+    raise exception 'Comment identity and creation time cannot be changed'
+      using errcode = '22023';
+  end if;
   new.updated_at := now();
   return new;
 end;
-$;
+$fn$;
 
 drop trigger if exists page_post_comments_set_updated_at on public.page_post_comments;
 create trigger page_post_comments_set_updated_at
@@ -190,7 +196,7 @@ returns table (
 language plpgsql
 security invoker
 set search_path = pg_catalog, public
-as $
+as $fn$
 begin
   if auth.uid() is null then
     raise exception 'Authentication required' using errcode = '28000';
@@ -206,7 +212,7 @@ begin
   from unnest(coalesce(p_post_ids, '{}'::uuid[])) requested(post_id)
   join public.page_posts p on p.id = requested.post_id;
 end;
-$;
+$fn$;
 
 revoke all on function public.get_page_post_engagement_summary(uuid[]) from public, anon;
 grant execute on function public.get_page_post_engagement_summary(uuid[]) to authenticated;
