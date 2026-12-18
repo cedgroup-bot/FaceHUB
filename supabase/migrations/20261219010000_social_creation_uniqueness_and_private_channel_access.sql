@@ -61,14 +61,14 @@ language sql
 stable
 security definer
 set search_path = pg_catalog, public
-as $
+as $$
   select exists (
     select 1
     from public.channel_members cm
     where cm.channel_id = p_channel_id
       and cm.user_id = (select auth.uid())
   );
-$;
+$$;
 
 revoke all on function private.facehub_is_channel_member(uuid) from public, anon;
 grant execute on function private.facehub_is_channel_member(uuid) to authenticated;
