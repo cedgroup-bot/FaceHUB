@@ -117,7 +117,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       shares: 0,
       reposts: 0,
       bookmarked: (post.bookmarks || []).some(bookmark => bookmark.user_id === currentUserId),
-      isOwn: false,
+      isOwn: post.author_id === currentUserId,
       comments: post.comments || [],
       visibility: post.visibility,
       authorId: post.author_id,
