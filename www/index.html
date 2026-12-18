@@ -1359,7 +1359,7 @@
       const post = state.posts.find(item => item.isPagePost && item.sourcePostId === pagePostId) || (state.page?.posts || []).find(item => item.id === pagePostId);
       if (!post) { showToast('Page post is no longer available'); return; }
       const pageName = post.author || state.page?.name || 'FaceHUB Page';
-      const message = [pageName, post.text || ''].filter(Boolean).join('\\n\\n');
+      const message = [pageName, post.text || ''].filter(Boolean).join('\n\n');
       try {
         if (navigator.share) { await navigator.share({ title: pageName, text: message }); return; }
         if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(message); showToast('Page post text copied. You can paste it into a message.'); return; }
@@ -1970,7 +1970,7 @@
               ${p.text ? `<p class="text-sm whitespace-pre-wrap break-words">${esc(p.text)}</p>` : ''}
               ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
               <div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500">
-                <span><i class="fa-regular fa-thumbs-up mr-1"></i>${Number(p.likes)||0} reactions</span>
+                <span><i class="fa-regular fa-thumbs-up mr-1"></i>${Number(p.likes)||0} reactions · ${Number(p.commentsCount ?? p.comments?.length)||0} comments</span>
                 <div class="flex items-center gap-3"><button onclick="sharePagePost('${p.id}')" class="font-semibold"><i class="fa-solid fa-retweet mr-1"></i>Share</button><button onclick="toggleBookmark('page','${p.id}')" class="font-semibold ${p.bookmarked?'text-purple-500':''}"><i class="fa-solid fa-bookmark mr-1"></i>${p.bookmarked?'Saved':'Save'}</button></div>
               </div>
             </article>`).join('') : '<div class="p-8 text-center bg-white dark:bg-fh-darkCard rounded-xl text-xs text-gray-500">No Page posts yet. Publish your first update above.</div>'}`;
