@@ -1008,12 +1008,17 @@
       const time = esc(p.time);
       const body = p.text ? '<p class="text-sm whitespace-pre-line">' + esc(p.text) + '</p>' : '';
       const media = p.media ? renderMediaWithDataSaver(p.id, p.media) : '';
+      const postId = JSON.stringify(p.sourcePostId);
+      const likeClass = p.liked ? 'text-fh-blue' : 'text-gray-600 dark:text-gray-300';
+      const actions = '<div class="flex items-center gap-2 border-t border-gray-100 dark:border-fh-darkBorder pt-2">' +
+        '<button data-page-like-id="' + esc(p.sourcePostId) + '" aria-pressed="' + (p.liked ? 'true' : 'false') + '" onclick="togglePageFeedLike(' + postId + ')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5 ' + likeClass + '"><i class="' + (p.liked ? 'fa-solid' : 'fa-regular') + ' fa-thumbs-up"></i><span>' + (p.likes || 0) + '</span></button>' +
+        '<button onclick="openCommentsModal(\\'page-feed\\',' + postId + ')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5"><i class="fa-regular fa-comment"></i><span>' + ((p.comments || []).length) + '</span></button></div>';
       return '<article class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm fade-in space-y-2.5">' +
         '<div class="flex items-center gap-2.5"><img src="' + avatar + '" alt="" class="w-10 h-10 rounded-full object-cover">' +
         '<div class="min-w-0 flex-1"><p class="text-sm font-bold leading-tight truncate">' + author + '</p>' +
         '<p class="text-[11px] text-gray-500 dark:text-gray-400">' + time + ' · <i class="fa-solid fa-flag text-blue-500"></i> Page</p></div>' +
         '<span class="text-[10px] font-semibold text-blue-600 bg-blue-50 dark:bg-blue-900/20 px-2 py-1 rounded-full">Page post</span></div>' +
-        body + media + '<button onclick="openPageFromFeed(' + JSON.stringify(p.authorPageId) + ')" class="w-full pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs font-bold text-fh-blue text-left">View Page</button></article>';
+        body + media + actions + '<button onclick="openPageFromFeed(' + JSON.stringify(p.authorPageId) + ')" class="w-full pt-1 text-xs font-bold text-fh-blue text-left">View Page</button></article>';
     }
 
     function renderFeed() {
@@ -1346,10 +1351,39 @@
       document.getElementById('comments-modal').classList.remove('hidden');
       renderCommentsList();
       try {
-        commentCtx.comments = await window.FaceHUB.api.loadComments(id);
+        commentCtx.comments = source === 'page-feed' ? await window.FaceHUB.api.loadPagePostComments(id) : await window.FaceHUB.api.loadComments(id);
         renderCommentsList();
       } catch (error) { showToast(error.message || 'Could not load comments'); }
     }
+    async function togglePageFeedLike(pagePostId) {
+      const post = state.posts.find(item => item.isPagePost && item.sourcePostId === pagePostId);
+      if (!post || post._likePending) return;
+      const buttons = [...document.querySelectorAll('[data-page-like-id]')].filter(button => button.dataset.pageLikeId === pagePostId);
+      const wasLiked = !!post.liked, oldCount = Number(post.likes) || 0;
+      post.liked = !wasLiked;
+      post.likes = Math.max(0, oldCount + (post.liked ? 1 : -1));
+      post._likePending = true;
+      const paint = () => buttons.forEach(button => {
+        button.classList.toggle('text-fh-blue', post.liked);
+        button.setAttribute('aria-pressed', post.liked ? 'true' : 'false');
+        const icon = button.querySelector('i'), count = button.querySelector('span');
+        if (icon) { icon.classList.toggle('fa-solid', post.liked); icon.classList.toggle('fa-regular', !post.liked); }
+        if (count) count.textContent = String(post.likes);
+      });
+      paint();
+      try {
+        const result = await window.FaceHUB.api.togglePagePostReaction(pagePostId, 'like');
+        if (typeof result === 'boolean' && result !== post.liked) {
+          post.liked = result;
+          post.likes = Math.max(0, oldCount + (result ? 1 : -1));
+          paint();
+        }
+      } catch (error) {
+        post.liked = wasLiked; post.likes = oldCount; paint();
+        showToast(error.message || 'Could not like Page post');
+      } finally { post._likePending = false; }
+    }
+
     function closeCommentsModal() {
       document.getElementById('comments-modal').classList.add('hidden');
       commentCtx = null;
@@ -1373,9 +1407,9 @@
       const text = inp.value.trim();
       if (!text || !commentCtx) return;
       try {
-        await window.FaceHUB.api.addComment(commentCtx.id, text);
+        if (commentCtx.source === 'page-feed') await window.FaceHUB.api.addPagePostComment(commentCtx.id, text);\n        else await window.FaceHUB.api.addComment(commentCtx.id, text);
         inp.value = '';
-        commentCtx.comments = await window.FaceHUB.api.loadComments(commentCtx.id);
+        commentCtx.comments = commentCtx.source === 'page-feed' ? await window.FaceHUB.api.loadPagePostComments(commentCtx.id) : await window.FaceHUB.api.loadComments(commentCtx.id);
         renderCommentsList();
         await faceHubRefreshFeed();
       } catch (error) { showToast(error.message || 'Could not post comment'); }
