@@ -664,7 +664,7 @@ export async function updatePageSettings(pageId, fields) {
     patch.cta_url = value;
   }
   const { data, error } = await supabase.from('pages').update(patch)
-    .eq('id', pageId).select('id, name, description, theme_color, follower_count').single();
+    .eq('id', pageId).select('id, name, description, category, cta_type, cta_label, cta_url, theme_color, follower_count').single();
   if (error) throw error;
   return data;
 }
