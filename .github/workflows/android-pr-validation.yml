@@ -39,6 +39,23 @@ jobs:
 
       - name: Bundle FaceHUB web app
         run: npm run build
+      - name: Validate inline FaceHUB browser scripts
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const html = fs.readFileSync('www/index.html', 'utf8');
+          let checked = 0;
+          for (const match of html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)) {
+            const attributes = match[1] || '';
+            if (/\\bsrc\\s*=/.test(attributes)) continue;
+            if (/\\btype\\s*=\\s*["']application\\//i.test(attributes)) continue;
+            if (!match[2].trim()) continue;
+            new Function(match[2]);
+            checked++;
+          }
+          if (!checked) throw new Error('No inline browser scripts were validated.');
+          console.log(`Validated ${checked} inline browser scripts.`);
+          NODE
       - name: Generate Android project
         run: npx cap add android
 
