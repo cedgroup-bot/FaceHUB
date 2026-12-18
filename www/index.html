@@ -345,7 +345,7 @@
           </div>
         </div>
       </div>
-      <div id="story-viewer-media" class="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden" onpointerdown="storyPointerDown(event)" onpointerup="storyPointerUp(event)" onpointercancel="storyPointerCancel()"></div>
+      <div id="story-viewer-media" class="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden" onclick="handleStoryTap(event)" onpointerdown="storyPointerDown(event)" onpointerup="storyPointerUp(event)" onpointercancel="storyPointerCancel()"></div>
       <div id="story-owner-actions" class="hidden p-3 flex items-center justify-between"><button onclick="showStoryViewers()" class="text-sm font-semibold"><i class="fa-regular fa-eye"></i> Viewers <span id="story-viewer-count">0</span></button><span class="text-xs text-white/60">Your story</span></div>
       <div id="story-reply-actions" class="p-3 space-y-2">
         <div class="flex items-center justify-between" id="story-reactions"><button onclick="reactToStory('👍')">👍</button><button onclick="reactToStory('❤️')">❤️</button><button onclick="reactToStory('🥰')">🥰</button><button onclick="reactToStory('😂')">😂</button><button onclick="reactToStory('😮')">😮</button><button onclick="reactToStory('😢')">😢</button><button onclick="reactToStory('😡')">😡</button></div>
@@ -768,7 +768,7 @@
     let fhLocalStories=JSON.parse(localStorage.getItem(FH_STORY_KEY)||'[]');
     let fhArchivedStories=JSON.parse(localStorage.getItem(FH_ARCHIVE_KEY)||'[]');
     let fhViewed=new Set(JSON.parse(localStorage.getItem(FH_VIEWED_KEY)||'[]'));
-    let storyDisplayList=[],currentStoryIdx=0,storyTimeout=null,storyPaused=false,storyStarted=0,storyRemaining=5000,storyHoldTimer=null,storyMode='text',storyVideoUrl=null;
+    let storyDisplayList=[],currentStoryIdx=0,storyTimeout=null,storyPaused=false,storyDidHold=false,storyStarted=0,storyRemaining=5000,storyHoldTimer=null,storyMode='text',storyVideoUrl=null;
     const fhGradients=['linear-gradient(135deg,#1877f2,#6d28d9)','linear-gradient(135deg,#ec4899,#7c3aed)','linear-gradient(135deg,#f97316,#dc2626)','linear-gradient(135deg,#059669,#0f766e)','linear-gradient(135deg,#111827,#475569)','linear-gradient(135deg,#f59e0b,#ea580c)'];
     function fhSaveStories(){
       const persistable=items=>items.map(item=>{
@@ -870,11 +870,11 @@
       if(!x.isRemote&&!owner){x.views=x.views||[];const me=fhMe();if(!x.views.some(view=>(view.id||view.name||view)===me.id||view.name===me.author))x.views.push({id:me.id,name:me.author,viewedAt:Date.now()});}
       fhSaveStories();if(x.isRemote&&!owner)window.FaceHUB.api.recordStoryView(x.id).catch(e=>console.warn('[FaceHUB] Story view could not sync:',e));renderStories();storyStarted=Date.now();if(m.type!=='video')storyTimeout=setTimeout(nextStory,storyRemaining);
     }
-    function handleStoryTap(e){const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left+r.width*.3)prevStory();else nextStory();}
+    function handleStoryTap(e){if(storyDidHold){storyDidHold=false;return;}const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left+r.width*.3)prevStory();else nextStory();}
     function nextStory(){clearTimeout(storyTimeout);if(currentStoryIdx<storyDisplayList.length-1){currentStoryIdx++;renderCurrentStory();}else closeStoryViewer();}
     function prevStory(){clearTimeout(storyTimeout);if(currentStoryIdx>0){currentStoryIdx--;renderCurrentStory();}}
     function closeStoryViewer(){clearTimeout(storyTimeout);const v=document.getElementById('fh-story-video');if(v){v.pause();v.removeAttribute('src');}document.getElementById('story-viewer').classList.add('hidden');document.getElementById('story-viewer-media').innerHTML='';}
-    function storyPointerDown(e){storyHoldTimer=setTimeout(()=>{storyPaused=true;clearTimeout(storyTimeout);const v=document.getElementById('fh-story-video');if(v)v.pause();document.getElementById('story-pause-icon').className='fa-solid fa-play';},220);}
+    function storyPointerDown(e){storyDidHold=false;storyHoldTimer=setTimeout(()=>{storyDidHold=true;storyPaused=true;clearTimeout(storyTimeout);const v=document.getElementById('fh-story-video');if(v)v.pause();document.getElementById('story-pause-icon').className='fa-solid fa-play';},220);}
     function storyPointerUp(){clearTimeout(storyHoldTimer);if(storyPaused){storyPaused=false;const v=document.getElementById('fh-story-video');if(v)v.play().catch(()=>{});document.getElementById('story-pause-icon').className='fa-solid fa-pause';if(!document.getElementById('fh-story-video'))storyTimeout=setTimeout(nextStory,storyRemaining);}}
     function storyPointerCancel(){clearTimeout(storyHoldTimer);}
     function toggleStoryPause(){storyPaused=!storyPaused;const v=document.getElementById('fh-story-video');if(v){storyPaused?v.pause():v.play().catch(()=>{});}else if(storyPaused)clearTimeout(storyTimeout);else storyTimeout=setTimeout(nextStory,storyRemaining);document.getElementById('story-pause-icon').className=storyPaused?'fa-solid fa-play':'fa-solid fa-pause';}
