@@ -1581,6 +1581,7 @@ export async function startMessengerPresence(userId) {
     const ids = [...new Set(Object.values(presence).flat()
       .map(entry => entry?.user_id).filter(id => typeof id === 'string' && id !== userId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)))];
     if (!ids.length) {
+      if (generation !== messengerPresenceGeneration || messengerPresenceChannel !== channel || snapshot !== snapshotGeneration) return;
       window.dispatchEvent(new CustomEvent('facehub:messenger-presence', { detail: [] }));
       return;
     }
