@@ -105,7 +105,7 @@ $$;
 
 -- Page owners and delegated admins may edit Page posts; ordinary users cannot.
 select set_config('request.jwt.claim.sub','b2000000-0000-4000-8000-000000000002',true);
-do $
+do $$
 declare
  affected integer;
 begin
@@ -117,10 +117,10 @@ begin
   raise exception 'Delegated Page admin could not edit Page post (rows: %)', affected;
  end if;
 end;
-$;
+$$;
 
 select set_config('request.jwt.claim.sub','e5000000-0000-4000-8000-000000000005',true);
-do $
+do $$
 declare
  affected integer;
  actual_body text;
@@ -135,10 +135,10 @@ begin
   raise exception 'Ordinary user unexpectedly edited Page post (rows: %, body: %)', affected, actual_body;
  end if;
 end;
-$;
+$$;
 
 select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
-do $
+do $$
 declare
  affected integer;
 begin
@@ -150,12 +150,12 @@ begin
   raise exception 'Page owner could not edit Page post (rows: %)', affected;
  end if;
 end;
-$;
+$$;
 
 
 -- Delegated admins can change Page settings, but cannot transfer ownership.
 select set_config('request.jwt.claim.sub','b2000000-0000-4000-8000-000000000002',true);
-do $
+do $$
 declare
  affected integer;
  actual_name text;
@@ -188,10 +188,10 @@ begin
   end if;
  end;
 end;
-$;
+$$;
 
 select set_config('request.jwt.claim.sub','e5000000-0000-4000-8000-000000000005',true);
-do $
+do $$
 declare
  affected integer;
  actual_name text;
@@ -203,6 +203,59 @@ begin
  where id='d4000000-0000-4000-8000-000000000004';
  if affected <> 0 or actual_name <> 'Updated by delegated admin' then
   raise exception 'Ordinary user unexpectedly changed Page settings';
+ end if;
+end;
+$$;
+
+
+-- Pinning and deleting Page posts are also restricted to Page admins.
+select set_config('request.jwt.claim.sub','b2000000-0000-4000-8000-000000000002',true);
+do $
+declare affected integer;
+begin
+ update public.page_posts set pinned=true
+ where id='f6000000-0000-4000-8000-000000000006';
+ get diagnostics affected = row_count;
+ if affected <> 1 then
+  raise exception 'Delegated Page admin could not pin a Page post';
+ end if;
+end;
+$;
+
+select set_config('request.jwt.claim.sub','e5000000-0000-4000-8000-000000000005',true);
+do $
+declare affected integer;
+actual_pinned boolean;
+begin
+ update public.page_posts set pinned=false
+ where id='f6000000-0000-4000-8000-000000000006';
+ get diagnostics affected = row_count;
+ select pinned into actual_pinned from public.page_posts
+ where id='f6000000-0000-4000-8000-000000000006';
+ if affected <> 0 or actual_pinned is distinct from true then
+  raise exception 'Ordinary user unexpectedly changed Page post pin state';
+ end if;
+ delete from public.page_posts
+ where id='f6000000-0000-4000-8000-000000000006';
+ get diagnostics affected = row_count;
+ if affected <> 0 or not exists (
+  select 1 from public.page_posts
+  where id='f6000000-0000-4000-8000-000000000006'
+ ) then
+  raise exception 'Ordinary user unexpectedly deleted a Page post';
+ end if;
+end;
+$;
+
+select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
+do $
+declare affected integer;
+begin
+ delete from public.page_posts
+ where id='f6000000-0000-4000-8000-000000000006';
+ get diagnostics affected = row_count;
+ if affected <> 1 then
+  raise exception 'Page owner could not delete a Page post';
  end if;
 end;
 $;
