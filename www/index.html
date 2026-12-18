@@ -1860,7 +1860,8 @@
                     ${p.pinned ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-bold">PINNED</span>` : ''}
                   </div>
                   <div class="flex items-center gap-1">
-                    ${canPublish ? `<button onclick="togglePinPagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-amber-500"><i class="fa-solid fa-thumbtack text-xs"></i></button>
+                    ${canPublish ? `<button onclick="editPagePost(&quot;${p.id}&quot;)" title="Edit Page post" class="w-7 h-7 rounded-full hover:bg-blue-50 text-fh-blue"><i class="fa-solid fa-pen text-xs"></i></button>
+                    <button onclick="togglePinPagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-amber-500"><i class="fa-solid fa-thumbtack text-xs"></i></button>
                     <button onclick="deletePagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-red-50 text-red-500"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
                   </div>
                 </div>
@@ -2473,6 +2474,20 @@
         showToast('Published to Page online!');
       } catch (error) { showToast(error.message || 'Could not publish Page post'); }
     }
+    async function editPagePost(id) {
+      const post = state.page.posts.find(item => item.id === id);
+      if (!post) return;
+      const updatedText = window.prompt('Edit Page post', post.text || '');
+      if (updatedText === null) return;
+      if (!updatedText.trim()) return showToast('Page post text cannot be empty');
+      if (updatedText.trim().length > 5000) return showToast('Page posts must be 5,000 characters or fewer');
+      try {
+        await window.FaceHUB.api.updatePagePost(id, updatedText);
+        await refreshPageDashboard();
+        showToast('Page post updated');
+      } catch (error) { showToast(error.message || 'Could not edit Page post'); }
+    }
+
     async function togglePinPagePost(id) {
       const post = state.page.posts.find(x => x.id === id);
       if (!post) return;
