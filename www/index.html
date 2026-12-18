@@ -1815,11 +1815,96 @@
               ${post.text ? `<p class="text-sm whitespace-pre-wrap break-words">${esc(post.text)}</p>` : ''}
               ${post.media ? renderMediaWithDataSaver(post.id, post.media) : ''}
               <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder flex items-center justify-between text-[11px] text-gray-500">
-                <span><i class="fa-solid fa-thumbs-up mr-1"></i>${post.reactionCount} · <i class="fa-regular fa-comment ml-1 mr-1"></i>${post.commentCount}</span>
+                <div class="flex items-center gap-3">
+                  <button onclick="togglePublicPagePostReaction('${post.id}')" ${pageReactionPending.has(post.id) ? 'disabled' : ''} class="font-semibold ${post.myReaction ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${post.myReaction ? 'Liked' : 'Like'} (${post.reactionCount})</button>
+                  <button onclick="togglePublicPagePostComments('${post.id}')" class="font-semibold"><i class="fa-regular fa-comment mr-1"></i>Comment (${post.commentCount})</button>
+                </div>
                 <button onclick="sharePagePost('${post.id}')" class="font-semibold text-fh-blue">Share</button>
               </div>
+              ${pageEngagementOpen.has(post.id) ? renderPagePostComments(post.id) : ''}
             </article>`).join('') : '<div class="text-center text-xs text-gray-500 py-8">This Page has not published yet.</div>'}
         </div>`;
+    }
+
+    async function refreshPublicPageEngagement(postId) {
+      const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
+      pageEngagementCache.set(postId, engagement);
+      const post = currentPublicPage?.posts.find(item => item.id === postId);
+      if (post) {
+        post.reactionCount = engagement.reactionCount;
+        post.myReaction = engagement.myReaction;
+        post.commentCount = engagement.commentCount;
+      }
+      return engagement;
+    }
+
+    async function togglePublicPagePostReaction(postId) {
+      const post = currentPublicPage?.posts.find(item => item.id === postId);
+      if (!post || pageReactionPending.has(postId)) return;
+      pageReactionPending.add(postId);
+      renderPublicPageView();
+      try {
+        await window.FaceHUB.api.setPagePostReaction(postId, 'like');
+        await refreshPublicPageEngagement(postId);
+      } catch (error) {
+        showToast(error.message || 'Could not update reaction');
+      } finally {
+        pageReactionPending.delete(postId);
+        renderPublicPageView();
+      }
+    }
+
+    async function togglePublicPagePostComments(postId) {
+      if (pageEngagementOpen.has(postId)) {
+        pageEngagementOpen.delete(postId);
+        renderPublicPageView();
+        return;
+      }
+      pageEngagementOpen.add(postId);
+      renderPublicPageView();
+      const loadToken = (pageEngagementLoadTokens.get(postId) || 0) + 1;
+      pageEngagementLoadTokens.set(postId, loadToken);
+      try {
+        await refreshPublicPageEngagement(postId);
+        if (pageEngagementLoadTokens.get(postId) === loadToken && pageEngagementOpen.has(postId)) renderPublicPageView();
+      } catch (error) {
+        pageEngagementOpen.delete(postId);
+        renderPublicPageView();
+        showToast(error.message || 'Could not load comments');
+      }
+    }
+
+    async function submitPublicPagePostComment(postId) {
+      if (pageCommentPending.has(postId)) return;
+      const input = document.getElementById('page-comment-' + postId);
+      const body = input?.value?.trim();
+      if (!body) return showToast('Write a comment first');
+      if (body.length > 3000) return showToast('Comments must be 3,000 characters or fewer');
+      pageCommentPending.add(postId);
+      try {
+        await window.FaceHUB.api.addPagePostComment(postId, body);
+        await refreshPublicPageEngagement(postId);
+        showToast('Comment added');
+      } catch (error) {
+        showToast(error.message || 'Could not add comment');
+      } finally {
+        pageCommentPending.delete(postId);
+        renderPublicPageView();
+      }
+    }
+
+    async function removePublicPagePostComment(commentId, postId) {
+      if (pageCommentDeletePending.has(commentId)) return;
+      pageCommentDeletePending.add(commentId);
+      try {
+        await window.FaceHUB.api.deletePagePostComment(commentId);
+        await refreshPublicPageEngagement(postId);
+      } catch (error) {
+        showToast(error.message || 'Could not delete comment');
+      } finally {
+        pageCommentDeletePending.delete(commentId);
+        renderPublicPageView();
+      }
     }
 
     async function togglePublicPageFollow() {
@@ -1956,11 +2041,11 @@
                 <div class="font-bold">${esc(comment.author)}</div>
                 <div class="break-words">${esc(comment.body)}</div>
               </div>
-              ${comment.isOwn ? `<button onclick="removePagePostComment('${comment.id}','${postId}')" ${pageCommentDeletePending.has(comment.id) ? 'disabled' : ''} class="text-red-500 text-[10px] disabled:opacity-50">Delete</button>` : ''}
+              ${comment.isOwn ? `<button onclick="${currentPublicPage?.posts.some(item => item.id === postId) ? 'removePublicPagePostComment' : 'removePagePostComment'}('${comment.id}','${postId}')" ${pageCommentDeletePending.has(comment.id) ? 'disabled' : ''} class="text-red-500 text-[10px] disabled:opacity-50">Delete</button>` : ''}
             </div>`).join('') : '<p class="text-[11px] text-gray-500">No comments yet. Be the first to comment.</p>'}</div>
           <div class="flex gap-2">
             <input id="page-comment-${postId}" maxlength="3000" placeholder="Write a comment…" class="min-w-0 flex-1 rounded-full bg-gray-100 dark:bg-gray-800 px-3 py-2 text-xs focus:outline-none" />
-            <button onclick="submitPagePostComment('${postId}')" ${pageCommentPending.has(postId) ? 'disabled' : ''} class="rounded-full px-3 py-2 bg-fh-blue text-white text-xs font-bold disabled:opacity-50">${pageCommentPending.has(postId) ? 'Sending…' : 'Send'}</button>
+            <button onclick="${currentPublicPage?.posts.some(item => item.id === postId) ? 'submitPublicPagePostComment' : 'submitPagePostComment'}('${postId}')" ${pageCommentPending.has(postId) ? 'disabled' : ''} class="rounded-full px-3 py-2 bg-fh-blue text-white text-xs font-bold disabled:opacity-50">${pageCommentPending.has(postId) ? 'Sending…' : 'Send'}</button>
           </div>
         </div>`;
     }
