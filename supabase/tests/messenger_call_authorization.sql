@@ -20,6 +20,17 @@ values ('e5500000-0000-4000-8000-000000000055','d4400000-0000-4000-8000-00000000
 insert into public.call_signals(call_id,sender_id,signal_type,payload)
 values ('e5500000-0000-4000-8000-000000000055','a1100000-0000-4000-8000-000000000011','offer','{"type":"offer","sdp":"test"}');
 do $test$
+declare blocked boolean := false;
+begin
+  begin
+    insert into public.call_signals(call_id,sender_id,signal_type,payload)
+    values ('e5500000-0000-4000-8000-000000000055','a1100000-0000-4000-8000-000000000011','answer','{}');
+  exception when insufficient_privilege then blocked := true;
+  end;
+  if not blocked then raise exception 'Caller was able to forge a callee answer'; end if;
+end;
+$test$;
+do $test$
 begin
  if (select count(*) from public.call_sessions) <> 1 then raise exception 'Caller cannot read own call'; end if;
  if (select count(*) from public.call_signals) <> 1 then raise exception 'Caller cannot read own call signals'; end if;
@@ -32,6 +43,19 @@ begin
  if (select count(*) from public.call_signals where call_id='e5500000-0000-4000-8000-000000000055') <> 1 then raise exception 'Callee cannot read offer'; end if;
 end;
 $test$;
+do $test$
+declare blocked boolean := false;
+begin
+  begin
+    insert into public.call_signals(call_id,sender_id,signal_type,payload)
+    values ('e5500000-0000-4000-8000-000000000055','b2200000-0000-4000-8000-000000000022','offer','{}');
+  exception when insufficient_privilege then blocked := true;
+  end;
+  if not blocked then raise exception 'Callee was able to forge a caller offer'; end if;
+end;
+$test$;
+update public.call_sessions set status='accepted', answered_at=now()
+where id='e5500000-0000-4000-8000-000000000055' and callee_id='b2200000-0000-4000-8000-000000000022';
 insert into public.call_signals(call_id,sender_id,signal_type,payload)
 values ('e5500000-0000-4000-8000-000000000055','b2200000-0000-4000-8000-000000000022','answer','{"type":"answer","sdp":"test"}');
 select set_config('request.jwt.claim.sub','c3300000-0000-4000-8000-000000000033',true);
