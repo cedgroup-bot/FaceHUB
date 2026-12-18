@@ -14,6 +14,15 @@ values
  ('e5500000-0000-4000-8000-000000000005','a1100000-0000-4000-8000-000000000001','Public test channel',true),
  ('f6600000-0000-4000-8000-000000000006','a1100000-0000-4000-8000-000000000001','Private test channel',false);
 
+-- The signing preference is persisted and only channel administrators may change it.
+do $test$
+begin
+  if (select sign_messages from public.channels where id='e5500000-0000-4000-8000-000000000005') is distinct from true then
+    raise exception 'New channels must default to signed broadcasts';
+  end if;
+end;
+$test$;
+
 insert into public.channel_members(channel_id,user_id,role)
 values
  ('e5500000-0000-4000-8000-000000000005','a1100000-0000-4000-8000-000000000001','owner'),
@@ -21,7 +30,27 @@ values
  ('e5500000-0000-4000-8000-000000000005','b2200000-0000-4000-8000-000000000002','admin');
 
 set local role authenticated;
+select set_config('request.jwt.claim.sub','a1100000-0000-4000-8000-000000000001',true);
+update public.channels set sign_messages=false where id='e5500000-0000-4000-8000-000000000005';
+do $test$
+begin
+  if (select sign_messages from public.channels where id='e5500000-0000-4000-8000-000000000005') is distinct from false then
+    raise exception 'Channel owner could not update the signing preference';
+  end if;
+end;
+$test$;
+update public.channels set sign_messages=true where id='e5500000-0000-4000-8000-000000000005';
+
 select set_config('request.jwt.claim.sub','c3300000-0000-4000-8000-000000000003',true);
+-- Subscribers must not be able to change Channel signing settings.
+update public.channels set sign_messages=false where id='e5500000-0000-4000-8000-000000000005';
+do $test$
+begin
+  if (select sign_messages from public.channels where id='e5500000-0000-4000-8000-000000000005') is distinct from true then
+    raise exception 'Subscriber unexpectedly changed Channel signing settings';
+  end if;
+end;
+$test$;
 
 -- A subscriber can join a public channel as themselves.
 insert into public.channel_members(channel_id,user_id,role)
