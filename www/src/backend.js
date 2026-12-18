@@ -1024,6 +1024,36 @@ export async function unfollowPage(pageId) {
   if (error) throw error;
 }
 
+export async function listPublicChannels() {
+  await currentFaceHubUser();
+  const { data, error } = await supabase.from('channels')
+    .select('id, name, description, handle, subscriber_count, created_at')
+    .eq('is_public', true).order('subscriber_count', { ascending: false }).limit(50);
+  if (error) throw error;
+  return data || [];
+}
+
+export async function joinPublicChannel(channelId) {
+  const user = await currentFaceHubUser();
+  const { data: channel, error: channelError } = await supabase.from('channels')
+    .select('id, is_public').eq('id', channelId).maybeSingle();
+  if (channelError) throw channelError;
+  if (!channel || !channel.is_public) throw new Error('This Channel is not publicly joinable.');
+  const { error } = await supabase.from('channel_members')
+    .insert({ channel_id: channelId, user_id: user.id, role: 'subscriber' });
+  if (error && error.code !== '23505') throw error;
+  return loadChannelDashboard(channelId);
+}
+
+export async function leaveChannel(channelId) {
+  const user = await currentFaceHubUser();
+  const { data, error } = await supabase.from('channel_members').delete()
+    .eq('channel_id', channelId).eq('user_id', user.id).select('user_id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Membership not found or the Channel owner cannot leave their own Channel.');
+  return true;
+}
+
 export async function createChannel(name, description = '', isPublic = true) {
   const user = await currentFaceHubUser();
   const cleanName = String(name || '').trim();
@@ -1043,7 +1073,7 @@ export async function loadChannelDashboard(channelId = null) {
   const { data: ownedChannels, error: listError } = await supabase.from('channels').select('id, name').eq('created_by', user.id).order('created_at', { ascending: true });
   if (listError) throw listError;
   const requestedChannelId = channelId || (ownedChannels || [])[0]?.id || '00000000-0000-0000-0000-000000000000';
-  let { data: channel, error } = await supabase.from('channels').select('id, created_by, name, description, is_public, handle, subscriber_count, created_at')
+  let { data: channel, error } = await supabase.from('channels').select('id, created_by, name, description, is_public, handle, subscriber_count, sign_messages, created_at')
     .eq('id', requestedChannelId).maybeSingle();
   if (error) throw error;
   if (!channel) {
@@ -1057,10 +1087,12 @@ export async function loadChannelDashboard(channelId = null) {
   ]);
   if (messagesError) throw messagesError;
   if (membershipError) throw membershipError;
+  let activeRole = membership?.role || null;
   if (!membership) {
     if (!channel.is_public) throw new Error('This is a private Channel. You must be invited to join.');
     const added = await supabase.from('channel_members').insert({ channel_id: channel.id, user_id: user.id, role: 'subscriber' });
     if (added.error && added.error.code !== '23505') throw added.error;
+    activeRole = 'subscriber';
   }
   const authorIds = [...new Set((messages || []).map(message => message.author_id))];
   const { data: authorProfiles, error: authorProfilesError } = authorIds.length
@@ -1087,9 +1119,9 @@ export async function loadChannelDashboard(channelId = null) {
   return {
     id: channel.id, ownedChannels: ownedChannels || [], name: channel.name, handle: channel.handle || channel.id,
     description: channel.description, isPublic: channel.is_public,
-    subscribers: [{ name: user.email || 'You', role: membership?.role || 'owner' }],
+    subscribers: [{ name: user.email || 'You', role: activeRole || 'subscriber' }],
     subscriberCount: channel.subscriber_count || 0, messages: mapped,
-    signMessages: true, silentDefault: false, role: membership?.role || 'owner'
+    signMessages: channel.sign_messages !== false, silentDefault: false, role: activeRole || 'subscriber'
   };
 }
 
@@ -1098,8 +1130,9 @@ export async function updateChannelSettings(channelId, fields) {
   if (typeof fields.name === 'string') patch.name = fields.name.trim();
   if (typeof fields.description === 'string') patch.description = fields.description.trim();
   if (typeof fields.isPublic === 'boolean') patch.is_public = fields.isPublic;
+  if (typeof fields.signMessages === 'boolean') patch.sign_messages = fields.signMessages;
   const { data, error } = await supabase.from('channels').update(patch)
-    .eq('id', channelId).select('id, name, description, is_public, handle, subscriber_count').single();
+    .eq('id', channelId).select('id, name, description, is_public, handle, subscriber_count, sign_messages').single();
   if (error) throw error;
   return data;
 }
@@ -1150,8 +1183,21 @@ export async function setChannelMessagePinned(channelId, messageId, pinned) {
 }
 
 export async function deleteChannelMessage(messageId) {
-  const { error } = await supabase.from('channel_messages').delete().eq('id', messageId);
+  const { data, error } = await supabase.from('channel_messages').delete()
+    .eq('id', messageId).select('id').maybeSingle();
   if (error) throw error;
+  if (!data) throw new Error('Broadcast not found or you do not have permission to delete it.');
+  return data;
+}
+
+export async function updateChannelMessage(messageId, body) {
+  const cleanBody = String(body || '').trim();
+  if (!cleanBody || cleanBody.length > 10000) throw new Error('Message must be between 1 and 10,000 characters.');
+  const { data, error } = await supabase.from('channel_messages').update({ body: cleanBody })
+    .eq('id', messageId).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Broadcast not found or you do not have permission to edit it.');
+  return data;
 }
 
 export function watchAuth(callback) {
