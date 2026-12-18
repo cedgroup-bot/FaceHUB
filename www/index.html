@@ -2635,7 +2635,7 @@
       const posts = await window.FaceHUB.api.loadFeed();
       const userId = window.FaceHUB.runtime.session?.user?.id;
       state.posts = posts.map(post => ({ ...post, isOwn: post.authorId === userId }));
-      state.videos = state.posts.filter(post => post.media?.type === 'video').map(post => ({
+      state.videos = state.posts.filter(post => !post.isPagePost && post.media?.type === 'video').map(post => ({
         id: post.id, author: post.author, avatar: post.avatar, caption: post.text,
         category: 'Lifestyle', url: post.media.url, authorId: post.authorId, likes: post.likes, liked: post.liked,
         shares: post.shares, reposts: post.reposts, bookmarked: post.bookmarked,
