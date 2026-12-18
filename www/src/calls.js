@@ -166,9 +166,14 @@ export async function answerCall(callId, type) {
   const { error: updateError } = await supabase.from('call_sessions').update({ status: 'accepted', answered_at: new Date().toISOString() }).eq('id', callId).eq('callee_id', user.id);
   if (updateError) throw updateError;
   active = { id: call.id, userId: user.id, role: 'callee', type: type || call.call_type };
-  showCall('Joining…');
-  await createPeerConnection();
-  await attachSignalListener();
+  try {
+    showCall('Joining…');
+    await createPeerConnection();
+    await attachSignalListener();
+  } catch (error) {
+    await finishCall('failed').catch(cleanupError => console.error('[FaceHUB] Call cleanup failed:', cleanupError));
+    throw error;
+  }
 }
 export async function finishCall(status = 'ended') {
   if (!active) return;
