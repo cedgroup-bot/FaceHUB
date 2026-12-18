@@ -106,6 +106,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     const reactions = post.post_reactions || [];
     return {
       id: post.id,
+      createdAt: post.created_at,
       author: author?.display_name || 'FaceHUB member',
       avatar: author?.avatar_url || '',
       time: new Date(post.created_at).toLocaleString(),
@@ -141,7 +142,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     if (summariesError) throw summariesError;
     const summaryById = new Map((summaries || []).map(row => [row.post_id, row]));
     pagePosts = await Promise.all((pageRows || []).map(async row => ({
-      id: row.id, isPagePost: true, pageId: row.page_id, pageName: row.pages.name,
+      id: row.id, createdAt: row.created_at, isPagePost: true, pageId: row.page_id, pageName: row.pages.name,
       author: row.pages.name, avatar: row.pages.avatar_path ? await signedSocialMedia(row.pages.avatar_path) : '',
       themeColor: row.pages.theme_color || '#1877F2', text: row.body || '',
       time: new Date(row.created_at).toLocaleString(),
