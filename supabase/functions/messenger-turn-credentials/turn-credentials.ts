@@ -20,7 +20,7 @@ export async function createTurnCredential(userId: string, secret: string, expir
 }
 
 function validIceUrl(value: string): boolean {
-  const match = /^(stun|stuns|turn|turns):([^/?#\s]+)(?:\?transport=(udp|tcp))?$/i.exec(value);
+  const match = /^(stun|stuns|turn|turns):([^/?#\\s]+)(?:\\?transport=(udp|tcp))?$/i.exec(value);
   if (!match) return false;
   const scheme = match[1].toLowerCase();
   const authority = match[2];
@@ -30,12 +30,12 @@ function validIceUrl(value: string): boolean {
   let hostname: string;
   let port: string | undefined;
   if (authority.startsWith("[")) {
-    const ipv6 = /^\[([0-9a-f:.]+)\](?::(\d+))?$/i.exec(authority);
+    const ipv6 = /^\\[([0-9a-f:.]+)\\](?::(\\d+))?$/i.exec(authority);
     if (!ipv6) return false;
     hostname = ipv6[1];
     port = ipv6[2];
   } else {
-    const host = /^([a-z0-9.-]+)(?::(\d+))?$/i.exec(authority);
+    const host = /^([a-z0-9.-]+)(?::(\\d+))?$/i.exec(authority);
     if (!host) return false;
     hostname = host[1];
     port = host[2];
@@ -53,4 +53,65 @@ export function parseIceUrls(raw: string, label: string): string[] {
     throw new Error("Invalid " + label + " configuration");
   }
   return urls;
+}
+
+/**
+ * Fetch a pre-created Metered credential's complete ICE server array.
+ * The credential API key is restricted to that TURN credential; it is still
+ * kept server-side so clients only receive the ICE servers they need.
+ */
+export async function fetchMeteredIceServers(
+  domain: string,
+  apiKey: string,
+  fetcher: typeof fetch = fetch,
+): Promise<RTCIceServer[]> {
+  if (!apiKey.trim()) throw new Error("Metered credential API key is missing");
+  const normalizedDomain = domain.trim().replace(/^https:\\/\\//i, "").replace(/\\/$/, "");
+  if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.metered\\.live$/i.test(normalizedDomain)) {
+    throw new Error("Invalid Metered domain");
+  }
+
+  const endpoint = new URL("https://" + normalizedDomain + "/api/v1/turn/credentials");
+  endpoint.searchParams.set("apiKey", apiKey);
+  const response = await fetcher(endpoint.toString(), {
+    method: "GET",
+    headers: { "Accept": "application/json" },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error("Metered TURN credential request failed (" + response.status + ")");
+  const payload: unknown = await response.json();
+  if (!Array.isArray(payload) || payload.length === 0) {
+    throw new Error("Metered returned an empty ICE server configuration");
+  }
+
+  const servers: RTCIceServer[] = [];
+  for (const entry of payload) {
+    if (!entry || typeof entry !== "object") throw new Error("Metered returned an invalid ICE server");
+    const server = entry as Record<string, unknown>;
+    const urls = typeof server.urls === "string"
+      ? [server.urls]
+      : Array.isArray(server.urls) && server.urls.every(url => typeof url === "string")
+        ? server.urls as string[]
+        : [];
+    if (!urls.length || urls.some(url => !validIceUrl(url))) {
+      throw new Error("Metered returned an invalid ICE server URL");
+    }
+    const hasTurn = urls.some(url => /^(turn|turns):/i.test(url));
+    if (hasTurn && (typeof server.username !== "string" || !server.username ||
+        typeof server.credential !== "string" || !server.credential)) {
+      throw new Error("Metered returned a TURN server without credentials");
+    }
+    servers.push({
+      urls: urls.length === 1 ? urls[0] : urls,
+      ...(typeof server.username === "string" ? { username: server.username } : {}),
+      ...(typeof server.credential === "string" ? { credential: server.credential } : {}),
+    });
+  }
+  if (!servers.some(server => {
+    const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
+    return urls.some(url => typeof url === "string" && /^(turn|turns):/i.test(url));
+  })) {
+    throw new Error("Metered returned no TURN relay servers");
+  }
+  return servers;
 }
