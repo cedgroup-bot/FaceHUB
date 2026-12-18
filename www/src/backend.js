@@ -535,7 +535,7 @@ async function currentFaceHubUser() {
   return data.user;
 }
 
-async const FACEHUB_MEDIA_MAX_BYTES = 100 * 1024 * 1024;
+const FACEHUB_MEDIA_MAX_BYTES = 100 * 1024 * 1024;
 const FACEHUB_MEDIA_TYPES = new Set([
   'image/jpeg', 'image/png', 'image/webp', 'image/avif',
   'video/mp4', 'video/webm', 'video/quicktime'
