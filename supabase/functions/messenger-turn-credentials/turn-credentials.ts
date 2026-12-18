@@ -20,7 +20,7 @@ export async function createTurnCredential(userId: string, secret: string, expir
 }
 
 function validIceUrl(value: string): boolean {
-  const match = /^(stun|stuns|turn|turns):([^/?#\\s]+)(?:\\?transport=(udp|tcp))?$/i.exec(value);
+  const match = /^(stun|stuns|turn|turns):([^/?#\s]+)(?:\?transport=(udp|tcp))?$/i.exec(value);
   if (!match) return false;
   const scheme = match[1].toLowerCase();
   const authority = match[2];
@@ -30,12 +30,12 @@ function validIceUrl(value: string): boolean {
   let hostname: string;
   let port: string | undefined;
   if (authority.startsWith("[")) {
-    const ipv6 = /^\\[([0-9a-f:.]+)\\](?::(\\d+))?$/i.exec(authority);
+    const ipv6 = /^\[([0-9a-f:.]+)\](?::(\d+))?$/i.exec(authority);
     if (!ipv6) return false;
     hostname = ipv6[1];
     port = ipv6[2];
   } else {
-    const host = /^([a-z0-9.-]+)(?::(\\d+))?$/i.exec(authority);
+    const host = /^([a-z0-9.-]+)(?::(\d+))?$/i.exec(authority);
     if (!host) return false;
     hostname = host[1];
     port = host[2];
@@ -66,8 +66,8 @@ export async function fetchMeteredIceServers(
   fetcher: typeof fetch = fetch,
 ): Promise<RTCIceServer[]> {
   if (!apiKey.trim()) throw new Error("Metered credential API key is missing");
-  const normalizedDomain = domain.trim().replace(/^https:\\/\\//i, "").replace(/\\/$/, "");
-  if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.metered\\.live$/i.test(normalizedDomain)) {
+  const normalizedDomain = domain.trim().replace(/^https:\/\//i, "").replace(/\/$/, "");
+  if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.metered\.live$/i.test(normalizedDomain)) {
     throw new Error("Invalid Metered domain");
   }
 
