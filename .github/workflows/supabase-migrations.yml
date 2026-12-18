@@ -36,10 +36,16 @@ jobs:
         with:
           version: v2.stable
 
-      - name: Check FaceHUB JavaScript syntax
+      - name: Set up Deno for Edge Function validation
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Check FaceHUB JavaScript and Edge Function syntax
         run: |
           node --check www/src/backend.js
           node --check www/src/main.js
+          deno check supabase/functions/page-media-cleanup/index.ts
 
       - name: Verify CLI and Docker
         run: |
@@ -80,6 +86,21 @@ jobs:
           set -euo pipefail
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/page_post_reposts.sql
+
+      - name: Run Page media cleanup queue authorization tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/page_media_cleanup_queue.sql
+
+      - name: Run real concurrent Page media cleanup claim race
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          bash supabase/tests/page_media_cleanup_concurrent_claims.sh
 
       - name: Stop local Supabase stack
         if: always()

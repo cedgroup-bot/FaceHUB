@@ -22,3 +22,6 @@ enabled = true
 enabled = true
 site_url = "http://localhost:3000"
 additional_redirect_urls = ["http://127.0.0.1:3000"]
+
+[functions.page-media-cleanup]
+verify_jwt = true
