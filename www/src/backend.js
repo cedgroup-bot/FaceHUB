@@ -263,7 +263,7 @@ export async function loadStories() {
   }));
 }
 
-export async function createStory(file, caption = '') {
+export async function createStory(file, caption = '', options = {}) {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
   const user = userData.user;
@@ -272,19 +272,24 @@ export async function createStory(file, caption = '') {
     throw new Error('Choose a valid photo or video for your story.');
   }
   if (file.size > 50 * 1024 * 1024) throw new Error('Story media must be 50 MB or smaller.');
+  const visibility = ['public', 'friends', 'custom'].includes(String(options.visibility || '').toLowerCase())
+    ? String(options.visibility).toLowerCase() : 'friends';
+  if (visibility === 'custom') throw new Error('Choose at least one person for the custom audience before sharing.');
   const safeName = String(file.name || 'story-media').replace(/[^a-zA-Z0-9._-]/g, '_');
   const path = `${user.id}/stories/${crypto.randomUUID()}-${safeName}`;
   const upload = await supabase.storage.from('facehub-media').upload(path, file, {
-    contentType: file.type, upsert: false
+    contentType: file.type || 'application/octet-stream', upsert: false
   });
-  if (upload.error) throw upload.error;
+  if (upload.error) throw new Error(`Story photo upload failed: ${upload.error.message}`);
   const { data, error } = await supabase.from('stories').insert({
     user_id: user.id, media_path: path, caption: String(caption || '').trim(),
+    media_type: file.type.startsWith('video/') ? 'video' : 'image',
+    visibility,
     expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
   }).select().single();
   if (error) {
     await supabase.storage.from('facehub-media').remove([path]);
-    throw error;
+    throw new Error(`Story record could not be saved: ${error.message}`);
   }
   return data;
 }
