@@ -1631,6 +1631,29 @@
       }
     }
 
+    const pageSearchFollowPending = new Set();
+
+    async function toggleDiscoveredPageFollow(pageId) {
+      const page = publicPageSearchResults.find(item => item.id === pageId);
+      if (!page || pageSearchFollowPending.has(pageId)) return;
+      const wasFollowing = !!page.isFollowing;
+      pageSearchFollowPending.add(pageId);
+      page.isFollowing = !wasFollowing;
+      page.followers = Math.max(0, page.followers + (wasFollowing ? -1 : 1));
+      rerenderPageSearchPreservingFocus();
+      try {
+        if (wasFollowing) await window.FaceHUB.api.unfollowPage(pageId);
+        else await window.FaceHUB.api.followPage(pageId);
+      } catch (error) {
+        page.isFollowing = wasFollowing;
+        page.followers = Math.max(0, page.followers + (wasFollowing ? 1 : -1));
+        showToast(error.message || 'Could not update Page follow');
+      } finally {
+        pageSearchFollowPending.delete(pageId);
+        rerenderPageSearchPreservingFocus();
+      }
+    }
+
     function renderPublicPageSearch() {
       return `
         <section class="mx-3 mt-3 rounded-2xl bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2.5">
@@ -1640,7 +1663,10 @@
             <div class="flex items-center gap-2.5 py-2 border-t border-gray-100 dark:border-fh-darkBorder">
               <div class="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0" style="background:${esc(page.themeColor)}"><i class="fa-solid fa-flag"></i></div>
               <div class="min-w-0 flex-1"><p class="font-bold text-xs truncate">${esc(page.name)}</p><p class="text-[10px] text-gray-500 truncate">${esc(page.description || 'FaceHUB Page')} · ${page.followers.toLocaleString()} followers</p></div>
-              <button onclick="openPublicPage('${page.id}')" class="px-3 py-1.5 rounded-lg bg-fh-blue text-white text-[10px] font-bold">View</button>
+              <div class="flex gap-1.5 shrink-0">
+                <button onclick="toggleDiscoveredPageFollow('${page.id}')" ${pageSearchFollowPending.has(page.id) ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg ${page.isFollowing ? 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200' : 'bg-fh-blue text-white'} text-[10px] font-bold">${pageSearchFollowPending.has(page.id) ? '…' : page.isFollowing ? 'Following' : 'Follow'}</button>
+                <button onclick="openPublicPage('${page.id}')" class="px-2.5 py-1.5 rounded-lg bg-gray-100 dark:bg-gray-700 text-[10px] font-bold">View</button>
+              </div>
             </div>`).join('') : '<p class="text-[11px] text-gray-500 py-2">No Pages found.</p>'}
         </section>`;
     }
