@@ -7,7 +7,7 @@ alter table public.stories
   add column if not exists background text not null default '',
   add column if not exists visibility text not null default 'friends'
     check (visibility in ('public','friends','custom')),
-  add column if not exists archived_at timestamptz;
+  add column if not exists archived_at timestamptz,
   add column if not exists caption_x numeric not null default 50 check (caption_x between 0 and 100),
   add column if not exists caption_y numeric not null default 82 check (caption_y between 0 and 100);
 
@@ -59,7 +59,7 @@ as $
     select 1 from public.stories s
     where s.id = target_story_id and s.user_id = (select auth.uid())
   );
-$$;
+$;
 
 create or replace function private.can_view_story(target_story_id uuid)
 returns boolean
