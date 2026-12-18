@@ -152,5 +152,60 @@ begin
 end;
 $;
 
+
+-- Delegated admins can change Page settings, but cannot transfer ownership.
+select set_config('request.jwt.claim.sub','b2000000-0000-4000-8000-000000000002',true);
+do $
+declare
+ affected integer;
+ actual_name text;
+begin
+ update public.pages
+ set name='Updated by delegated admin',
+     description='Admin-managed description',
+     theme_color='#123456'
+ where id='d4000000-0000-4000-8000-000000000004';
+ get diagnostics affected = row_count;
+ if affected <> 1 then
+  raise exception 'Delegated Page admin could not update Page settings (rows: %)', affected;
+ end if;
+ select name into actual_name from public.pages
+ where id='d4000000-0000-4000-8000-000000000004';
+ if actual_name <> 'Updated by delegated admin' then
+  raise exception 'Page settings did not persist after reload-style read';
+ end if;
+
+ begin
+  update public.pages
+  set created_by='b2000000-0000-4000-8000-000000000002'
+  where id='d4000000-0000-4000-8000-000000000004';
+  raise exception 'Delegated admin unexpectedly transferred Page ownership';
+ exception when raise_exception then
+  if (select created_by from public.pages
+      where id='d4000000-0000-4000-8000-000000000004')
+     <> 'a1000000-0000-4000-8000-000000000001'::uuid then
+    raise exception 'Page creator changed despite ownership protection';
+  end if;
+ end;
+end;
+$;
+
+select set_config('request.jwt.claim.sub','e5000000-0000-4000-8000-000000000005',true);
+do $
+declare
+ affected integer;
+ actual_name text;
+begin
+ update public.pages set name='Unauthorized Page rename'
+ where id='d4000000-0000-4000-8000-000000000004';
+ get diagnostics affected = row_count;
+ select name into actual_name from public.pages
+ where id='d4000000-0000-4000-8000-000000000004';
+ if affected <> 0 or actual_name <> 'Updated by delegated admin' then
+  raise exception 'Ordinary user unexpectedly changed Page settings';
+ end if;
+end;
+$;
+
 reset role;
 rollback;
