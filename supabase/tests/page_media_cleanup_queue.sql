@@ -140,7 +140,7 @@ select set_config('request.jwt.claim.sub', 'a1000000-0000-4000-8000-000000000011
 
 select public.facehub_enqueue_page_media_cleanup(
   'c3000000-0000-4000-8000-000000000033',
-  'a1000000-0000-4000-8000-000000000033/pages/c3000000-0000-4000-8000-000000000033/failed-insert.jpg'
+  'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/failed-insert.jpg'
 );
 
 reset role;
@@ -149,13 +149,13 @@ reset role;
 -- the retry budget, while completed jobs remain completed.
 update public.page_media_cleanup_jobs
 set status = 'dead', attempts = 5, last_error = 'simulated exhausted job'
-where storage_path = 'a1000000-0000-4000-8000-000000000033/pages/c3000000-0000-4000-8000-000000000033/failed-insert.jpg';
+where storage_path = 'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/failed-insert.jpg';
 
 set local role authenticated;
-select set_config('request.jwt.claim.sub', 'a1000000-0000-4000-8000-000000000033', true);
+select set_config('request.jwt.claim.sub', 'a1000000-0000-4000-8000-000000000011', true);
 select public.facehub_enqueue_page_media_cleanup(
   'c3000000-0000-4000-8000-000000000033',
-  'a1000000-0000-4000-8000-000000000033/pages/c3000000-0000-4000-8000-000000000033/failed-insert.jpg'
+  'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/failed-insert.jpg'
 );
 reset role;
 
@@ -163,7 +163,7 @@ do $
 begin
   if not exists (
     select 1 from public.page_media_cleanup_jobs
-    where storage_path = 'a1000000-0000-4000-8000-000000000033/pages/c3000000-0000-4000-8000-000000000033/failed-insert.jpg'
+    where storage_path = 'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/failed-insert.jpg'
       and status = 'pending'
       and attempts = 0
       and claimed_at is null
