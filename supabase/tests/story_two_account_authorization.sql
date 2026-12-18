@@ -44,7 +44,7 @@ do $test$ declare denied boolean:=false; begin
  begin
    insert into public.stories(user_id,media_path,media_type,text_content,background,visibility)
    values('a1110000-0000-4000-8000-000000000001',null,'text',null,'linear-gradient(135deg,#1877f2,#6d28d9)','friends');
- exception when check_violation then denied:=true; end;
+ exception when check_violation or not_null_violation then denied:=true; end;
  if not denied then raise exception 'Text Story with NULL content was accepted'; end if;
  denied:=false;
  begin
