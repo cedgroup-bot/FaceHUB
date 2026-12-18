@@ -45,6 +45,7 @@ jobs:
         run: |
           node --check www/src/backend.js
           node --check www/src/main.js
+          node --check www/friends-system.js
           node --check www/src/calls.js
           deno check supabase/functions/page-media-cleanup/index.ts
 
