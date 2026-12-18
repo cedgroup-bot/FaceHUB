@@ -45,6 +45,7 @@ jobs:
         run: |
           node --check www/src/backend.js
           node --check www/src/main.js
+          node --check www/src/calls.js
           deno check supabase/functions/page-media-cleanup/index.ts
 
       - name: Verify CLI and Docker
@@ -62,6 +63,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes postgresql-client
+
+      - name: Run Messenger call signaling authorization tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/messenger_call_authorization.sql
 
       - name: Run Channel authorization and owner protection tests
         env:
