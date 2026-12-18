@@ -54,18 +54,18 @@ create or replace function private.is_story_owner(target_story_id uuid)
 returns boolean
 language sql stable security definer
 set search_path = pg_catalog, public, auth
-as $
+as $$
   select exists (
     select 1 from public.stories s
     where s.id = target_story_id and s.user_id = (select auth.uid())
   );
-$;
+$$;
 
 create or replace function private.can_view_story(target_story_id uuid)
 returns boolean
 language sql stable security definer
 set search_path = pg_catalog, public, auth, private
-as $
+as $$
   select exists (
     select 1 from public.stories s
     where s.id = target_story_id and (
@@ -82,7 +82,7 @@ as $
       ))
     )
   );
-$;
+$$;
 
 -- No PUBLIC/anon execution; authenticated callers need these only for RLS.
 revoke all on function private.is_story_owner(uuid) from public, anon, authenticated;
