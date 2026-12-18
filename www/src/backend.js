@@ -569,7 +569,7 @@ export async function loadPageDashboard(pageId = null) {
     id: page.id, createdBy: page.created_by, ownedPages: ownedPages || [], name: page.name, bio: page.description, themeColor: page.theme_color,
     avatar: page.avatar_path ? await signedSocialMedia(page.avatar_path) : '', cover: page.cover_path ? await signedSocialMedia(page.cover_path) : '',
     followers: page.follower_count || 0, reach: [0,0,0,0,0,0,0],
-    roles: [{ name: user.email || 'You', role: membership?.role || (channel.created_by === user.id ? 'owner' : 'subscriber') }],
+    roles: [{ name: user.email || 'You', role: membership?.role || (page.created_by === user.id ? 'owner' : 'subscriber') }],
     posts: mappedPosts, isFollowing: !!followed
   };
 }
