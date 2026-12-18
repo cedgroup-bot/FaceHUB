@@ -41,13 +41,13 @@ begin
   end;
   if not blocked then raise exception 'Same-owner duplicate Channel name was accepted'; end if;
 
-  -- A different account may legitimately use the same display name.
-  insert into public.pages(created_by,name)
-  values ('b9200000-0000-4000-8000-000000000092','Unique Page');
+  -- Same-owner duplicate attempts are rejected even when case/spacing differs.
 end;
 $test$;
 
 select set_config('request.jwt.claim.sub','b9200000-0000-4000-8000-000000000092',true);
+insert into public.pages(created_by,name)
+values ('b9200000-0000-4000-8000-000000000092','Unique Page');
 do $test$
 begin
   if not exists (select 1 from public.channels where id='e9500000-0000-4000-8000-000000000095') then
