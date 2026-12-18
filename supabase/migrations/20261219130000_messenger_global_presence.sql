@@ -10,6 +10,7 @@ using (
   and realtime.topic() = 'facehub:messenger:presence'
   and (select auth.uid()) is not null
   and coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false) = false
+  and realtime.messages.payload ->> 'user_id' = (select auth.uid())::text
 );
 
 drop policy if exists "FaceHUB users can publish Messenger presence" on realtime.messages;
