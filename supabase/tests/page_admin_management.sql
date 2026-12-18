@@ -5,7 +5,8 @@ insert into auth.users (id,aud,role,email,encrypted_password,email_confirmed_at,
 values
  ('a1000000-0000-4000-8000-000000000001','authenticated','authenticated','page-admin-owner@example.invalid','',now(),now(),now()),
  ('b2000000-0000-4000-8000-000000000002','authenticated','authenticated','page-admin-one@example.invalid','',now(),now(),now()),
- ('c3000000-0000-4000-8000-000000000003','authenticated','authenticated','page-admin-two@example.invalid','',now(),now(),now())
+ ('c3000000-0000-4000-8000-000000000003','authenticated','authenticated','page-admin-two@example.invalid','',now(),now(),now()),
+ ('e5000000-0000-4000-8000-000000000005','authenticated','authenticated','page-ordinary-user@example.invalid','',now(),now(),now())
 on conflict (id) do nothing;
 insert into public.pages(id,created_by,name)
 values ('d4000000-0000-4000-8000-000000000004','a1000000-0000-4000-8000-000000000001','Admin delegation test');
@@ -56,6 +57,33 @@ begin
  ) then raise exception 'Owner could not revoke delegated admin'; end if;
 end;
 $$;
+
+
+-- Admins can publish as the Page for free; ordinary users cannot.
+select set_config('request.jwt.claim.sub','b2000000-0000-4000-8000-000000000002',true);
+insert into public.page_posts(id,page_id,author_id,body)
+values (
+ 'f6000000-0000-4000-8000-000000000006',
+ 'd4000000-0000-4000-8000-000000000004',
+ 'b2000000-0000-4000-8000-000000000002',
+ 'Published by delegated Page admin'
+);
+
+select set_config('request.jwt.claim.sub','e5000000-0000-4000-8000-000000000005',true);
+do $
+begin
+ begin
+  insert into public.page_posts(page_id,author_id,body)
+  values (
+   'd4000000-0000-4000-8000-000000000004',
+   'e5000000-0000-4000-8000-000000000005',
+   'Unauthorized ordinary-user Page post'
+  );
+  raise exception 'Ordinary user unexpectedly published as the Page';
+ exception when insufficient_privilege then null;
+ end;
+end;
+$;
 
 -- The owner cannot accidentally remove the only owner membership directly.
 select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
