@@ -1685,6 +1685,7 @@
       try {
         if (wasFollowing) await window.FaceHUB.api.unfollowPage(pageId);
         else await window.FaceHUB.api.followPage(pageId);
+        followedPages = await window.FaceHUB.api.loadFollowedPages();
       } catch (error) {
         page.isFollowing = wasFollowing;
         page.followers = Math.max(0, page.followers + (wasFollowing ? 1 : -1));
