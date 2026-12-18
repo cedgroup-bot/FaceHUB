@@ -38,7 +38,7 @@ jobs:
           const fs = require('fs');
           const file = 'android/app/src/main/AndroidManifest.xml';
           let xml = fs.readFileSync(file, 'utf8');
-          const activity = xml.match(/<activity\\b[^>]*android:name="[^"]*MainActivity"[^>]*>[\\s\\S]*?<\\/activity>/);
+          const activity = xml.match(/<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*>[\s\S]*?<\/activity>/);
           if (!activity) throw new Error('Could not find Capacitor MainActivity in AndroidManifest.xml');
           if (activity[0].includes('android:scheme="facehub"')) {
             console.log('FaceHUB deep-link intent filter already exists.');
@@ -50,8 +50,8 @@ jobs:
               '                <category android:name="android.intent.category.BROWSABLE" />',
               '                <data android:scheme="facehub" android:host="page-post" />',
               '            </intent-filter>'
-            ].join('\\n');
-            xml = xml.replace(activity[0], activity[0].replace('</activity>', filter + '\\n        </activity>'));
+            ].join('\n');
+            xml = xml.replace(activity[0], activity[0].replace('</activity>', filter + '\n        </activity>'));
             fs.writeFileSync(file, xml);
             console.log('Registered facehub://page-post/{post-id}.');
           }
