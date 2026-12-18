@@ -1297,7 +1297,7 @@
       const targetSelect = document.getElementById('repost-target');
       const canChoosePage = source === 'page' || !!item.isPagePost;
       targetSelect.innerHTML = '<option value="">Your personal Feed</option>' +
-        (canChoosePage ? (state.page.ownedPages || []).map(page =>
+        (canChoosePage ? (state.page.ownedPages || []).filter(page => ['owner','admin'].includes(page.role)).map(page =>
           '<option value="' + esc(page.id) + '">' + esc(page.name) + '</option>'
         ).join('') : '');
       targetSelect.closest('label').classList.toggle('hidden', !canChoosePage);
