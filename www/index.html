@@ -1597,6 +1597,47 @@
     let publicPageSearchResults = [];
     let publicPageSearchToken = 0;
     let publicPageSearchText = '';
+    let followedPages = [];
+    const followedPagePending = new Set();
+
+    async function refreshFollowedPages() {
+      followedPages = await window.FaceHUB.api.loadFollowedPages();
+      renderPageView();
+    }
+
+    async function toggleFollowedPage(pageId) {
+      if (followedPagePending.has(pageId)) return;
+      const page = followedPages.find(item => item.id === pageId);
+      if (!page) return;
+      followedPagePending.add(pageId);
+      const previous = [...followedPages];
+      followedPages = followedPages.filter(item => item.id !== pageId);
+      renderPageView();
+      try {
+        await window.FaceHUB.api.unfollowPage(pageId);
+        showToast('Page unfollowed');
+      } catch (error) {
+        followedPages = previous;
+        showToast(error.message || 'Could not unfollow Page');
+      } finally {
+        followedPagePending.delete(pageId);
+        renderPageView();
+      }
+    }
+
+    function renderFollowedPages() {
+      return `
+        <section class="mx-3 mt-3 rounded-2xl bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2">
+          <div class="flex items-center justify-between"><div><h3 class="font-extrabold text-sm">Pages You Follow</h3><p class="text-[11px] text-gray-500">Quick access to Pages in your feed.</p></div><button onclick="refreshFollowedPages()" class="text-fh-blue text-[11px] font-bold">Refresh</button></div>
+          ${followedPages.length ? followedPages.map(page => `
+            <div class="flex items-center gap-2.5 py-2 border-t border-gray-100 dark:border-fh-darkBorder">
+              <div class="w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0" style="background:${esc(page.themeColor)}"><i class="fa-solid fa-flag"></i></div>
+              <div class="min-w-0 flex-1"><p class="font-bold text-xs truncate">${esc(page.name)}</p><p class="text-[10px] text-gray-500 truncate">${esc(page.description || 'FaceHUB Page')} · ${page.followers.toLocaleString()} followers</p></div>
+              <button onclick="openPublicPage('${page.id}')" class="px-2.5 py-1.5 rounded-lg bg-gray-100 dark:bg-gray-700 text-[10px] font-bold">View</button>
+              <button onclick="toggleFollowedPage('${page.id}')" ${followedPagePending.has(page.id) ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg text-red-500 text-[10px] font-bold disabled:opacity-50">${followedPagePending.has(page.id) ? '…' : 'Unfollow'}</button>
+            </div>`).join('') : '<p class="text-[11px] text-gray-500 py-2">You are not following any Pages yet. Find one in Discover Pages above.</p>'}
+        </section>`;
+    }
 
     function rerenderPageSearchPreservingFocus() {
       const input = document.querySelector('#menu-sub-page input[placeholder="Search Page names…"]');
@@ -1674,7 +1715,7 @@
     function renderPageView() {
       const pg = state.page;
       if (!pg.id) {
-        document.getElementById('menu-sub-page').innerHTML = `${subHeader('Pages')}${renderPublicPageSearch()}<div class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-6 text-center space-y-3"><p class="font-bold text-sm">No Pages yet</p><p class="text-xs text-gray-500">Create your first Page to publish as a creator or business.</p><button onclick="createAnotherPage()" class="px-4 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">Create Page</button></div>`;
+        document.getElementById('menu-sub-page').innerHTML = `${subHeader('Pages')}${renderPublicPageSearch()}${renderFollowedPages()}<div class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-6 text-center space-y-3"><p class="font-bold text-sm">No Pages yet</p><p class="text-xs text-gray-500">Create your first Page to publish as a creator or business.</p><button onclick="createAnotherPage()" class="px-4 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">Create Page</button></div>`;
         return;
       }
       const canPublish = ['owner','admin'].includes(pg.role);
@@ -1755,6 +1796,7 @@
       document.getElementById('menu-sub-page').innerHTML = `
         ${subHeader('Page Dashboard')}
         ${renderPublicPageSearch()}
+        ${renderFollowedPages()}
         <div class="flex items-center gap-2 bg-white dark:bg-fh-darkCard p-3"><select class="flex-1 min-w-0 rounded-xl bg-gray-100 dark:bg-gray-800 p-2 text-xs" onchange="refreshPageDashboard(this.value)">${(pg.ownedPages||[]).map(p=>`<option value="${p.id}" ${p.id===pg.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select><button onclick="openPublicPage('${pg.id}')" class="px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-700 text-xs font-bold">View</button><button onclick="sharePublicPage('${pg.id}','${esc(pg.name)}')" class="px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-700 text-xs font-bold"><i class="fa-solid fa-share-nodes"></i></button><button onclick="createAnotherPage()" class="px-3 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">+ Create Page</button></div>
         <div class="bg-white dark:bg-fh-darkCard">
           <div class="relative h-36 bg-gray-200 dark:bg-gray-800">
@@ -2665,6 +2707,7 @@
       });
       await safeLoad('Conversations', () => faceHubLoadConversations(), null);
       await safeLoad('Pages', () => window.FaceHUB.api.loadPageDashboard(), value => { state.page = value; });
+      await safeLoad('Followed Pages', () => window.FaceHUB.api.loadFollowedPages(), value => { followedPages = value; });
       await safeLoad('Channels', () => window.FaceHUB.api.loadChannelDashboard(), value => { state.channel = value; });
       if (!stillCurrent()) return;
       renderStories();
