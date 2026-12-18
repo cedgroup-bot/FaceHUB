@@ -1289,7 +1289,7 @@
       let item = null;
       if (source === 'feed') item = state.posts.find(x => x.id === id);
       if (source === 'video') item = state.videos.find(x => x.id === id);
-      if (source === 'page') item = state.page.posts.find(x => x.id === id);
+      if (source === 'page') item = state.page.posts.find(x => x.id === id) || currentPublicPage?.posts.find(x => x.id === id);
       if (source === 'channel') item = state.channel.messages.find(x => x.id === id);
       if (!item) return;
       repostCtx = { source, id, item };
@@ -1301,7 +1301,7 @@
           '<option value="' + esc(page.id) + '">' + esc(page.name) + '</option>'
         ).join('') : '');
       targetSelect.closest('label').classList.toggle('hidden', !canChoosePage);
-      const author = source === 'page' ? state.page.name : (source === 'channel' ? state.channel.name : item.author);
+      const author = source === 'page' ? (currentPublicPage?.posts.some(post => post.id === id) ? currentPublicPage.name : state.page.name) : (source === 'channel' ? state.channel.name : item.author);
       const text = item.text || item.caption || item.question || '';
       document.getElementById('repost-preview-card').innerHTML = `<p class="font-bold">${esc(author)}</p><p class="text-gray-600 dark:text-gray-400 truncate">${esc(text)}</p>`;
       document.getElementById('repost-modal').classList.remove('hidden');
