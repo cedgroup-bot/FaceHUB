@@ -32,6 +32,30 @@ create table if not exists public.blocked_users (
 );
 create index if not exists blocked_users_blocked_id on public.blocked_users(blocked_id);
 
+create or replace function public.facehub_guard_friend_request_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+begin
+  if exists (
+    select 1 from public.blocked_users b
+    where (b.blocker_id = new.requester_id and b.blocked_id = new.recipient_id)
+       or (b.blocker_id = new.recipient_id and b.blocked_id = new.requester_id)
+  ) then
+    raise exception 'This person is unavailable';
+  end if;
+  return new;
+end;
+$;
+
+revoke all on function public.facehub_guard_friend_request_insert() from public, anon, authenticated;
+drop trigger if exists facehub_guard_friend_request_insert on public.friend_requests;
+create trigger facehub_guard_friend_request_insert
+before insert on public.friend_requests
+for each row execute function public.facehub_guard_friend_request_insert();
+
 create or replace function public.facehub_guard_friend_request_update()
 returns trigger
 language plpgsql
@@ -45,12 +69,17 @@ begin
     raise exception 'Only pending friend requests can be changed';
   end if;
   if (select auth.uid()) = old.recipient_id then
-    if new.status not in ('accepted','declined') then
+    if old.status = 'pending' and new.status not in ('accepted','declined') then
       raise exception 'Recipients may only accept or decline requests';
     end if;
+    if old.status in ('accepted','declined') and not (
+      new.status = 'pending' and old.responded_at > now() - interval '10 seconds'
+    ) then
+      raise exception 'This request can no longer be restored';
+    end if;
   elsif (select auth.uid()) = old.requester_id then
-    if new.status <> 'cancelled' then
-      raise exception 'Requesters may only cancel their requests';
+    if old.status <> 'pending' or new.status <> 'cancelled' then
+      raise exception 'Requesters may only cancel pending requests';
     end if;
   else
     raise exception 'Not allowed to change this friend request';
@@ -80,11 +109,6 @@ on public.friend_requests for insert to authenticated
 with check (
   (select auth.uid()) = requester_id
   and requester_id <> recipient_id
-  and not exists (
-    select 1 from public.blocked_users b
-    where (b.blocker_id = requester_id and b.blocked_id = recipient_id)
-       or (b.blocker_id = recipient_id and b.blocked_id = requester_id)
-  )
 );
 
 drop policy if exists "Participants can respond to friend requests" on public.friend_requests;
