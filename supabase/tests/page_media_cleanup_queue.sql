@@ -1,6 +1,6 @@
 begin;
 
-do $
+do $$
 begin
   if to_regclass('public.page_media_cleanup_jobs') is null then
     raise exception 'Apply the Page media cleanup queue migration before running this test';
@@ -25,7 +25,7 @@ begin
     raise exception 'Cleanup jobs must support the exhausted dead-letter state';
   end if;
 end;
-$;
+$$;
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password,
@@ -159,7 +159,7 @@ select public.facehub_enqueue_page_media_cleanup(
 );
 reset role;
 
-do $
+do $$
 begin
   if not exists (
     select 1 from public.page_media_cleanup_jobs
@@ -172,6 +172,6 @@ begin
     raise exception 'Re-enqueueing an exhausted job must reset its retry budget';
   end if;
 end;
-$;
+$$;
 
 rollback;
