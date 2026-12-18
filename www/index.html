@@ -81,6 +81,7 @@
           <button id="clear-search-btn" onclick="clearGlobalSearch()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs"><i class="fa-solid fa-xmark"></i></button>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
+          <button id="identity-switcher-btn" onclick="openIdentitySwitcher()" title="Switch identity" class="h-8 px-2 rounded-full bg-blue-50 dark:bg-blue-900/30 text-fh-blue flex items-center gap-1.5 text-[10px] font-bold"><i class="fa-solid fa-user-circle"></i><span id="active-identity-label">Profile</span><i class="fa-solid fa-chevron-down text-[9px]"></i></button>
           <button onclick="toggleTheme()" title="Toggle Theme" class="w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-gray-600 dark:text-amber-400 hover:opacity-80 transition">
             <i id="theme-icon" class="fa-solid fa-moon text-xs"></i>
           </button>
@@ -1579,6 +1580,90 @@
       document.getElementById('menu-home').classList.remove('hidden');
     }
 
+    // A Page identity is a posting context, not a separate authenticated account.
+    let activeIdentity = { type: 'profile', pageId: null, pageName: '' };
+    function identityStorageKey(userId) { return userId ? 'facehub_active_identity_' + userId : ''; }
+    function saveActiveIdentity() {
+      const userId = window.FaceHUB?.runtime?.session?.user?.id;
+      if (!userId) return;
+      try {
+        const key = identityStorageKey(userId);
+        if (activeIdentity.type === 'page' && activeIdentity.pageId) localStorage.setItem(key, JSON.stringify({ type: 'page', pageId: activeIdentity.pageId }));
+        else localStorage.removeItem(key);
+      } catch (error) { console.warn('[FaceHUB] Identity preference could not be saved:', error); }
+    }
+    function restoreActiveIdentity(userId) {
+      activeIdentity = { type: 'profile', pageId: null, pageName: '' };
+      if (!userId) return;
+      try {
+        const saved = JSON.parse(localStorage.getItem(identityStorageKey(userId)) || 'null');
+        if (saved?.type === 'page' && typeof saved.pageId === 'string') activeIdentity = { type: 'page', pageId: saved.pageId, pageName: '' };
+      } catch (error) { localStorage.removeItem(identityStorageKey(userId)); }
+    }
+    function renderActiveIdentity() {
+      const label = document.getElementById('active-identity-label');
+      const button = document.getElementById('identity-switcher-btn');
+      if (label) label.textContent = activeIdentity.type === 'page' ? (activeIdentity.pageName || 'Page') : 'Profile';
+      if (button) button.title = activeIdentity.type === 'page' ? 'Posting identity: ' + (activeIdentity.pageName || 'Page') : 'Posting identity: Personal profile';
+      const composer = document.getElementById('feed-composer-text');
+      if (composer) composer.placeholder = activeIdentity.type === 'page' ? 'You selected a Page. Publish from the Page dashboard to keep attribution correct.' : "What's on your mind?";
+      const publish = document.querySelector('button[onclick="publishFeedPost()"]');
+      if (publish) publish.disabled = activeIdentity.type === 'page';
+    }
+    async function openIdentitySwitcher() {
+      const session = window.FaceHUB?.runtime?.session;
+      if (!session?.user?.id) return showToast('Sign in to switch identities.');
+      let pages = [];
+      try {
+        const dashboard = await window.FaceHUB.api.loadPageDashboard();
+        pages = dashboard.ownedPages || [];
+        if (activeIdentity.type === 'page' && !pages.some(page => page.id === activeIdentity.pageId)) {
+          activeIdentity = { type: 'profile', pageId: null, pageName: '' };
+          saveActiveIdentity();
+        }
+      } catch (error) { console.warn('[FaceHUB] Managed Pages could not be loaded:', error); }
+      let modal = document.getElementById('identity-switcher-modal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'identity-switcher-modal';
+        modal.className = 'hidden fixed inset-0 z-[100] bg-black/60 flex items-end sm:items-center justify-center p-3';
+        modal.innerHTML = '<div class="w-full max-w-sm rounded-2xl bg-white dark:bg-fh-darkCard p-4 space-y-3 shadow-2xl"><div class="flex items-center justify-between"><h3 class="font-extrabold text-base">Switch identity</h3><button onclick="closeIdentitySwitcher()" class="w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-800"><i class="fa-solid fa-xmark"></i></button></div><div id="identity-switcher-options" class="space-y-2"></div><p class="text-[10px] text-gray-500">Your login and account permissions stay the same. Page access is checked by the server.</p></div>';
+        document.body.appendChild(modal);
+      }
+      const profileActive = activeIdentity.type === 'profile';
+      let html = '<button onclick="selectProfileIdentity()" class="w-full flex items-center gap-3 p-3 rounded-xl border ' + (profileActive ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20' : 'border-gray-200 dark:border-gray-700') + ' text-left"><img src="' + esc(state.profile.avatar || DEFAULT_AVATAR) + '" class="w-10 h-10 rounded-full object-cover"><span class="flex-1 min-w-0"><b class="block text-sm truncate">' + esc(state.profile.name || 'Personal profile') + '</b><small class="text-gray-500">Personal profile</small></span>' + (profileActive ? '<i class="fa-solid fa-check text-blue-600"></i>' : '') + '</button>';
+      if (pages.length) {
+        html += pages.map(page => {
+          const selected = activeIdentity.type === 'page' && activeIdentity.pageId === page.id;
+          return '<button onclick="selectPageIdentity(' + JSON.stringify(page.id) + ')" class="w-full flex items-center gap-3 p-3 rounded-xl border ' + (selected ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20' : 'border-gray-200 dark:border-gray-700') + ' text-left"><span class="w-10 h-10 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-600 flex items-center justify-center"><i class="fa-solid fa-flag"></i></span><span class="flex-1 min-w-0"><b class="block text-sm truncate">' + esc(page.name) + '</b><small class="text-gray-500">Page identity</small></span>' + (selected ? '<i class="fa-solid fa-check text-blue-600"></i>' : '') + '</button>';
+        }).join('');
+      } else html += '<p class="text-xs text-gray-500 p-3">No managed Pages yet. Create one from Menu → Page.</p>';
+      document.getElementById('identity-switcher-options').innerHTML = html;
+      modal.classList.remove('hidden');
+    }
+    function closeIdentitySwitcher() { document.getElementById('identity-switcher-modal')?.classList.add('hidden'); }
+    function selectProfileIdentity() {
+      activeIdentity = { type: 'profile', pageId: null, pageName: '' };
+      saveActiveIdentity(); renderActiveIdentity(); closeIdentitySwitcher();
+      showToast('Personal profile selected');
+    }
+    async function selectPageIdentity(pageId) {
+      closeIdentitySwitcher();
+      try {
+        const page = await window.FaceHUB.api.loadPageDashboard(pageId);
+        if (!page?.id) throw new Error('You no longer have access to this Page.');
+        activeIdentity = { type: 'page', pageId: page.id, pageName: page.name };
+        state.page = page;
+        saveActiveIdentity(); renderActiveIdentity();
+        openMenuSub('page');
+        showToast('Posting identity: ' + page.name);
+      } catch (error) {
+        activeIdentity = { type: 'profile', pageId: null, pageName: '' };
+        saveActiveIdentity(); renderActiveIdentity();
+        showToast(error.message || 'Could not switch to this Page');
+      }
+    }
+
     function openMenuSub(sub, opt) {
       if (activeTab !== 'menu') switchTab('menu');
       document.getElementById('menu-home').classList.add('hidden');
@@ -2435,12 +2520,16 @@
       const userId = session?.user?.id || null;
       if (faceHubActiveSessionId === userId) return;
       faceHubActiveSessionId = userId;
+      restoreActiveIdentity(userId);
+      renderActiveIdentity();
       const generation = ++faceHubSessionGeneration;
       state.loggedIn = !!session;
       if (window.FaceHUB?.runtime) window.FaceHUB.runtime.session = session || null;
       const login = document.getElementById('login-screen');
 
       if (!session) {
+        activeIdentity = { type: 'profile', pageId: null, pageName: '' };
+        renderActiveIdentity();
         if (login) login.classList.remove('hidden');
         state.posts = [];
         state.videos = [];
@@ -2473,6 +2562,7 @@
         state.profile.hometown = profile.hometown || '';
         state.profile.relationship = profile.relationship || '';
         state.profile.joined = profile.created_at ? new Date(profile.created_at).toLocaleDateString() : '';
+        renderActiveIdentity();
       } catch (profileError) {
         console.error('[FaceHUB] Profile load failed after authentication:', profileError);
         state.profile.name = user.user_metadata?.display_name || user.email?.split('@')[0] || 'FaceHUB member';
