@@ -81,3 +81,70 @@ do $$ begin
   alter publication supabase_realtime add table public.call_signals;
 exception when duplicate_object then null;
 end $$;
+
+-- Enforce legal call-state transitions and signaling roles at the database boundary.
+create or replace function public.facehub_validate_call_session_update()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare actor uuid := auth.uid();
+begin
+  if new.caller_id <> old.caller_id or new.callee_id <> old.callee_id
+     or new.conversation_id <> old.conversation_id or new.call_type <> old.call_type then
+    raise insufficient_privilege using message = 'Call identity fields are immutable';
+  end if;
+  if new.status is distinct from old.status then
+    if new.status = 'accepted' and actor = old.callee_id and old.status = 'ringing' then
+      null;
+    elsif new.status in ('declined','missed') and actor = old.callee_id and old.status = 'ringing' then
+      null;
+    elsif new.status = 'ended' and actor in (old.caller_id, old.callee_id) and old.status in ('ringing','accepted') then
+      null;
+    elsif new.status = 'failed' and actor in (old.caller_id, old.callee_id) and old.status in ('ringing','accepted') then
+      null;
+    else
+      raise insufficient_privilege using message = 'Invalid call status transition for this participant';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists facehub_validate_call_session_update on public.call_sessions;
+create trigger facehub_validate_call_session_update
+before update on public.call_sessions
+for each row execute function public.facehub_validate_call_session_update();
+
+create or replace function public.facehub_validate_call_signal()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare c public.call_sessions%rowtype;
+declare actor uuid := auth.uid();
+begin
+  if actor is null or new.sender_id <> actor then
+    raise insufficient_privilege using message = 'Call signal sender must match the signed-in user';
+  end if;
+  select * into c from public.call_sessions where id = new.call_id for update;
+  if not found or actor not in (c.caller_id, c.callee_id) then
+    raise insufficient_privilege using message = 'Only call participants may signal';
+  end if;
+  if new.signal_type = 'offer' and (actor <> c.caller_id or c.status <> 'ringing') then
+    raise insufficient_privilege using message = 'Only the caller may send an offer while ringing';
+  elsif new.signal_type = 'answer' and (actor <> c.callee_id or c.status <> 'accepted') then
+    raise insufficient_privilege using message = 'Only the callee may answer an accepted call';
+  elsif new.signal_type = 'decline' and (actor <> c.callee_id or c.status <> 'ringing') then
+    raise insufficient_privilege using message = 'Only the callee may decline a ringing call';
+  elsif new.signal_type = 'ice' and c.status not in ('ringing','accepted') then
+    raise insufficient_privilege using message = 'ICE candidates are only valid during an active call setup';
+  elsif new.signal_type = 'end' and c.status not in ('ringing','accepted') then
+    raise insufficient_privilege using message = 'End signals are only valid during an active call';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists facehub_validate_call_signal on public.call_signals;
+create trigger facehub_validate_call_signal
+before insert on public.call_signals
+for each row execute function public.facehub_validate_call_signal();
