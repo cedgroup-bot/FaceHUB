@@ -11,6 +11,7 @@ on:
     branches: [feat/page-post-reactions-comments]
     paths:
       - "supabase/**"
+      - "www/**"
       - ".github/workflows/supabase-migrations.yml"
   workflow_dispatch:
 
