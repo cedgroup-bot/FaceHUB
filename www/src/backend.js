@@ -131,30 +131,45 @@ export async function createPost({ body = '', visibility = 'public', files = [] 
   if (userError) throw userError;
   const user = userData.user;
   if (!user) throw new Error('Sign in before publishing.');
+  if (!Array.isArray(files)) throw new Error('Invalid post media selection.');
+  const allowedVisibility = ['public', 'followers', 'private'];
+  const safeVisibility = allowedVisibility.includes(visibility) ? visibility : 'public';
 
   const { data: post, error } = await supabase.from('posts')
-    .insert({ author_id: user.id, body, visibility }).select().single();
+    .insert({ author_id: user.id, body: String(body || '').trim(), visibility: safeVisibility }).select().single();
   if (error) throw error;
 
+  const uploadedPaths = [];
   try {
     for (let position = 0; position < files.length; position++) {
       const file = files[position];
-      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      if (!file || (!file.type?.startsWith('image/') && !file.type?.startsWith('video/'))) {
+        throw new Error('Choose a valid photo or video.');
+      }
+      const safeName = String(file.name || 'post-media').replace(/[^a-zA-Z0-9._-]/g, '_');
       const path = `${user.id}/posts/${post.id}/${crypto.randomUUID()}-${safeName}`;
       const upload = await supabase.storage.from('facehub-media').upload(path, file, {
         contentType: file.type || 'application/octet-stream', upsert: false
       });
       if (upload.error) throw upload.error;
-      const mediaType = file.type.startsWith('video/') ? 'video' : 'image';
+      uploadedPaths.push(path);
+
       const mediaInsert = await supabase.from('post_media').insert({
         post_id: post.id, owner_id: user.id, storage_path: path,
-        media_type: mediaType, mime_type: file.type, byte_size: file.size, position
+        media_type: file.type.startsWith('video/') ? 'video' : 'image',
+        mime_type: file.type, byte_size: file.size, position
       });
       if (mediaInsert.error) throw mediaInsert.error;
     }
-  } catch (uploadError) {
-    await supabase.from('posts').delete().eq('id', post.id);
-    throw uploadError;
+  } catch (publishError) {
+    const rollback = await supabase.from('posts').delete()
+      .eq('id', post.id).eq('author_id', user.id);
+    if (uploadedPaths.length) {
+      const cleanup = await supabase.storage.from('facehub-media').remove(uploadedPaths);
+      if (cleanup.error) console.warn('[FaceHUB] Failed post media cleanup:', cleanup.error.message);
+    }
+    if (rollback.error) console.error('[FaceHUB] Failed post rollback:', rollback.error.message);
+    throw publishError;
   }
   return post;
 }
@@ -461,8 +476,31 @@ export async function toggleBookmark(postId) {
 }
 
 export async function deletePost(postId) {
-  const { error } = await supabase.from('posts').delete().eq('id', postId);
-  if (error) throw error;
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  const user = userData.user;
+  if (!user) throw new Error('Sign in before deleting a post.');
+  if (!postId) throw new Error('Post ID is missing.');
+
+  const { data: post, error: findError } = await supabase.from('posts')
+    .select('id').eq('id', postId).eq('author_id', user.id).maybeSingle();
+  if (findError) throw findError;
+  if (!post) throw new Error('Post not found or you do not own it.');
+
+  const { data: media, error: mediaError } = await supabase.from('post_media')
+    .select('storage_path').eq('post_id', post.id).eq('owner_id', user.id);
+  if (mediaError) throw mediaError;
+
+  const { error: deleteError } = await supabase.from('posts').delete()
+    .eq('id', post.id).eq('author_id', user.id);
+  if (deleteError) throw deleteError;
+
+  const paths = (media || []).map(item => item.storage_path).filter(Boolean);
+  if (paths.length) {
+    const { error: storageError } = await supabase.storage.from('facehub-media').remove(paths);
+    if (storageError) console.warn('[FaceHUB] Post deleted but media cleanup failed:', storageError.message);
+  }
+  return true;
 }
 
 export async function updateProfile(fields) {
