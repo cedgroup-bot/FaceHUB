@@ -13,7 +13,7 @@ insert into public.stories(id,user_id,media_path,expires_at,visibility) values
 ('e5550000-0000-4000-8000-000000000005','a1110000-0000-4000-8000-000000000001',null,now()+interval '1 hour','friends'),
 ('f6660000-0000-4000-8000-000000000006','a1110000-0000-4000-8000-000000000001',null,now()+interval '1 hour','custom'),
 ('77770000-0000-4000-8000-000000000007','a1110000-0000-4000-8000-000000000001',null,now()+interval '1 hour','public'),
-('88880000-0000-4000-8000-000000000008','a1110000-0000-4000-8000-000000000003',null,now()-interval '1 minute','public');
+('88880000-0000-4000-8000-000000000008','a1110000-0000-4000-8000-000000000001',null,now()-interval '1 minute','public');
 insert into public.stories(id,user_id,media_path,media_type,text_content,background,visibility,expires_at) values
 ('99990000-0000-4000-8000-000000000009','a1110000-0000-4000-8000-000000000001',null,'text','Cloud text story','linear-gradient(135deg,#1877f2,#6d28d9)','friends',now()+interval '1 hour');
 insert into public.stories(id,user_id,media_path,media_type,text_content,background,visibility,expires_at) values
