@@ -2411,7 +2411,7 @@
       }
     }
 
-    async async function publishPagePost() {
+    async function publishPagePost() {
       const txt = document.getElementById('page-post-text').value.trim();
       if (!txt && !pendingPageFile) return showToast('Enter text or attach media');
       try {
