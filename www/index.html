@@ -2283,7 +2283,7 @@
       try {
         const url = new URL(event.detail?.url || '');
         let id = '';
-        if (url.protocol === 'https:' && url.hostname === 'cedgroup-bot.github.io' && url.pathname.replace(/\\/$/, '') === '/FaceHUB') {
+        if (url.protocol === 'https:' && url.hostname === 'cedgroup-bot.github.io' && url.pathname.replace(/\/+$/, '') === '/FaceHUB') {
           id = url.searchParams.get('pagePost') || '';
         }
         if (url.protocol === 'facehub:' && url.hostname === 'page') {
