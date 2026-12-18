@@ -1894,7 +1894,6 @@
       } catch (error) { showToast(error.message || 'Could not add comment'); }
       finally {
         pageCommentPending.delete(postId);
-        renderPageView();
       }
     }
 
