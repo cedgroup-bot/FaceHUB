@@ -535,12 +535,21 @@ async function currentFaceHubUser() {
   return data.user;
 }
 
-async function uploadSocialMedia(user, scope, parentId, file) {
+async const FACEHUB_MEDIA_MAX_BYTES = 100 * 1024 * 1024;
+const FACEHUB_MEDIA_TYPES = new Set([
+  'image/jpeg', 'image/png', 'image/webp', 'image/avif',
+  'video/mp4', 'video/webm', 'video/quicktime'
+]);
+
+function uploadSocialMedia(user, scope, parentId, file) {
   if (!file) return { path: null, type: null };
-  if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
-    throw new Error('Choose an image or video file.');
+  if (!FACEHUB_MEDIA_TYPES.has(file.type)) {
+    throw new Error('Unsupported media format. Use JPG, PNG, WebP, AVIF, MP4, WebM, or MOV.');
   }
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  if (!Number.isFinite(file.size) || file.size <= 0 || file.size > FACEHUB_MEDIA_MAX_BYTES) {
+    throw new Error('Media must be larger than 0 bytes and no larger than 100 MB.');
+  }
+  const safeName = String(file.name || 'upload').replace(/[^a-zA-Z0-9._-]/g, '_');
   const path = `${user.id}/${scope}/${parentId}/${crypto.randomUUID()}-${safeName}`;
   const { error } = await supabase.storage.from('facehub-media').upload(path, file, {
     contentType: file.type, upsert: false
@@ -762,10 +771,13 @@ export async function removePageAdmin(pageId, userId) {
 }
 
 export async function createPagePost(pageId, body, file = null) {
+  const cleanBody = String(body || '').trim();
+  if (cleanBody.length > 10000) throw new Error('Page post text must be 10,000 characters or fewer.');
+  if (!cleanBody && !file) throw new Error('Write something or attach a photo/video before publishing.');
   const user = await currentFaceHubUser();
   const media = await uploadSocialMedia(user, 'pages', pageId, file);
   const { data, error } = await supabase.from('page_posts').insert({
-    page_id: pageId, author_id: user.id, body: body.trim(),
+    page_id: pageId, author_id: user.id, body: cleanBody,
     media_path: media.path, media_type: media.type
   }).select().single();
   if (error) {
