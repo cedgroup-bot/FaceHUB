@@ -831,12 +831,12 @@
           item.media={type:'video'};
         }
         const customAudience=[...document.querySelectorAll('.story-custom-friend:checked')].map(input=>input.value);
-        const saved=await window.FaceHUB.api.createStory({file,caption,text:item.text||'',background:item.background||'',mediaType:storyMode==='text'?'text':storyMode==='photo'?'image':'video',privacy,customAudience});
+        await window.FaceHUB.api.createStory({file,caption,text:item.text||'',background:item.background||'',mediaType:storyMode==='text'?'text':storyMode==='photo'?'image':'video',privacy,customAudience});
         closeStoryCreator();
         try{state.stories=await window.FaceHUB.api.loadStories();}catch(refreshError){console.warn('[FaceHUB] Story published but tray refresh failed:',refreshError);}
         renderStories();showToast('Your story is now shared with your selected audience.');
       }catch(e){
-        if(e.message?.toLowerCase().includes('custom audience')){showToast('Custom audience selection is not connected yet. Choose Public or Friends for cloud sharing.');return;}
+        if(e.message?.toLowerCase().includes('choose at least one person for your custom audience')){showToast('Select at least one friend for your custom audience.');return;}
         item.pendingSync=true;
         if(storyMode==='text'){item.media={type:'text'};item.text=item.text||document.getElementById('story-text-input').value.trim();item.background=document.getElementById('story-gradient').value;}
         else if(storyMode==='photo'){const f=document.getElementById('story-photo-file').files?.[0];if(f){item.media={type:'image',url:await fhCompressImage(f)};item.caption=document.getElementById('story-photo-caption').value.trim();}}
