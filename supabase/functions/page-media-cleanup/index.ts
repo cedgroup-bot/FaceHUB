@@ -96,11 +96,10 @@ Deno.serve(async (request: Request) => {
       .remove([claimed.storage_path]);
 
     if (removeError) {
-      failed += 1;
       const attempts = Number(job.attempts || 0) + 1;
       const exhausted = attempts >= 5;
       const delaySeconds = Math.min(3600, 30 * (2 ** Math.max(0, attempts - 1)));
-      const { error: retryStateError } = await admin
+      const { data: retryJob, error: retryStateError } = await admin
         .from("page_media_cleanup_jobs")
         .update({
           status: exhausted ? "dead" : "pending",
@@ -117,6 +116,8 @@ Deno.serve(async (request: Request) => {
       if (retryStateError) {
         // Leave the claim intact; stale-claim recovery will safely retry it.
         bookkeepingFailures += 1;
+      } else if (retryJob) {
+        failed += 1;
       }
       continue;
     }
