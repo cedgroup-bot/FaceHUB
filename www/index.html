@@ -1617,17 +1617,24 @@
       document.getElementById('status-modal').classList.remove('hidden');
     }
     function closeStatusModal() { document.getElementById('status-modal').classList.add('hidden'); }
-    function saveStatusNote() {
-      state.profile.statusNote = document.getElementById('status-note-input').value.trim();
-      saveState(); syncProfileRefs(); closeStatusModal();
-      if (!document.getElementById('menu-sub-profile').classList.contains('hidden')) renderProfileView();
-      showToast('Status note updated');
+    async function saveStatusNote() {
+      const statusNote = document.getElementById('status-note-input').value.trim();
+      try {
+        const profile = await window.FaceHUB.api.updateProfile({ status_note: statusNote });
+        state.profile.statusNote = profile.status_note || '';
+        saveState(); syncProfileRefs(); closeStatusModal();
+        if (!document.getElementById('menu-sub-profile').classList.contains('hidden')) renderProfileView();
+        showToast('Status note saved to your account');
+      } catch (error) { showToast(error.message || 'Could not save status note'); }
     }
-    function clearStatusNote() {
-      state.profile.statusNote = '';
-      saveState(); syncProfileRefs(); closeStatusModal();
-      if (!document.getElementById('menu-sub-profile').classList.contains('hidden')) renderProfileView();
-      showToast('Status note cleared');
+    async function clearStatusNote() {
+      try {
+        const profile = await window.FaceHUB.api.updateProfile({ status_note: '' });
+        state.profile.statusNote = profile.status_note || '';
+        saveState(); syncProfileRefs(); closeStatusModal();
+        if (!document.getElementById('menu-sub-profile').classList.contains('hidden')) renderProfileView();
+        showToast('Status note cleared');
+      } catch (error) { showToast(error.message || 'Could not clear status note'); }
     }
 
     function openEditProfileModal() {
@@ -1659,16 +1666,24 @@
       const displayName = document.getElementById('ep-name').value.trim() || p.name;
       const bio = document.getElementById('ep-bio').value.trim();
       try {
-        const profile = await window.FaceHUB.api.updateProfile({ display_name: displayName, bio });
+        const profile = await window.FaceHUB.api.updateProfile({
+          display_name: displayName,
+          bio,
+          work: document.getElementById('ep-work').value.trim(),
+          education: document.getElementById('ep-education').value.trim(),
+          location: document.getElementById('ep-livesIn').value.trim(),
+          hometown: document.getElementById('ep-hometown').value.trim(),
+          relationship: document.getElementById('ep-relationship').value.trim()
+        });
         p.name = profile.display_name;
         p.bio = profile.bio || '';
-        p.work = document.getElementById('ep-work').value.trim();
-        p.education = document.getElementById('ep-education').value.trim();
-        p.livesIn = document.getElementById('ep-livesIn').value.trim();
-        p.hometown = document.getElementById('ep-hometown').value.trim();
-        p.relationship = document.getElementById('ep-relationship').value.trim();
+        p.work = profile.work || '';
+        p.education = profile.education || '';
+        p.livesIn = profile.location || '';
+        p.hometown = profile.hometown || '';
+        p.relationship = profile.relationship || '';
         saveState(); syncProfileRefs(); closeEditProfileModal(); renderProfileView();
-        showToast('Name and bio saved online; other profile details are still device-local.');
+        showToast('Profile details saved to your account.');
       } catch (error) { showToast(error.message || 'Could not save profile'); }
     }
 
@@ -2913,12 +2928,12 @@
         state.profile.avatar = profile.avatar_url || DEFAULT_AVATAR;
         state.profile.cover = profile.cover_url || DEFAULT_COVER;
         state.profile.bio = profile.bio || '';
-        state.profile.statusNote = '';
-        state.profile.work = '';
-        state.profile.education = '';
+        state.profile.statusNote = profile.status_note || '';
+        state.profile.work = profile.work || '';
+        state.profile.education = profile.education || '';
         state.profile.livesIn = profile.location || '';
-        state.profile.hometown = '';
-        state.profile.relationship = '';
+        state.profile.hometown = profile.hometown || '';
+        state.profile.relationship = profile.relationship || '';
         state.profile.joined = profile.created_at ? new Date(profile.created_at).toLocaleDateString() : '';
       } catch (profileError) {
         if (!stillCurrent()) return;
