@@ -1,5 +1,5 @@
 import { assertEquals, assertRejects, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { createTurnCredential, hmacSha1Base64, parseIceUrls } from "./turn-credentials.ts";
+import { createTurnCredential, fetchMeteredIceServers, hmacSha1Base64, parseIceUrls } from "./turn-credentials.ts";
 
 Deno.test("HMAC-SHA1 matches RFC 2202 test case 1", async () => {
   const secret = String.fromCharCode(...Array(20).fill(0x0b));
@@ -35,4 +35,32 @@ Deno.test("rejects unsafe or malformed ICE endpoints", () => {
   ]) {
     assertThrows(() => parseIceUrls(value, "TURN_URLS"));
   }
+});
+
+Deno.test("Metered fetch returns the full validated ICE server array", async () => {
+  let requestedUrl = "";
+  const result = await fetchMeteredIceServers("facehub.metered.live", "credential-key", async (input) => {
+    requestedUrl = String(input);
+    return new Response(JSON.stringify([
+      { urls: "stun:global.relay.metered.ca:80" },
+      { urls: "turn:global.relay.metered.ca:80", username: "metered-user", credential: "metered-pass" },
+      { urls: "turns:global.relay.metered.ca:443?transport=tcp", username: "metered-user", credential: "metered-pass" },
+    ]), { status: 200, headers: { "Content-Type": "application/json" } });
+  });
+  const url = new URL(requestedUrl);
+  assertEquals(url.hostname, "facehub.metered.live");
+  assertEquals(url.pathname, "/api/v1/turn/credentials");
+  assertEquals(url.searchParams.get("apiKey"), "credential-key");
+  assertEquals(result.length, 3);
+  assertEquals(result[2].urls, "turns:global.relay.metered.ca:443?transport=tcp");
+});
+
+Deno.test("Metered fetch rejects invalid domains and unsuccessful API responses", async () => {
+  await assertRejects(() => fetchMeteredIceServers("attacker.example", "key", async () => new Response("[]")));
+  await assertRejects(() => fetchMeteredIceServers("facehub.metered.live", "key", async () => new Response("{}", { status: 401 })));
+});
+
+Deno.test("Metered fetch rejects responses without authenticated TURN relay credentials", async () => {
+  await assertRejects(() => fetchMeteredIceServers("facehub.metered.live", "key", async () =>
+    new Response(JSON.stringify([{ urls: "turn:global.relay.metered.ca:80" }]), { status: 200 })));
 });
