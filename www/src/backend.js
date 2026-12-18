@@ -790,3 +790,71 @@ export async function deleteChannelMessage(messageId) {
 export function watchAuth(callback) {
   return supabase.auth.onAuthStateChange((event, session) => callback(event, session));
 }
+
+
+// Page post engagement is intentionally separate from personal-feed engagement.
+export async function loadPagePostEngagement(postId) {
+  const user = await currentFaceHubUser();
+  const [{ data: reactions, error: reactionsError }, { data: comments, error: commentsError }] = await Promise.all([
+    supabase.from('page_post_reactions').select('user_id, reaction').eq('post_id', postId),
+    supabase.from('page_post_comments').select('id, author_id, body, created_at').eq('post_id', postId).order('created_at', { ascending: true })
+  ]);
+  if (reactionsError) throw reactionsError;
+  if (commentsError) throw commentsError;
+  const authorIds = [...new Set((comments || []).map(comment => comment.author_id))];
+  const { data: profiles, error: profileError } = authorIds.length
+    ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', authorIds)
+    : { data: [], error: null };
+  if (profileError) throw profileError;
+  const profileById = new Map((profiles || []).map(profile => [profile.id, profile]));
+  const mine = (reactions || []).find(item => item.user_id === user.id);
+  return {
+    reactionCount: (reactions || []).length,
+    myReaction: mine?.reaction || null,
+    reactions: reactions || [],
+    commentCount: (comments || []).length,
+    comments: (comments || []).map(comment => ({
+      ...comment,
+      author: profileById.get(comment.author_id)?.display_name || 'FaceHUB member',
+      avatar: profileById.get(comment.author_id)?.avatar_url || '',
+      isOwn: comment.author_id === user.id
+    }))
+  };
+}
+
+export async function setPagePostReaction(postId, reaction = 'like') {
+  const { data, error } = await supabase.rpc('set_page_post_reaction', {
+    p_post_id: postId, p_reaction: reaction
+  });
+  if (error) throw error;
+  return !!data;
+}
+
+export async function addPagePostComment(postId, body) {
+  const cleanBody = String(body || '').trim();
+  if (!cleanBody || cleanBody.length > 3000) {
+    throw new Error('Comment must be between 1 and 3000 characters.');
+  }
+  const { data, error } = await supabase.rpc('add_page_post_comment', {
+    p_post_id: postId, p_body: cleanBody
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function updatePagePostComment(commentId, body) {
+  const cleanBody = String(body || '').trim();
+  if (!cleanBody || cleanBody.length > 3000) {
+    throw new Error('Comment must be between 1 and 3000 characters.');
+  }
+  const { data, error } = await supabase.from('page_post_comments')
+    .update({ body: cleanBody }).eq('id', commentId)
+    .select('id, post_id, author_id, body, created_at, updated_at').single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deletePagePostComment(commentId) {
+  const { error } = await supabase.from('page_post_comments').delete().eq('id', commentId);
+  if (error) throw error;
+}
