@@ -41,6 +41,7 @@ try {
       applySession(session).catch(error => {
         console.error('[FaceHUB] Could not confirm the active account:', error);
         runtime.session = null;
+        lastAppliedSessionId = null;
         if (typeof window.faceHubHandleSession === 'function') window.faceHubHandleSession(null);
       });
     }
