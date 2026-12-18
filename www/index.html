@@ -1767,96 +1767,113 @@
     // ---- PAGE VIEW (Facebook-style Admin) ----
     function renderPageView() {
       const pg = state.page;
+      const root = document.getElementById('menu-sub-page');
       if (!pg.id) {
-        document.getElementById('menu-sub-page').innerHTML = `${subHeader('Pages')}<div class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-6 text-center space-y-3"><p class="font-bold text-sm">No Pages yet</p><p class="text-xs text-gray-500">Create your first Page to publish as a creator or business.</p><button onclick="createAnotherPage()" class="px-4 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">Create Page</button></div>`;
+        root.innerHTML = `${subHeader('Pages')}
+          <div class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-6 text-center space-y-3">
+            <div class="mx-auto w-14 h-14 rounded-2xl bg-blue-50 dark:bg-blue-900/20 text-fh-blue flex items-center justify-center"><i class="fa-solid fa-flag text-2xl"></i></div>
+            <p class="font-bold text-sm">Create your first Page</p>
+            <p class="text-xs text-gray-500">Build a public identity for your creator brand, business, gaming community, or organization.</p>
+            <button onclick="createAnotherPage()" class="px-5 py-2.5 rounded-xl bg-fh-blue text-white text-xs font-bold">Create Page</button>
+          </div>`;
         return;
       }
-      const maxReach = Math.max(...pg.reach, 1);
-      const filteredPosts = pg.posts.filter(p => !globalQuery || (p.text || '').toLowerCase().includes(globalQuery));
+      const canManage = ['owner','admin','editor'].includes(pg.role);
+      const canEdit = ['owner','admin'].includes(pg.role);
+      const posts = [...(pg.posts || [])].sort((a,b) => Number(!!b.pinned)-Number(!!a.pinned) || new Date(b.createdAt || 0)-new Date(a.createdAt || 0));
+      const filteredPosts = posts.filter(p => !globalQuery || (p.text || '').toLowerCase().includes(globalQuery));
+      const photos = posts.filter(p => p.media?.type === 'image');
+      const videos = posts.filter(p => p.media?.type === 'video');
+      const engagement = posts.reduce((sum,p) => sum + (Number(p.likes)||0) + (Number(p.commentsCount)||0), 0);
       let body = '';
       if (pageTab === 'posts') {
         body = `
-          <div class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2">
-            <textarea id="page-post-text" rows="2" placeholder="Publish update as ${esc(pg.name)}..." class="w-full bg-gray-100 dark:bg-gray-800 rounded-xl p-2.5 text-xs resize-none focus:outline-none"></textarea>
-            <div class="flex items-center justify-between">
-              <label class="text-xs font-semibold text-emerald-600 cursor-pointer"><i class="fa-solid fa-photo-film mr-1"></i>Photo/Video<input type="file" accept="image/*,video/*" class="hidden" onchange="handlePageMedia(event)" /></label>
-              <button onclick="publishPagePost()" class="px-4 py-1.5 rounded-xl text-white text-xs font-bold" style="background:${pg.themeColor}">Publish</button>
+          ${canManage ? `<div class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2.5">
+            <div class="flex items-center gap-2"><img src="${pg.avatar || DEFAULT_AVATAR}" class="w-9 h-9 rounded-full object-cover" alt=""><div class="min-w-0"><p class="text-xs font-bold truncate">Posting as ${esc(pg.name)}</p><p class="text-[10px] text-gray-500">Visible on your Page</p></div></div>
+            <textarea id="page-post-text" rows="3" maxlength="5000" placeholder="What's happening on your Page?" class="w-full bg-gray-100 dark:bg-gray-800 rounded-xl p-3 text-sm resize-y focus:outline-none focus:ring-2 focus:ring-fh-blue/40"></textarea>
+            <div id="page-media-preview" class="hidden rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800"></div>
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-semibold text-emerald-600 cursor-pointer px-2 py-2 rounded-lg hover:bg-emerald-50"><i class="fa-solid fa-photo-film mr-1"></i>Add photo/video<input type="file" accept="image/*,video/*" class="hidden" onchange="handlePageMedia(event)" /></label>
+              <button onclick="publishPagePost()" class="px-5 py-2 rounded-xl text-white text-xs font-bold" style="background:${pg.themeColor}">Publish</button>
             </div>
-          </div>
-          <div class="space-y-2.5">${filteredPosts.map(p => `
-            <article class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2">
-              <div class="flex items-center justify-between text-xs">
-                <div class="flex items-center gap-2">
-                  <span class="font-bold">${esc(pg.name)}</span>
-                  ${p.pinned ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-bold">PINNED</span>` : ''}
-                </div>
-                <div class="flex items-center gap-1">
-                  <button onclick="togglePinPagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-amber-500"><i class="fa-solid fa-thumbtack text-xs"></i></button>
-                  <button onclick="deletePagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-red-50 text-red-500"><i class="fa-solid fa-trash text-xs"></i></button>
+          </div>` : `<div class="mx-3 mt-3 rounded-xl bg-blue-50 dark:bg-blue-900/20 p-3 text-xs text-gray-600 dark:text-gray-300">You are viewing this Page with ${esc(pg.role || 'member')} access.</div>`}
+          ${filteredPosts.length ? filteredPosts.map(p => `
+            <article class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0"><img src="${pg.avatar || DEFAULT_AVATAR}" class="w-9 h-9 rounded-full object-cover" alt=""><div class="min-w-0"><p class="font-bold text-xs truncate">${esc(pg.name)}</p><p class="text-[10px] text-gray-500">${esc(p.time || '')}</p></div></div>
+                <div class="flex items-center gap-1">${p.pinned ? '<span class="px-2 py-1 rounded-full bg-amber-100 text-amber-700 text-[9px] font-bold">PINNED</span>' : ''}
+                  ${canManage ? `<button onclick="togglePinPagePost('${p.id}')" aria-label="${p.pinned?'Unpin':'Pin'} post" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-amber-500"><i class="fa-solid fa-thumbtack text-xs"></i></button><button onclick="deletePagePost('${p.id}')" aria-label="Delete post" class="w-8 h-8 rounded-full hover:bg-red-50 text-red-500"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
                 </div>
               </div>
-              <p class="text-xs">${esc(p.text)}</p>
+              ${p.text ? `<p class="text-sm whitespace-pre-wrap break-words">${esc(p.text)}</p>` : ''}
               ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
-              <div class="flex items-center gap-3 pt-1 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500">
-                <button onclick="openRepostModal('page','${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-retweet mr-1"></i>Repost (${p.reposts||0})</button>
-                <button onclick="toggleBookmark('page','${p.id}')" class="font-semibold ${p.bookmarked ? 'text-purple-500' : ''}"><i class="fa-solid fa-bookmark mr-1"></i>${p.bookmarked ? 'Saved' : 'Save'}</button>
+              <div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500">
+                <span><i class="fa-regular fa-thumbs-up mr-1"></i>${Number(p.likes)||0} reactions</span>
+                <div class="flex items-center gap-3"><button onclick="openRepostModal('page','${p.id}')" class="font-semibold"><i class="fa-solid fa-retweet mr-1"></i>Share</button><button onclick="toggleBookmark('page','${p.id}')" class="font-semibold ${p.bookmarked?'text-purple-500':''}"><i class="fa-solid fa-bookmark mr-1"></i>${p.bookmarked?'Saved':'Save'}</button></div>
               </div>
-            </article>`).join('')}</div>`;
+            </article>`).join('') : '<div class="p-8 text-center bg-white dark:bg-fh-darkCard rounded-xl text-xs text-gray-500">No Page posts yet. Publish your first update above.</div>'}`;
+      } else if (pageTab === 'about') {
+        body = `<div class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-4 shadow-sm space-y-3">
+          <h3 class="font-bold text-sm">About ${esc(pg.name)}</h3><p class="text-sm whitespace-pre-wrap">${esc(pg.bio || 'This Page has not added a description yet.')}</p>
+          <div class="border-t border-gray-100 dark:border-fh-darkBorder pt-3 space-y-2 text-xs text-gray-600 dark:text-gray-300">
+            <p><i class="fa-solid fa-flag w-5 text-gray-400"></i> Facebook-style Page</p>
+            <p><i class="fa-solid fa-users w-5 text-gray-400"></i> ${Number(pg.followers||0).toLocaleString()} followers</p>
+            <p><i class="fa-regular fa-calendar w-5 text-gray-400"></i> Created ${pg.createdAt ? new Date(pg.createdAt).toLocaleDateString() : '—'}</p>
+            <p><i class="fa-solid fa-shield-halved w-5 text-gray-400"></i> Your access: ${esc(pg.role || 'member')}</p>
+          </div>${canEdit ? '<button onclick="pageTab=\'manage\';renderPageView()" class="text-fh-blue text-xs font-bold">Edit Page information</button>' : ''}
+        </div>`;
+      } else if (pageTab === 'photos' || pageTab === 'videos') {
+        const mediaPosts = pageTab === 'photos' ? photos : videos;
+        body = mediaPosts.length ? `<div class="p-2 grid grid-cols-3 gap-1.5">${mediaPosts.map(p => p.media.type === 'image' ? `<img src="${p.media.url}" loading="lazy" alt="Page photo" onclick="openLightbox('${p.media.url}')" class="w-full aspect-square object-cover rounded-lg">` : `<button onclick="pageTab='posts';renderPageView()" class="relative aspect-square bg-black rounded-lg overflow-hidden text-white"><i class="fa-solid fa-play text-xl"></i><span class="absolute bottom-1 left-1 text-[9px]">Watch video</span></button>`).join('')}</div>` : `<div class="p-8 text-center text-xs text-gray-500 bg-white dark:bg-fh-darkCard rounded-xl">No ${pageTab} shared on this Page yet.</div>`;
       } else if (pageTab === 'insights') {
-        body = `
-          <div class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-4 shadow-sm space-y-3">
-            <h3 class="font-bold text-sm">Weekly Reach Insights</h3>
-            <div class="grid grid-cols-2 gap-2 text-center">
-              <div class="p-3 rounded-xl bg-blue-50 dark:bg-blue-900/20"><p class="text-lg font-black text-fh-blue">${pg.followers.toLocaleString()}</p><p class="text-[10px] text-gray-500">Followers</p></div>
-              <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-900/20"><p class="text-lg font-black text-emerald-600">${pg.reach.reduce((a,b)=>a+b,0).toLocaleString()}</p><p class="text-[10px] text-gray-500">7-Day Reach</p></div>
-            </div>
-            <div class="flex items-end gap-2 h-28 pt-4">
-              ${pg.reach.map((val, i) => `<div class="flex-1 flex flex-col items-center gap-1"><div class="w-full rounded-t-lg transition-all" style="height:${Math.round((val/maxReach)*100)}%; background:${pg.themeColor}"></div><span class="text-[9px] text-gray-400">D${i+1}</span></div>`).join('')}
-            </div>
-          </div>`;
+        const videoViews = 0;
+        body = `<div class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-4 shadow-sm space-y-3">
+          <h3 class="font-bold text-sm">Page insights</h3><p class="text-[10px] text-gray-500">Calculated from data currently available to this app. Reach and video views are not yet supplied by the backend.</p>
+          <div class="grid grid-cols-2 gap-2 text-center">
+            <div class="p-3 rounded-xl bg-blue-50 dark:bg-blue-900/20"><p class="text-xl font-black text-fh-blue">${Number(pg.followers||0).toLocaleString()}</p><p class="text-[10px] text-gray-500">Followers</p></div>
+            <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-900/20"><p class="text-xl font-black text-emerald-600">${posts.length}</p><p class="text-[10px] text-gray-500">Published posts</p></div>
+            <div class="p-3 rounded-xl bg-purple-50 dark:bg-purple-900/20"><p class="text-xl font-black text-purple-600">${engagement}</p><p class="text-[10px] text-gray-500">Recorded engagement</p></div>
+            <div class="p-3 rounded-xl bg-gray-100 dark:bg-gray-800"><p class="text-xl font-black">${videoViews}</p><p class="text-[10px] text-gray-500">Video views data</p></div>
+          </div>
+          <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder"><p class="text-xs font-bold">Recent content</p><p class="text-xs text-gray-500 mt-1">${photos.length} photos · ${videos.length} videos · ${posts.filter(p=>p.pinned).length} pinned posts</p></div>
+        </div>`;
       } else {
         body = `
           <div class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-4 shadow-sm space-y-3">
-            <h3 class="font-bold text-sm">Edit Page Info &amp; Roles</h3>
-            <input id="pg-edit-name" value="${esc(pg.name)}" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
-            <input id="pg-edit-bio" value="${esc(pg.bio)}" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
-            <div class="flex items-center gap-2 text-xs">
-              <span>Theme Color:</span>
-              <input id="pg-edit-color" type="color" value="${pg.themeColor}" class="w-8 h-8 rounded cursor-pointer border-0" />
-            </div>
-            <button onclick="savePageSettings()" class="w-full py-2 rounded-xl text-white text-xs font-bold" style="background:${pg.themeColor}">Save Page Settings</button>
-            <div class="pt-3 border-t border-gray-100 dark:border-fh-darkBorder space-y-3">
-              <h4 class="text-xs font-bold">Page photos</h4>
-              <div class="grid grid-cols-2 gap-2">
-                <label class="rounded-xl border border-gray-200 dark:border-fh-darkBorder p-3 text-center text-xs font-semibold cursor-pointer"> <i class="fa-solid fa-camera mr-1 text-fh-blue"></i> Change profile photo <input type="file" accept="image/*" class="hidden" onchange="uploadPageBranding(event,'avatar')" /></label>
-                <label class="rounded-xl border border-gray-200 dark:border-fh-darkBorder p-3 text-center text-xs font-semibold cursor-pointer"> <i class="fa-solid fa-image mr-1 text-fh-blue"></i> Change cover photo <input type="file" accept="image/*" class="hidden" onchange="uploadPageBranding(event,'cover')" /></label>
-              </div>
-            </div>
-            <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder space-y-1.5">
-              <p class="text-xs font-bold">Admin Roles</p>
-              ${pg.roles.map(r => `<div class="flex justify-between text-xs"><span>${esc(r.name)}</span><span class="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-[10px] font-bold">${esc(r.role)}</span></div>`).join('')}
-            </div>
+            <h3 class="font-bold text-sm">Manage Page</h3>
+            ${canEdit ? `<label class="block text-xs font-semibold">Page name<input id="pg-edit-name" maxlength="100" value="${esc(pg.name)}" class="mt-1 w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" /></label>
+            <label class="block text-xs font-semibold">Description<textarea id="pg-edit-bio" maxlength="1000" rows="3" class="mt-1 w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs">${esc(pg.bio)}</textarea></label>
+            <div class="flex items-center gap-2 text-xs"><span>Brand color</span><input id="pg-edit-color" type="color" value="${/^#[0-9a-f]{6}$/i.test(pg.themeColor)?pg.themeColor:'#1877F2'}" class="w-9 h-9 rounded cursor-pointer border-0" /></div>
+            <button onclick="savePageSettings()" class="w-full py-2.5 rounded-xl text-white text-xs font-bold" style="background:${pg.themeColor}">Save Page settings</button>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="rounded-xl border border-gray-200 dark:border-fh-darkBorder p-3 text-center text-xs font-semibold cursor-pointer"><i class="fa-solid fa-camera mr-1 text-fh-blue"></i>Profile photo<input type="file" accept="image/*" class="hidden" onchange="uploadPageBranding(event,'avatar')" /></label>
+              <label class="rounded-xl border border-gray-200 dark:border-fh-darkBorder p-3 text-center text-xs font-semibold cursor-pointer"><i class="fa-solid fa-image mr-1 text-fh-blue"></i>Cover photo<input type="file" accept="image/*" class="hidden" onchange="uploadPageBranding(event,'cover')" /></label>
+            </div>` : '<p class="text-xs text-gray-500">Only Page owners and admins can edit branding and settings.</p>'}
+            <div class="pt-3 border-t border-gray-100 dark:border-fh-darkBorder space-y-2"><p class="text-xs font-bold">Page access</p>${(pg.roles||[]).map(r=>`<div class="flex justify-between text-xs"><span>${esc(r.name)}</span><span class="px-2 py-1 rounded-full bg-gray-100 dark:bg-gray-800 text-[10px] font-bold">${esc(r.role)}</span></div>`).join('')}</div>
           </div>`;
       }
-
-      document.getElementById('menu-sub-page').innerHTML = `
-        ${subHeader('Page Dashboard')}
-        <div class="flex items-center gap-2 bg-white dark:bg-fh-darkCard p-3"><select class="flex-1 min-w-0 rounded-xl bg-gray-100 dark:bg-gray-800 p-2 text-xs" onchange="refreshPageDashboard(this.value)">${(pg.ownedPages||[]).map(p=>`<option value="${p.id}" ${p.id===pg.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select><button onclick="createAnotherPage()" class="px-3 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">+ Create Page</button></div>
+      const tabs = ['posts','about','photos','videos','insights','manage'];
+      root.innerHTML = `
+        ${subHeader('Pages')}
+        <div class="flex items-center gap-2 bg-white dark:bg-fh-darkCard p-3 border-b border-gray-100 dark:border-fh-darkBorder">
+          <select aria-label="Select managed Page" class="flex-1 min-w-0 rounded-xl bg-gray-100 dark:bg-gray-800 p-2.5 text-xs" onchange="openPageDashboard(this.value)">${(pg.ownedPages||[]).map(p=>`<option value="${p.id}" ${p.id===pg.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select>
+          <button onclick="createAnotherPage()" class="px-3 py-2.5 rounded-xl bg-fh-blue text-white text-xs font-bold">+ Create</button>
+        </div>
         <div class="bg-white dark:bg-fh-darkCard">
           <div class="relative h-36 bg-gray-200 dark:bg-gray-800">
-            <img src="${pg.cover || DEFAULT_COVER}" onerror="this.src='${DEFAULT_COVER}'" class="w-full h-full object-cover" />
-            <div class="absolute -bottom-7 left-4"><img src="${pg.avatar || DEFAULT_AVATAR}" onerror="this.src='${DEFAULT_AVATAR}'" class="w-16 h-16 rounded-full object-cover border-4 border-white dark:border-fh-darkCard shadow" /></div>
+            <img src="${pg.cover || DEFAULT_COVER}" onerror="this.src='${DEFAULT_COVER}'" class="w-full h-full object-cover" alt="Page cover" />
+            ${canEdit ? '<button onclick="document.getElementById(\'page-cover-input\').click()" aria-label="Edit cover photo" class="absolute right-3 top-3 w-9 h-9 rounded-full bg-black/60 text-white"><i class="fa-solid fa-camera"></i></button><input id="page-cover-input" type="file" accept="image/*" class="hidden" onchange="uploadPageBranding(event,\'cover\')">' : ''}
+            <div class="absolute -bottom-8 left-4"><img src="${pg.avatar || DEFAULT_AVATAR}" onerror="this.src='${DEFAULT_AVATAR}'" class="w-20 h-20 rounded-full object-cover border-4 border-white dark:border-fh-darkCard shadow" alt="Page profile photo" /></div>
+            ${canEdit ? '<button onclick="document.getElementById(\'page-avatar-input\').click()" aria-label="Edit Page profile photo" class="absolute bottom-1 left-[5.3rem] w-8 h-8 rounded-full bg-gray-100 text-gray-700"><i class="fa-solid fa-camera text-xs"></i></button><input id="page-avatar-input" type="file" accept="image/*" class="hidden" onchange="uploadPageBranding(event,\'avatar\')">' : ''}
           </div>
-          <div class="pt-9 px-4 pb-3" style="border-top:3px solid ${pg.themeColor}">
-            <h3 class="text-base font-extrabold">${esc(pg.name)}</h3>
-            <p class="text-[11px] text-gray-500">${pg.followers.toLocaleString()} followers</p>
-            <p class="text-xs mt-1">${esc(pg.bio || '')}</p>
+          <div class="pt-10 px-4 pb-3" style="border-top:3px solid ${pg.themeColor}">
+            <div class="flex items-start justify-between gap-2"><div class="min-w-0"><h3 class="text-lg font-extrabold break-words">${esc(pg.name)}</h3><p class="text-[11px] text-gray-500">${Number(pg.followers||0).toLocaleString()} followers · ${posts.length} posts</p></div><span class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/20 text-fh-blue text-[10px] font-bold capitalize">${esc(pg.role||'member')}</span></div>
+            <p class="text-xs mt-2 text-gray-600 dark:text-gray-300 line-clamp-2">${esc(pg.bio || 'Add a short description in Manage Page.')}</p>
+            <div class="flex gap-2 mt-3"><button onclick="pageTab='posts';renderPageView();document.getElementById('menu-sub-page').scrollTo({top:0,behavior:'smooth'})" class="flex-1 py-2 rounded-lg text-white text-xs font-bold" style="background:${pg.themeColor}">View Page</button>${canManage ? '<button onclick="pageTab=\'manage\';renderPageView()" class="flex-1 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-xs font-bold">Manage</button>' : ''}</div>
           </div>
         </div>
-        <div class="bg-white dark:bg-fh-darkCard flex border-b border-gray-200 dark:border-fh-darkBorder text-xs font-bold">
-          ${['posts','insights','manage'].map(t => `<button onclick="pageTab='${t}'; renderPageView()" class="flex-1 py-2.5 capitalize border-b-2 ${pageTab===t ? 'border-fh-blue text-fh-blue' : 'border-transparent text-gray-500'}">${t}</button>`).join('')}
-        </div>
-        <div class="space-y-2.5 mt-2">${body}</div>`;
+        <div class="bg-white dark:bg-fh-darkCard flex border-b border-gray-200 dark:border-fh-darkBorder text-[11px] font-bold overflow-x-auto no-scrollbar">${tabs.map(t=>`<button onclick="pageTab='${t}';renderPageView()" class="shrink-0 px-3 py-3 capitalize border-b-2 ${pageTab===t?'border-fh-blue text-fh-blue':'border-transparent text-gray-500'}">${t}</button>`).join('')}</div>
+        <div class="space-y-2.5 mt-2 pb-4">${body}</div>`;
     }
 
     function handlePageMedia(event) {
