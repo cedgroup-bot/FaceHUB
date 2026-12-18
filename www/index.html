@@ -2220,7 +2220,7 @@
       const previousCount = Number(post.reactionCount || 0);
       const wasLiked = previousReaction === 'like';
       post.myReaction = wasLiked ? null : 'like';
-      post.reactionCount = Math.max(0, previousCount + (wasLiked ? -1 : 1));
+      post.reactionCount = Math.max(0, previousCount + (wasLiked ? -1 : (previousReaction ? 0 : 1)));
       const paintReaction = () => {
         button.innerHTML = '<i class="fa-solid fa-thumbs-up mr-1"></i>' +
           (post.myReaction ? 'Liked' : 'Like') + ' (' + post.reactionCount + ')';
