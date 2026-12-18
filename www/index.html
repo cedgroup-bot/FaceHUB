@@ -1194,32 +1194,62 @@
         </div>`).join('');
 
       if (videoObserver) videoObserver.disconnect();
-      videoObserver = new IntersectionObserver(entries => {
-        entries.forEach(entry => {
-          const vid = entry.target;
-          if (entry.isIntersecting && activeTab === 'videos' && !dataSaverMode) {
-            vid.play().catch(() => {});
-          } else {
-            vid.pause();
-          }
-        });
-      }, { threshold: 0.65 });
+      videoObserver = new IntersectionObserver(() => {
+        // A snap transition can briefly intersect two cards. Only the most-visible
+        // card may play; this prevents overlapping audio during fast swipes.
+        syncActiveVideoFeedPlayback();
+      }, { threshold: [0, 0.25, 0.5, 0.65, 0.9] });
       cont.querySelectorAll('video').forEach(v => videoObserver.observe(v));
+      syncActiveVideoFeedPlayback();
+    }
+
+    function getActiveVideoFeedPlayer() {
+      const container = document.getElementById('video-feed-container');
+      if (!container || activeTab !== 'videos') return null;
+      let active = null;
+      let bestVisibleRatio = 0;
+      container.querySelectorAll('video').forEach(video => {
+        const rect = video.getBoundingClientRect();
+        const visibleHeight = Math.max(0, Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0));
+        const visibleWidth = Math.max(0, Math.min(rect.right, window.innerWidth) - Math.max(rect.left, 0));
+        const area = rect.width * rect.height;
+        const ratio = area > 0 ? (visibleHeight * visibleWidth) / area : 0;
+        if (ratio > bestVisibleRatio) {
+          bestVisibleRatio = ratio;
+          active = video;
+        }
+      });
+      return bestVisibleRatio >= 0.35 ? active : null;
+    }
+
+    function syncActiveVideoFeedPlayback() {
+      const active = (!dataSaverMode && activeTab === 'videos') ? getActiveVideoFeedPlayer() : null;
+      document.querySelectorAll('#video-feed-container video').forEach(video => {
+        const isActive = video === active;
+        video.muted = videoMuted || !isActive;
+        if (isActive) {
+          if (video.paused) {
+            const attempt = video.play();
+            if (attempt && typeof attempt.catch === 'function') attempt.catch(() => {});
+          }
+        } else if (!video.paused) {
+          video.pause();
+        }
+      });
+      return active;
     }
 
     function toggleVideoMute() {
       videoMuted = !videoMuted;
-      const videos = [...document.querySelectorAll('video')];
-      videos.forEach(v => {
-        v.muted = videoMuted;
-        if (!videoMuted && activeTab === 'videos') {
+      const active = getActiveVideoFeedPlayer();
+      document.querySelectorAll('#video-feed-container video').forEach(video => {
+        // Never unmute off-screen cards or inline Feed videos.
+        video.muted = videoMuted || video !== active;
+        if (!videoMuted && video === active) {
           // Keep the play request inside the user's tap gesture so Android WebView
           // can grant audio playback instead of rejecting a later observer callback.
-          const rect = v.getBoundingClientRect();
-          if (rect.bottom > 0 && rect.top < window.innerHeight) {
-            const playAttempt = v.play();
-            if (playAttempt && typeof playAttempt.catch === 'function') playAttempt.catch(() => {});
-          }
+          const playAttempt = video.play();
+          if (playAttempt && typeof playAttempt.catch === 'function') playAttempt.catch(() => {});
         }
       });
       document.querySelectorAll('.fh-video-mute-icon').forEach(icon => {
