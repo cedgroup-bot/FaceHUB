@@ -155,7 +155,33 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       bookmarked: false, isOwn: false
     })));
   }
-  return [...regularPosts, ...pagePosts].sort((a, b) => new Date(b.createdAt || b.time) - new Date(a.createdAt || a.time));
+  const { data: personalReposts, error: repostsError } = await supabase.from('page_post_reposts')
+    .select('id, source_post_id, user_id, caption, created_at, source:page_posts!inner(id, body, media_path, media_type, page:pages!inner(id, name, avatar_path, theme_color))')
+    .is('target_page_id', null).order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
+  if (repostsError) throw repostsError;
+  const repostUserIds = [...new Set((personalReposts || []).map(row => row.user_id))];
+  const { data: repostProfiles, error: repostProfilesError } = repostUserIds.length
+    ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', repostUserIds)
+    : { data: [], error: null };
+  if (repostProfilesError) throw repostProfilesError;
+  const repostProfileById = new Map((repostProfiles || []).map(profile => [profile.id, profile]));
+  const pageRepostCards = await Promise.all((personalReposts || []).map(async row => {
+    const source = row.source;
+    const profile = repostProfileById.get(row.user_id);
+    const media = source.media_path
+      ? { type: source.media_type, url: await signedSocialMedia(source.media_path), storagePath: source.media_path }
+      : null;
+    return {
+      id: row.id, createdAt: row.created_at, author: profile?.display_name || 'FaceHUB member',
+      avatar: profile?.avatar_url || '', authorId: row.user_id,
+      time: new Date(row.created_at).toLocaleString(), text: row.caption || '',
+      isPageRepost: true, sourcePostId: row.source_post_id,
+      repostOf: { author: source.page.name, text: source.body || '', media, pageId: source.page.id },
+      likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false,
+      isOwn: row.user_id === currentUserId, comments: []
+    };
+  }));
+  return [...regularPosts, ...pagePosts, ...pageRepostCards].sort((a, b) => new Date(b.createdAt || b.time) - new Date(a.createdAt || a.time));
 }
 
 export async function createPost({ body = '', visibility = 'public', files = [] } = {}) {
@@ -772,6 +798,23 @@ export async function createPagePost(pageId, body, file = null) {
     if (media.path) await supabase.storage.from('facehub-media').remove([media.path]);
     throw error;
   }
+  return data;
+}
+
+export async function createPagePostRepost(sourcePostId, caption = '', targetPageId = null) {
+  const user = await currentFaceHubUser();
+  const sourceId = String(sourcePostId || '').trim();
+  const targetId = targetPageId ? String(targetPageId).trim() : null;
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (!uuidPattern.test(sourceId)) throw new Error('The original Page post is invalid.');
+  if (targetId && !uuidPattern.test(targetId)) throw new Error('Choose a valid destination Page.');
+  const cleanCaption = String(caption || '').trim();
+  if (cleanCaption.length > 3000) throw new Error('Repost captions must be 3,000 characters or fewer.');
+  const { data, error } = await supabase.from('page_post_reposts').insert({
+    source_post_id: sourceId, user_id: user.id, target_page_id: targetId, caption: cleanCaption
+  }).select('id, source_post_id, target_page_id, created_at').single();
+  if (error?.code === '23505') throw new Error('You have already reposted this Page post to that destination.');
+  if (error) throw error;
   return data;
 }
 
