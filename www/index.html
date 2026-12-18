@@ -1073,8 +1073,8 @@
               <div class="w-10 h-10 rounded-full bg-black/45 backdrop-blur flex items-center justify-center"><i class="fa-solid fa-share text-base"></i></div>
               <span class="text-[10px] font-bold">${v.shares || 0}</span>
             </button>
-            <button onclick="toggleVideoMute()" class="w-10 h-10 rounded-full bg-black/45 backdrop-blur flex items-center justify-center">
-              <i class="fa-solid ${videoMuted ? 'fa-volume-xmark' : 'fa-volume-high'} text-sm"></i>
+            <button type="button" onclick="toggleVideoMute()" aria-label="${videoMuted ? 'Turn video sound on' : 'Mute video'}" title="${videoMuted ? 'Turn sound on' : 'Mute sound'}" class="fh-video-mute-btn w-10 h-10 rounded-full bg-black/45 backdrop-blur flex items-center justify-center">
+              <i class="fh-video-mute-icon fa-solid ${videoMuted ? 'fa-volume-xmark' : 'fa-volume-high'} text-sm"></i>
             </button>
           </div>
         </div>`).join('');
@@ -1095,8 +1095,26 @@
 
     function toggleVideoMute() {
       videoMuted = !videoMuted;
-      document.querySelectorAll('#video-feed-container video').forEach(v => v.muted = videoMuted);
-      renderVideos();
+      const videos = [...document.querySelectorAll('#video-feed-container video')];
+      videos.forEach(v => {
+        v.muted = videoMuted;
+        if (!videoMuted && activeTab === 'videos') {
+          // Keep the play request inside the user's tap gesture so Android WebView
+          // can grant audio playback instead of rejecting a later observer callback.
+          const rect = v.getBoundingClientRect();
+          if (rect.bottom > 0 && rect.top < window.innerHeight) {
+            const playAttempt = v.play();
+            if (playAttempt && typeof playAttempt.catch === 'function') playAttempt.catch(() => {});
+          }
+        }
+      });
+      document.querySelectorAll('.fh-video-mute-icon').forEach(icon => {
+        icon.className = 'fh-video-mute-icon fa-solid ' + (videoMuted ? 'fa-volume-xmark' : 'fa-volume-high') + ' text-sm';
+      });
+      document.querySelectorAll('.fh-video-mute-btn').forEach(button => {
+        button.setAttribute('aria-label', videoMuted ? 'Turn video sound on' : 'Mute video');
+        button.title = videoMuted ? 'Turn sound on' : 'Mute sound';
+      });
     }
 
     async function toggleLikeVideo(id) {
