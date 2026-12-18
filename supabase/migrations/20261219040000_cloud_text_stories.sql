@@ -13,6 +13,7 @@ begin
         media_type <> 'text'
         or (
           media_path is null
+          and text_content is not null
           and char_length(btrim(text_content)) between 1 and 240
         )
       );
