@@ -1040,7 +1040,7 @@
           ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
           ${quoteBlock}
           <div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500 dark:text-gray-400">
-            <button onclick="toggleLikePost('${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5 ${p.liked ? 'text-fh-blue' : ''}">
+            <button data-like-post-id="${esc(p.id)}" aria-pressed="${p.liked ? 'true' : 'false'}" onclick="toggleLikePost('${p.id}')" class="feed-like-btn flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5 transition-colors ${p.liked ? 'text-fh-blue' : ''}">
               <i class="${p.liked ? 'fa-solid' : 'fa-regular'} fa-thumbs-up"></i><span>${p.likes}</span>
             </button>
             <button onclick="openCommentsModal('feed','${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5">
@@ -1057,10 +1057,49 @@
     }
 
     async function toggleLikePost(id) {
+      const post = state.posts.find(item => String(item.id) === String(id));
+      const buttons = [...document.querySelectorAll('[data-like-post-id]')].filter(button => button.dataset.likePostId === String(id));
+      if (!post || !buttons.length || post._likePending) return;
+
+      // Optimistically update only this post's Like control. Do not rebuild the
+      // Feed, so scroll position, media playback, and all surrounding UI remain untouched.
+      const previousLiked = !!post.liked;
+      const previousLikes = Number(post.likes) || 0;
+      post.liked = !previousLiked;
+      post.likes = Math.max(0, previousLikes + (post.liked ? 1 : -1));
+      post._likePending = true;
+
+      const paintLike = () => {
+        buttons.forEach(button => {
+          button.classList.toggle('text-fh-blue', post.liked);
+          button.setAttribute('aria-pressed', post.liked ? 'true' : 'false');
+          const icon = button.querySelector('i');
+          const count = button.querySelector('span');
+          if (icon) {
+            icon.classList.toggle('fa-solid', post.liked);
+            icon.classList.toggle('fa-regular', !post.liked);
+          }
+          if (count) count.textContent = String(post.likes);
+        });
+      };
+      paintLike();
+
       try {
-        await window.FaceHUB.api.togglePostReaction(id, 'like');
-        await faceHubRefreshFeed();
-      } catch (error) { showToast(error.message || 'Could not react to post'); }
+        const serverLiked = await window.FaceHUB.api.togglePostReaction(id, 'like');
+        // Keep the optimistic UI; reconcile only if the server reports a different result.
+        if (typeof serverLiked === 'boolean' && serverLiked !== post.liked) {
+          post.liked = serverLiked;
+          post.likes = Math.max(0, previousLikes + (serverLiked ? 1 : -1));
+          paintLike();
+        }
+      } catch (error) {
+        post.liked = previousLiked;
+        post.likes = previousLikes;
+        paintLike();
+        showToast(error.message || 'Could not react to post');
+      } finally {
+        post._likePending = false;
+      }
     }
 
     function shareFeedPost(id) {
