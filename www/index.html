@@ -770,7 +770,7 @@
     let fhLocalStories=JSON.parse(localStorage.getItem(FH_STORY_KEY)||'[]');
     let fhArchivedStories=JSON.parse(localStorage.getItem(FH_ARCHIVE_KEY)||'[]');
     let fhViewed=new Set(JSON.parse(localStorage.getItem(FH_VIEWED_KEY)||'[]'));
-    let storyDisplayList=[],currentStoryIdx=0,storyTimeout=null,storyPaused=false,storyDidHold=false,storyStarted=0,storyRemaining=5000,storyHoldTimer=null,storyMode='text',storyVideoUrl=null;
+    let storyDisplayList=[],currentStoryIdx=0,storyTimeout=null,storyDeadline=0,storyPaused=false,storyDidHold=false,storyStarted=0,storyRemaining=5000,storyHoldTimer=null,storyMode='text',storyVideoUrl=null;
     const fhGradients=['linear-gradient(135deg,#1877f2,#6d28d9)','linear-gradient(135deg,#ec4899,#7c3aed)','linear-gradient(135deg,#f97316,#dc2626)','linear-gradient(135deg,#059669,#0f766e)','linear-gradient(135deg,#111827,#475569)','linear-gradient(135deg,#f59e0b,#ea580c)'];
     if(!localStorage.getItem(FH_STORY_KEY)){
       const seedNow=Date.now(),seedFriends=[
@@ -890,7 +890,7 @@
       if(seconds<86400)return Math.floor(seconds/3600)+'h';
       return Math.floor(seconds/86400)+'d';
     }
-    function renderCurrentStory(){clearTimeout(storyTimeout);const x=fhCurrentStory();if(!x)return closeStoryViewer();const m=x.media||{};document.getElementById('story-viewer-avatar').src=x.avatar||DEFAULT_AVATAR;document.getElementById('story-viewer-name').textContent=x.author||'FaceHUB member';document.getElementById('story-viewer-time').textContent=fhRelativeStoryTime(x.createdAt||x.created_at||x.time);
+    function renderCurrentStory(){clearTimeout(storyTimeout);storyDeadline=0;storyRemaining=5000;const x=fhCurrentStory();if(!x)return closeStoryViewer();const m=x.media||{};document.getElementById('story-viewer-avatar').src=x.avatar||DEFAULT_AVATAR;document.getElementById('story-viewer-name').textContent=x.author||'FaceHUB member';document.getElementById('story-viewer-time').textContent=fhRelativeStoryTime(x.createdAt||x.created_at||x.time);
       const privacy=(x.privacy||x.visibility||'public').toLowerCase();
       document.getElementById('story-viewer-privacy').textContent=privacy==='public'?'🌐':privacy==='custom'?'👥':privacy==='friends'?'👥':'🔒';
       const owner=x.userId===fhMe().id;document.getElementById('story-owner-actions').classList.toggle('hidden',!owner);document.getElementById('story-reply-actions').classList.toggle('hidden',owner);document.getElementById('story-viewer-count').textContent=(x.views||[]).length;
@@ -902,16 +902,19 @@
       if(activeSlide>=0&&!fhViewed.has(x.id)){const bar=p.children[activeSlide]?.firstElementChild;if(bar)requestAnimationFrame(()=>{bar.style.width='100%';});}
       fhViewed.add(x.id);
       if(!x.isRemote&&!owner){x.views=x.views||[];const me=fhMe();if(!x.views.some(view=>(view.id||view.name||view)===me.id||view.name===me.author))x.views.push({id:me.id,name:me.author,viewedAt:Date.now()});}
-      fhSaveStories();if(x.isRemote&&!owner)window.FaceHUB.api.recordStoryView(x.id).catch(e=>console.warn('[FaceHUB] Story view could not sync:',e));renderStories();storyStarted=Date.now();if(m.type!=='video')storyTimeout=setTimeout(nextStory,storyRemaining);
+      fhSaveStories();if(x.isRemote&&!owner)window.FaceHUB.api.recordStoryView(x.id).catch(e=>console.warn('[FaceHUB] Story view could not sync:',e));renderStories();storyStarted=Date.now();if(m.type!=='video')scheduleStoryAdvance();
     }
     function handleStoryTap(e){if(e.target.closest('video,button,input'))return;if(storyDidHold){storyDidHold=false;return;}const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left+r.width*.3)prevStory();else nextStory();}
     function nextStory(){clearTimeout(storyTimeout);if(currentStoryIdx<storyDisplayList.length-1){currentStoryIdx++;renderCurrentStory();}else closeStoryViewer();}
     function prevStory(){clearTimeout(storyTimeout);if(currentStoryIdx>0){currentStoryIdx--;renderCurrentStory();}}
-    function closeStoryViewer(){clearTimeout(storyTimeout);const v=document.getElementById('fh-story-video');if(v){v.pause();v.removeAttribute('src');}document.getElementById('story-viewer').classList.add('hidden');document.getElementById('story-viewer-media').innerHTML='';}
-    function storyPointerDown(e){if(e.target.closest('video,button,input'))return;storyDidHold=false;storyHoldTimer=setTimeout(()=>{storyDidHold=true;storyPaused=true;clearTimeout(storyTimeout);const v=document.getElementById('fh-story-video');if(v)v.pause();document.getElementById('story-pause-icon').className='fa-solid fa-play';},220);}
-    function storyPointerUp(e){if(e?.target?.closest('video,button,input'))return;clearTimeout(storyHoldTimer);if(storyPaused){const v=document.getElementById('fh-story-video');if(v){v.play().catch(()=>{});}else{storyPaused=false;storyTimeout=setTimeout(nextStory,storyRemaining);}document.getElementById('story-pause-icon').className='fa-solid fa-pause';}}
-    function storyPointerCancel(){clearTimeout(storyHoldTimer);}
-    function toggleStoryPause(){storyPaused=!storyPaused;const v=document.getElementById('fh-story-video');if(v){storyPaused?v.pause():v.play().catch(()=>{});}else if(storyPaused)clearTimeout(storyTimeout);else storyTimeout=setTimeout(nextStory,storyRemaining);document.getElementById('story-pause-icon').className=storyPaused?'fa-solid fa-play':'fa-solid fa-pause';}
+    function closeStoryViewer(){clearTimeout(storyTimeout);clearTimeout(storyHoldTimer);storyDeadline=0;storyPaused=false;const v=document.getElementById('fh-story-video');if(v){v.pause();v.removeAttribute('src');}document.getElementById('story-viewer').classList.add('hidden');document.getElementById('story-viewer-media').innerHTML='';}
+    function scheduleStoryAdvance(){clearTimeout(storyTimeout);if(storyPaused)return;storyDeadline=Date.now()+Math.max(0,storyRemaining);storyTimeout=setTimeout(nextStory,Math.max(0,storyRemaining));}
+    function pauseStoryPlayback(){if(storyPaused)return;storyPaused=true;const v=document.getElementById('fh-story-video');if(v){v.pause();}else{if(storyDeadline)storyRemaining=Math.max(0,storyDeadline-Date.now());clearTimeout(storyTimeout);}document.getElementById('story-pause-icon').className='fa-solid fa-play';}
+    function resumeStoryPlayback(){if(!storyPaused)return;const v=document.getElementById('fh-story-video');if(v){storyPaused=false;v.play().catch(()=>{storyPaused=true;document.getElementById('story-pause-icon').className='fa-solid fa-play';});}else{storyPaused=false;scheduleStoryAdvance();}document.getElementById('story-pause-icon').className='fa-solid fa-pause';}
+    function storyPointerDown(e){if(e.target.closest('video,button,input'))return;storyDidHold=false;clearTimeout(storyHoldTimer);storyHoldTimer=setTimeout(()=>{storyDidHold=true;pauseStoryPlayback();},220);}
+    function storyPointerUp(e){if(e?.target?.closest('video,button,input'))return;clearTimeout(storyHoldTimer);if(storyDidHold){storyDidHold=false;resumeStoryPlayback();}}
+    function storyPointerCancel(){clearTimeout(storyHoldTimer);if(storyDidHold){storyDidHold=false;resumeStoryPlayback();}}
+    function toggleStoryPause(){if(storyPaused)resumeStoryPlayback();else pauseStoryPlayback();}
     function toggleStoryMute(){const v=document.getElementById('fh-story-video');if(!v)return;v.muted=!v.muted;document.getElementById('story-mute-icon').className=v.muted?'fa-solid fa-volume-xmark':'fa-solid fa-volume-high';}
     async function reactToStory(emoji){const x=fhCurrentStory();try{if(x.isRemote)await window.FaceHUB.api.reactToStory(x.id,emoji);else{x.reactions=x.reactions||[];x.reactions.push({emoji,from:fhMe().author,at:Date.now()});fhSaveStories();}}catch(e){showToast(e.message||'Could not send reaction');return;}const b=document.createElement('span');b.className='fh-burst';b.textContent=emoji;document.getElementById('story-viewer-media').appendChild(b);setTimeout(()=>b.remove(),900);}
     async function sendStoryReply(){const input=document.getElementById('story-reply-input'),msg=input.value.trim();if(!msg)return;const x=fhCurrentStory();try{if(x.isRemote)await window.FaceHUB.api.replyToStory(x.id,msg);else{x.replies=x.replies||[];x.replies.push({text:msg,from:fhMe().author,at:Date.now()});fhSaveStories();}}catch(e){showToast(e.message||'Could not send reply');return;}if(typeof state.chats!=='undefined'){state.chats.unshift({id:'story-'+Date.now(),name:x.author,avatar:x.avatar,unread:1,messages:[{text:msg,from:'me',time:Date.now()}]});try{renderChatsList();}catch(_){}}input.value='';showToast(x.isRemote?'Story reply sent.':'Reply saved on this device.');}
