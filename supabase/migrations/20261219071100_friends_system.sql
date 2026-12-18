@@ -144,5 +144,54 @@ create policy "Users can unblock others"
 on public.blocked_users for delete to authenticated
 using ((select auth.uid()) = blocker_id);
 
+
+create or replace function public.get_friend_mutual_counts(p_target_ids uuid[])
+returns table(target_user_id uuid, mutual_count integer)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $friend_counts$
+declare
+  current_user_id uuid := (select auth.uid());
+begin
+  if current_user_id is null then
+    raise exception 'Authentication is required';
+  end if;
+  if cardinality(coalesce(p_target_ids, array[]::uuid[])) > 200 then
+    raise exception 'A maximum of 200 profiles can be checked at once';
+  end if;
+
+  return query
+  with requested as (
+    select distinct target_id
+    from unnest(coalesce(p_target_ids, array[]::uuid[])) as ids(target_id)
+    where target_id <> current_user_id
+  ),
+  my_friends as (
+    select case when fr.requester_id = current_user_id then fr.recipient_id else fr.requester_id end as friend_id
+    from public.friend_requests fr
+    where fr.status = 'accepted'
+      and (fr.requester_id = current_user_id or fr.recipient_id = current_user_id)
+  ),
+  target_friends as (
+    select r.target_id,
+      case when fr.requester_id = r.target_id then fr.recipient_id else fr.requester_id end as friend_id
+    from requested r
+    join public.friend_requests fr
+      on (fr.requester_id = r.target_id or fr.recipient_id = r.target_id)
+     and fr.status = 'accepted'
+  )
+  select r.target_id, count(distinct mf.friend_id)::integer
+  from requested r
+  left join target_friends tf on tf.target_id = r.target_id
+  left join my_friends mf on mf.friend_id = tf.friend_id
+  group by r.target_id;
+end;
+$friend_counts$;
+
+revoke all on function public.get_friend_mutual_counts(uuid[]) from public, anon;
+grant execute on function public.get_friend_mutual_counts(uuid[]) to authenticated;
+
 grant select, insert, update, delete on public.friend_requests to authenticated;
 grant select, insert, delete on public.blocked_users to authenticated;
