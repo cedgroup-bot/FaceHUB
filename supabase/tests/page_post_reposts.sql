@@ -81,7 +81,7 @@ values ('e5000000-0000-4000-8000-000000000055',
         'd4000000-0000-4000-8000-000000000044',
         'Shared to the Page');
 
-do $
+do $$
 begin
   begin
     insert into public.page_post_reposts (source_post_id, user_id, target_page_id)
@@ -92,9 +92,9 @@ begin
   exception when unique_violation then null;
   end;
 end;
-$;
+$$;
 
-do $
+do $$
 declare
   total_rows integer;
 begin
