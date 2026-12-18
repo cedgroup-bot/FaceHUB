@@ -48,8 +48,8 @@ jobs:
             'android.permission.MODIFY_AUDIO_SETTINGS'
           ]) {
             if (!xml.includes('android:name="' + permission + '"')) {
-              xml = xml.replace(/<manifest\\b[^>]*>/, match =>
-                match + '\\n    <uses-permission android:name="' + permission + '" />');
+              xml = xml.replace(/<manifest\b[^>]*>/, match =>
+                match + '\n    <uses-permission android:name="' + permission + '" />');
             }
           }
           if (!xml.includes('<manifest')) throw new Error('Invalid Android manifest');
