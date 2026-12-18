@@ -1411,6 +1411,7 @@
     let pendingPageFile = null;
     const pageEngagementOpen = new Set();
     const pageEngagementCache = new Map();
+    const pageEngagementLoadTokens = new Map();
     const pageReactionPending = new Set();
     const pageCommentPending = new Set();
     const pageCommentDeletePending = new Set();
@@ -1860,18 +1861,23 @@
     async function togglePagePostComments(postId) {
       if (pageEngagementOpen.has(postId)) {
         pageEngagementOpen.delete(postId);
+        pageEngagementLoadTokens.set(postId, (pageEngagementLoadTokens.get(postId) || 0) + 1);
         renderPageView();
         return;
       }
       pageEngagementOpen.add(postId);
+      const loadToken = (pageEngagementLoadTokens.get(postId) || 0) + 1;
+      pageEngagementLoadTokens.set(postId, loadToken);
       renderPageView();
       try {
         const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
+        if (!pageEngagementOpen.has(postId) || pageEngagementLoadTokens.get(postId) !== loadToken) return;
         pageEngagementCache.set(postId, engagement);
         const post = state.page.posts.find(item => item.id === postId);
         if (post) post.commentCount = engagement.commentCount;
         renderPageView();
       } catch (error) {
+        if (!pageEngagementOpen.has(postId) || pageEngagementLoadTokens.get(postId) !== loadToken) return;
         pageEngagementOpen.delete(postId);
         renderPageView();
         showToast(error.message || 'Could not load comments');
