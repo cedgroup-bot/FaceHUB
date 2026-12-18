@@ -261,7 +261,7 @@ export async function loadStoryFriends() {
 
 export async function loadStories() {
   const { data: stories, error } = await supabase.from('stories')
-    .select('id, user_id, media_path, media_type, text_content, background, visibility, caption, created_at, expires_at')
+    .select('id, user_id, media_path, media_type, text_content, background, visibility, caption, caption_x, caption_y, created_at, expires_at')
     .gt('expires_at', new Date().toISOString()).is('archived_at', null)
     .order('created_at', { ascending: false });
   if (error) throw error;
@@ -286,12 +286,13 @@ export async function loadStories() {
       expiresAt: new Date(story.expires_at).getTime(), time: new Date(story.created_at).toLocaleString(),
       media: { type: story.media_type || (/\\.(mp4|webm|mov)$/i.test(story.media_path || '') ? 'video' : 'image'), url: mediaUrl },
       text: story.text_content || '', background: story.background || '', caption: story.caption || '',
+      captionX: story.caption_x ?? 50, captionY: story.caption_y ?? 82,
       privacy: story.visibility || 'friends', isRemote: true
     };
   }));
 }
 
-export async function createStory({ file = null, caption = '', text = '', background = '', mediaType = '', privacy = 'friends', customAudience = [] } = {}) {
+export async function createStory({ file = null, caption = '', captionX = 50, captionY = 82, text = '', background = '', mediaType = '', privacy = 'friends', customAudience = [] } = {}) {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
   const user = userData.user;
@@ -317,7 +318,9 @@ export async function createStory({ file = null, caption = '', text = '', backgr
   const { data, error } = await supabase.from('stories').insert({
     user_id: user.id, media_path: path, media_type: type,
     text_content: String(text || '').trim(), background: String(background || ''),
-    caption: String(caption || '').trim(), visibility: privacy,
+    caption: String(caption || '').trim(),
+    caption_x: Math.max(0, Math.min(100, Number(captionX) || 0)),
+    caption_y: Math.max(0, Math.min(100, Number(captionY) || 0)), visibility: privacy,
     expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
   }).select().single();
   if (error) {
@@ -402,7 +405,7 @@ export async function loadStoryArchive() {
   if (!user) throw new Error('Sign in to view your story archive.');
 
   const { data: stories, error } = await supabase.from('stories')
-    .select('id, user_id, media_path, media_type, text_content, background, caption, created_at, expires_at, archived_at')
+    .select('id, user_id, media_path, media_type, text_content, background, caption, caption_x, caption_y, created_at, expires_at, archived_at')
     .eq('user_id', user.id).not('archived_at', 'is', null)
     .order('archived_at', { ascending: false }).limit(200);
   if (error) throw error;
@@ -427,6 +430,7 @@ export async function loadStoryArchive() {
       expiresAt: new Date(story.expires_at).getTime(),
       archivedAt: story.archived_at, text: story.text_content || '',
       background: story.background || '', caption: story.caption || '',
+      captionX: story.caption_x ?? 50, captionY: story.caption_y ?? 82,
       media: story.media_type === 'text' ? { type: 'text' } :
         story.media_path ? { type: story.media_type, url: mediaUrl } : null,
       isRemote: true
