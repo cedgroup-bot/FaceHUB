@@ -1,0 +1,84 @@
+-- Two-account Story RLS and lifecycle authorization regression tests.
+begin;
+insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at) values
+('a1110000-0000-4000-8000-000000000001','authenticated','authenticated','story-owner@example.invalid','',now(),now(),now()),
+('b2220000-0000-4000-8000-000000000002','authenticated','authenticated','story-friend@example.invalid','',now(),now(),now()),
+('c3330000-0000-4000-8000-000000000003','authenticated','authenticated','story-outsider@example.invalid','',now(),now(),now())
+on conflict(id) do nothing;
+insert into public.follows(follower_id,following_id) values
+('a1110000-0000-4000-8000-000000000001','b2220000-0000-4000-8000-000000000002'),
+('b2220000-0000-4000-8000-000000000002','a1110000-0000-4000-8000-000000000001') on conflict do nothing;
+insert into public.stories(id,user_id,media_path,expires_at,visibility) values
+('d4440000-0000-4000-8000-000000000004','a1110000-0000-4000-8000-000000000001',null,now()+interval '1 hour','public'),
+('e5550000-0000-4000-8000-000000000005','a1110000-0000-4000-8000-000000000001',null,now()+interval '1 hour','friends'),
+('f6660000-0000-4000-8000-000000000006','a1110000-0000-4000-8000-000000000001',null,now()+interval '1 hour','custom'),
+('77770000-0000-4000-8000-000000000007','a1110000-0000-4000-8000-000000000001',null,now()+interval '1 hour','public'),
+('88880000-0000-4000-8000-000000000008','a1110000-0000-4000-8000-000000000001',null,now()-interval '1 minute','public');
+update public.stories set archived_at=now() where id='77770000-0000-4000-8000-000000000007';
+insert into public.story_custom_audience(story_id,user_id) values
+('f6660000-0000-4000-8000-000000000006','b2220000-0000-4000-8000-000000000002');
+insert into public.story_reactions(story_id,user_id,emoji) values
+('e5550000-0000-4000-8000-000000000005','b2220000-0000-4000-8000-000000000002','❤️');
+insert into public.story_replies(story_id,user_id,body) values
+('e5550000-0000-4000-8000-000000000005','b2220000-0000-4000-8000-000000000002','Hello');
+insert into public.story_views(story_id,viewer_id) values
+('e5550000-0000-4000-8000-000000000005','b2220000-0000-4000-8000-000000000002');
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','b2220000-0000-4000-8000-000000000002',true);
+do $test$ begin
+ if not exists(select 1 from public.stories where id='e5550000-0000-4000-8000-000000000005') then raise exception 'Mutual friend cannot view Friends Story'; end if;
+ if not exists(select 1 from public.stories where id='f6660000-0000-4000-8000-000000000006') then raise exception 'Custom audience member cannot view custom Story'; end if;
+ if exists(select 1 from public.story_custom_audience where story_id='f6660000-0000-4000-8000-000000000006') then raise exception 'Custom audience leaked to non-owner'; end if;
+ if exists(select 1 from public.stories where id='77770000-0000-4000-8000-000000000007') then raise exception 'Mutual friend can view archived Story'; end if;
+ if exists(select 1 from public.stories where id='88880000-0000-4000-8000-000000000008') then raise exception 'Mutual friend can view expired Story'; end if;
+end $test$;
+update public.stories set archived_at=now() where id='e5550000-0000-4000-8000-000000000005';
+do $test$ begin
+ if (select archived_at from public.stories where id='e5550000-0000-4000-8000-000000000005') is not null then raise exception 'Non-owner archived Story'; end if;
+end $test$;
+do $test$ declare denied boolean:=false; begin
+ begin insert into public.story_reactions(story_id,user_id,emoji) values('e5550000-0000-4000-8000-000000000005','a1110000-0000-4000-8000-000000000001','🔥'); exception when insufficient_privilege then denied:=true; end;
+ if not denied then raise exception 'User impersonated Story owner in reaction'; end if;
+ denied:=false;
+ begin insert into public.story_replies(story_id,user_id,body) values('e5550000-0000-4000-8000-000000000005','a1110000-0000-4000-8000-000000000001','fake'); exception when insufficient_privilege then denied:=true; end;
+ if not denied then raise exception 'User impersonated Story owner in reply'; end if;
+ denied:=false;
+ begin insert into public.story_views(story_id,viewer_id) values('e5550000-0000-4000-8000-000000000005','a1110000-0000-4000-8000-000000000001'); exception when insufficient_privilege then denied:=true; end;
+ if not denied then raise exception 'User impersonated Story owner in view'; end if;
+end $test$;
+
+select set_config('request.jwt.claim.sub','c3330000-0000-4000-8000-000000000003',true);
+do $test$ declare denied boolean:=false; begin
+ if exists(select 1 from public.stories where id='e5550000-0000-4000-8000-000000000005') then raise exception 'Outsider can read Friends Story'; end if;
+ if not exists(select 1 from public.stories where id='d4440000-0000-4000-8000-000000000004') then raise exception 'Public Story hidden from outsider'; end if;
+ if exists(select 1 from public.stories where id='77770000-0000-4000-8000-000000000007') then raise exception 'Outsider can view archived public Story'; end if;
+ if exists(select 1 from public.stories where id='88880000-0000-4000-8000-000000000008') then raise exception 'Outsider can view expired public Story'; end if;
+ if exists(select 1 from public.story_reactions where story_id='e5550000-0000-4000-8000-000000000005') then raise exception 'Outsider can read inaccessible Story reactions'; end if;
+ if exists(select 1 from public.story_replies where story_id='e5550000-0000-4000-8000-000000000005') then raise exception 'Outsider can read replies'; end if;
+ if exists(select 1 from public.story_views where story_id='e5550000-0000-4000-8000-000000000005') then raise exception 'Outsider can read viewer records'; end if;
+ begin insert into public.story_reactions(story_id,user_id,emoji) values('e5550000-0000-4000-8000-000000000005','c3330000-0000-4000-8000-000000000003','😂'); exception when insufficient_privilege then denied:=true; end;
+ if not denied then raise exception 'Outsider reacted to inaccessible Story'; end if;
+ denied:=false;
+ begin insert into public.story_replies(story_id,user_id,body) values('e5550000-0000-4000-8000-000000000005','c3330000-0000-4000-8000-000000000003','nope'); exception when insufficient_privilege then denied:=true; end;
+ if not denied then raise exception 'Outsider replied to inaccessible Story'; end if;
+ denied:=false;
+ begin insert into public.story_views(story_id,viewer_id) values('e5550000-0000-4000-8000-000000000005','c3330000-0000-4000-8000-000000000003'); exception when insufficient_privilege then denied:=true; end;
+ if not denied then raise exception 'Outsider recorded view on inaccessible Story'; end if;
+ denied:=false;
+ begin insert into public.story_custom_audience(story_id,user_id) values('f6660000-0000-4000-8000-000000000006','c3330000-0000-4000-8000-000000000003'); exception when insufficient_privilege then denied:=true; end;
+ if not denied then raise exception 'Outsider modified another owner custom audience'; end if;
+end $test$;
+
+select set_config('request.jwt.claim.sub','a1110000-0000-4000-8000-000000000001',true);
+do $test$ begin
+ if not exists(select 1 from public.story_replies where story_id='e5550000-0000-4000-8000-000000000005') then raise exception 'Owner cannot inspect replies'; end if;
+ if not exists(select 1 from public.story_views where story_id='e5550000-0000-4000-8000-000000000005') then raise exception 'Owner cannot inspect viewers'; end if;
+ if not exists(select 1 from public.story_custom_audience where story_id='f6660000-0000-4000-8000-000000000006') then raise exception 'Owner cannot inspect custom audience'; end if;
+end $test$;
+update public.stories set archived_at=now() where id='e5550000-0000-4000-8000-000000000005';
+do $test$ begin
+ if (select archived_at from public.stories where id='e5550000-0000-4000-8000-000000000005') is null then raise exception 'Owner cannot archive own Story'; end if;
+end $test$;
+reset role;
+rollback;

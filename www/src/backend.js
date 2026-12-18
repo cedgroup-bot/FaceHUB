@@ -355,26 +355,56 @@ export async function searchProfiles(searchText, limit = 20) {
   return data || [];
 }
 
+export async function loadStoryFriends() {
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  const userId = userData.user?.id;
+  if (!userId) throw new Error('Sign in to choose story friends.');
+  const [outgoing, incoming] = await Promise.all([
+    supabase.from('follows').select('following_id').eq('follower_id', userId),
+    supabase.from('follows').select('follower_id').eq('following_id', userId)
+  ]);
+  if (outgoing.error) throw outgoing.error;
+  if (incoming.error) throw incoming.error;
+  const followers = new Set((incoming.data || []).map(row => row.follower_id));
+  const mutualIds = [...new Set((outgoing.data || []).map(row => row.following_id).filter(id => followers.has(id)))];
+  if (!mutualIds.length) return [];
+  const { data, error } = await supabase.from('profiles').select('id, display_name, avatar_url')
+    .in('id', mutualIds).order('display_name', { ascending: true });
+  if (error) throw error;
+  return data || [];
+}
+
 export async function loadStories() {
   const { data: stories, error } = await supabase.from('stories')
-    .select('id, user_id, media_path, caption, created_at, expires_at')
-    .gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false });
+    .select('id, user_id, media_path, media_type, text_content, background, visibility, caption, caption_x, caption_y, created_at, expires_at')
+    .gt('expires_at', new Date().toISOString()).is('archived_at', null)
+    .order('created_at', { ascending: false });
   if (error) throw error;
-  const ids = [...new Set((stories || []).map(story => story.user_id))];
-  if (!ids.length) return [];
+  if (!stories?.length) return [];
+  const ids = [...new Set(stories.map(story => story.user_id))];
   const { data: profiles, error: profileError } = await supabase.from('profiles')
     .select('id, display_name, avatar_url').in('id', ids);
   if (profileError) throw profileError;
   const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
   return await Promise.all(stories.map(async story => {
-    const { data: signed, error: signedError } = await supabase.storage
-      .from('facehub-media').createSignedUrl(story.media_path, 3600);
-    if (signedError) throw signedError;
+    let mediaUrl = null;
+    if (story.media_path) {
+      const { data: signed, error: signedError } = await supabase.storage
+        .from('facehub-media').createSignedUrl(story.media_path, 3600);
+      if (signedError) throw signedError;
+      mediaUrl = signed.signedUrl;
+    }
     const profile = byId.get(story.user_id);
     return {
       id: story.id, userId: story.user_id, author: profile?.display_name || 'FaceHUB member',
-      avatar: profile?.avatar_url || '', time: new Date(story.created_at).toLocaleString(),
-      media: { type: /\.(mp4|webm|mov)$/i.test(story.media_path) ? 'video' : 'image', url: signed.signedUrl }, caption: story.caption
+      avatar: profile?.avatar_url || '', createdAt: new Date(story.created_at).getTime(),
+      expiresAt: new Date(story.expires_at).getTime(), time: new Date(story.created_at).toLocaleString(),
+      media: story.media_type === 'text' ? { type: 'text' } :
+        story.media_path ? { type: story.media_type || (/\.(mp4|webm|mov)$/i.test(story.media_path) ? 'video' : 'image'), url: mediaUrl } : null,
+      text: story.text_content || '', background: story.background || '', caption: story.caption || '',
+      captionX: story.caption_x ?? 50, captionY: story.caption_y ?? 82,
+      privacy: story.visibility || 'friends', isRemote: true
     };
   }));
 }
@@ -431,6 +461,108 @@ export async function createStory(file, caption = '', options = {}) {
   // separately after this insert, avoiding a SELECT-policy check in the
   // same insert transaction.
   return { media_path: path };
+}
+
+export async function reactToStory(storyId, emoji) {
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  if (!userData.user) throw new Error('Sign in before reacting.');
+  if (!storyId || !['❤️','😂','😮','😢','🔥','👏'].includes(emoji)) throw new Error('Invalid story reaction.');
+  const { error } = await supabase.from('story_reactions').upsert(
+    { story_id: storyId, user_id: userData.user.id, emoji }, { onConflict: 'story_id,user_id' }
+  );
+  if (error) throw error;
+}
+
+export async function replyToStory(storyId, body) {
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  if (!userData.user) throw new Error('Sign in before replying.');
+  const message = String(body || '').trim();
+  if (!storyId || !message || message.length > 1000) throw new Error('Enter a reply of 1–1000 characters.');
+  const { data, error } = await supabase.from('story_replies').insert({
+    story_id: storyId, user_id: userData.user.id, body: message
+  }).select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function recordStoryView(storyId) {
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  if (!userData.user) throw new Error('Sign in before viewing stories.');
+  const { error } = await supabase.from('story_views').upsert(
+    { story_id: storyId, viewer_id: userData.user.id }, { onConflict: 'story_id,viewer_id' }
+  );
+  if (error) throw error;
+}
+
+export async function archiveStory(storyId) {
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  const user = userData.user;
+  if (!user || !storyId) throw new Error('Sign in and select a story to archive.');
+  const { data, error } = await supabase.from('stories').update({ archived_at: new Date().toISOString() })
+    .eq('id', storyId).eq('user_id', user.id).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Story not found or you do not own it.');
+}
+
+export async function loadStoryEngagement(storyId) {
+  if (!storyId) throw new Error('Story ID is missing.');
+  const [reactions, replies, views] = await Promise.all([
+    supabase.from('story_reactions').select('user_id,emoji,created_at').eq('story_id', storyId),
+    supabase.from('story_replies').select('id,user_id,body,created_at').eq('story_id', storyId).order('created_at', { ascending: true }),
+    supabase.from('story_views').select('viewer_id,viewed_at').eq('story_id', storyId).order('viewed_at', { ascending: false })
+  ]);
+  for (const result of [reactions, replies, views]) if (result.error) throw result.error;
+  const ids = [...new Set([
+    ...(reactions.data || []).map(row => row.user_id),
+    ...(replies.data || []).map(row => row.user_id),
+    ...(views.data || []).map(row => row.viewer_id)
+  ])];
+  const { data: profiles, error } = ids.length
+    ? await supabase.from('profiles').select('id,display_name,avatar_url').in('id', ids)
+    : { data: [], error: null };
+  if (error) throw error;
+  const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
+  return {
+    reactions: (reactions.data || []).map(row => ({ ...row, name: byId.get(row.user_id)?.display_name || 'FaceHUB member' })),
+    replies: (replies.data || []).map(row => ({ ...row, name: byId.get(row.user_id)?.display_name || 'FaceHUB member' })),
+    views: (views.data || []).map(row => ({ ...row, name: byId.get(row.viewer_id)?.display_name || 'FaceHUB member' }))
+  };
+}
+
+export async function loadStoryArchive() {
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  const user = userData.user;
+  if (!user) throw new Error('Sign in to view your story archive.');
+  const { data: stories, error } = await supabase.from('stories')
+    .select('id,user_id,media_path,media_type,text_content,background,caption,caption_x,caption_y,created_at,expires_at,archived_at')
+    .eq('user_id', user.id).not('archived_at', 'is', null)
+    .order('archived_at', { ascending: false }).limit(200);
+  if (error) throw error;
+  if (!stories?.length) return [];
+  const { data: profile, error: profileError } = await supabase.from('profiles')
+    .select('display_name,avatar_url').eq('id', user.id).maybeSingle();
+  if (profileError) throw profileError;
+  return Promise.all(stories.map(async story => {
+    let mediaUrl = null;
+    if (story.media_path) {
+      const { data: signed, error: signedError } = await supabase.storage.from('facehub-media').createSignedUrl(story.media_path, 3600);
+      if (signedError) throw signedError;
+      mediaUrl = signed.signedUrl;
+    }
+    return {
+      id: story.id, userId: story.user_id, author: profile?.display_name || 'You', avatar: profile?.avatar_url || '',
+      createdAt: new Date(story.created_at).getTime(), expiresAt: new Date(story.expires_at).getTime(),
+      archivedAt: story.archived_at, text: story.text_content || '', background: story.background || '',
+      caption: story.caption || '', captionX: story.caption_x ?? 50, captionY: story.caption_y ?? 82,
+      media: story.media_type === 'text' ? { type: 'text' } : story.media_path ? { type: story.media_type, url: mediaUrl } : null,
+      isRemote: true
+    };
+  }));
 }
 
 export async function loadNotifications(limit = 30) {
