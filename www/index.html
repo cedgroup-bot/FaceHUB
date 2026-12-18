@@ -2218,7 +2218,7 @@
                 <div class="font-bold">${esc(comment.author)}</div>
                 <div class="break-words">${esc(comment.body)}</div>
               </div>
-              ${comment.isOwn ? `<button onclick="${currentPublicPage?.posts.some(item => item.id === postId) ? 'removePublicPagePostComment' : 'removePagePostComment'}('${comment.id}','${postId}')" ${pageCommentDeletePending.has(comment.id) ? 'disabled' : ''} class="text-red-500 text-[10px] disabled:opacity-50">Delete</button>` : ''}
+              ${comment.isOwn ? `<div class="flex flex-col gap-1"><button onclick="editPagePostComment('${comment.id}','${postId}')" class="text-fh-blue text-[10px]">Edit</button><button onclick="${currentPublicPage?.posts.some(item => item.id === postId) ? 'removePublicPagePostComment' : 'removePagePostComment'}('${comment.id}','${postId}')" ${pageCommentDeletePending.has(comment.id) ? 'disabled' : ''} class="text-red-500 text-[10px] disabled:opacity-50">Delete</button></div>` : ''}
             </div>`).join('') : '<p class="text-[11px] text-gray-500">No comments yet. Be the first to comment.</p>'}</div>
           <div class="flex gap-2">
             <input id="page-comment-${postId}" maxlength="3000" placeholder="Write a comment…" class="min-w-0 flex-1 rounded-full bg-gray-100 dark:bg-gray-800 px-3 py-2 text-xs focus:outline-none" />
@@ -2294,6 +2294,31 @@
       }
     }
 
+    async function editPagePostComment(commentId, postId) {
+      const engagement = pageEngagementCache.get(postId);
+      const comment = engagement?.comments?.find(item => item.id === commentId && item.isOwn);
+      if (!comment) return showToast('Your comment could not be found.');
+      const updatedBody = prompt('Edit your comment:', comment.body);
+      if (updatedBody === null) return;
+      const cleanBody = updatedBody.trim();
+      if (!cleanBody) return showToast('A comment cannot be empty.');
+      if (cleanBody.length > 3000) return showToast('Comments must be 3,000 characters or fewer.');
+      try {
+        await window.FaceHUB.api.updatePagePostComment(commentId, cleanBody);
+        const isPublic = !!currentPublicPage?.posts.some(item => item.id === postId);
+        if (isPublic) await refreshPublicPageEngagement(postId);
+        else {
+          const fresh = await window.FaceHUB.api.loadPagePostEngagement(postId);
+          pageEngagementCache.set(postId, fresh);
+          const post = state.page.posts.find(item => item.id === postId);
+          if (post) post.commentCount = fresh.commentCount;
+        }
+        if (isPublic) renderPublicPageView(); else renderPageView();
+        showToast('Comment updated.');
+      } catch (error) {
+        showToast(error.message || 'Could not update comment.');
+      }
+    }
     async function submitPagePostComment(postId) {
       if (pageCommentPending.has(postId)) return;
       const input = document.getElementById('page-comment-' + postId);
