@@ -180,9 +180,10 @@ export async function finishCall(status = 'ended') {
 async function handleIncomingCall(call, uid) {
   if (!uid || call.callee_id !== uid || call.status !== 'ringing') return;
   if (active) {
+    const { error: signalError } = await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
+    if (signalError) { console.error('[FaceHUB] Could not signal busy incoming call:', signalError); return; }
     const { error } = await supabase.from('call_sessions').update({ status: 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
     if (error) console.error('[FaceHUB] Could not decline busy incoming call:', error);
-    else await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
     return;
   }
   const caller = (window.FaceHUB?.state?.chats || []).find(chat => chat.id === call.conversation_id)?.name || 'FaceHUB member';
