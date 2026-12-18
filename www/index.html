@@ -1409,6 +1409,8 @@
     let channelTab = 'feed';
     let pendingPageMedia = null;
     let pendingPageFile = null;
+    const pageEngagementOpen = new Set();
+    const pageEngagementCache = new Map();
     let pendingChannelMedia = null;
     let pendingChannelFile = null;
 
@@ -1621,10 +1623,13 @@
               <p class="text-xs">${esc(p.text)}</p>
               ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
               <div class="flex items-center gap-3 pt-1 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500">
+                <button onclick="togglePagePostReaction('${p.id}')" class="font-semibold ${p.myReaction ? 'text-fh-blue' : 'hover:text-fh-blue'}"><i class="fa-solid fa-thumbs-up mr-1"></i>${p.myReaction ? 'Liked' : 'Like'} (${p.reactionCount||0})</button>
+                <button onclick="togglePagePostComments('${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-regular fa-comment mr-1"></i>Comment (${p.commentCount||0})</button>
                 <button onclick="openRepostModal('page','${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-retweet mr-1"></i>Repost (${p.reposts||0})</button>
                 <button onclick="sharePagePost('${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-share-nodes mr-1"></i>Share</button>
                 <button onclick="toggleBookmark('page','${p.id}')" class="font-semibold ${p.bookmarked ? 'text-purple-500' : ''}"><i class="fa-solid fa-bookmark mr-1"></i>${p.bookmarked ? 'Saved' : 'Save'}</button>
               </div>
+              ${pageEngagementOpen.has(p.id) ? renderPagePostComments(p.id) : ''}
             </article>`).join('')}</div>`;
       } else if (pageTab === 'insights') {
         body = `
@@ -1810,6 +1815,87 @@
       state.page = await window.FaceHUB.api.loadPageDashboard(pageId);
       renderPageView();
     }
+
+    function renderPagePostComments(postId) {
+      const engagement = pageEngagementCache.get(postId);
+      if (!engagement) return '<div class="pt-2 text-[11px] text-gray-500">Loading comments…</div>';
+      const comments = engagement.comments || [];
+      return `
+        <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder space-y-2">
+          <div class="space-y-2">${comments.length ? comments.map(comment => `
+            <div class="flex items-start gap-2 text-xs">
+              <div class="w-7 h-7 rounded-full bg-gray-200 dark:bg-gray-700 flex items-center justify-center font-bold">${esc((comment.author || 'F').slice(0,1).toUpperCase())}</div>
+              <div class="min-w-0 flex-1 rounded-xl bg-gray-100 dark:bg-gray-800 px-3 py-2">
+                <div class="font-bold">${esc(comment.author)}</div>
+                <div class="break-words">${esc(comment.body)}</div>
+              </div>
+              ${comment.isOwn ? `<button onclick="removePagePostComment('${comment.id}','${postId}')" class="text-red-500 text-[10px]">Delete</button>` : ''}
+            </div>`).join('') : '<p class="text-[11px] text-gray-500">No comments yet. Be the first to comment.</p>'}</div>
+          <div class="flex gap-2">
+            <input id="page-comment-${postId}" maxlength="3000" placeholder="Write a comment…" class="min-w-0 flex-1 rounded-full bg-gray-100 dark:bg-gray-800 px-3 py-2 text-xs focus:outline-none" />
+            <button onclick="submitPagePostComment('${postId}')" class="rounded-full px-3 py-2 bg-fh-blue text-white text-xs font-bold">Send</button>
+          </div>
+        </div>`;
+    }
+
+    async function togglePagePostReaction(postId) {
+      const post = state.page.posts.find(item => item.id === postId);
+      if (!post) return;
+      try {
+        const active = await window.FaceHUB.api.setPagePostReaction(postId, 'like');
+        post.myReaction = active ? 'like' : null;
+        post.reactionCount = Math.max(0, (post.reactionCount || 0) + (active ? 1 : -1));
+        renderPageView();
+      } catch (error) { showToast(error.message || 'Could not update reaction'); }
+    }
+
+    async function togglePagePostComments(postId) {
+      if (pageEngagementOpen.has(postId)) {
+        pageEngagementOpen.delete(postId);
+        renderPageView();
+        return;
+      }
+      pageEngagementOpen.add(postId);
+      renderPageView();
+      try {
+        const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
+        pageEngagementCache.set(postId, engagement);
+        const post = state.page.posts.find(item => item.id === postId);
+        if (post) post.commentCount = engagement.commentCount;
+        renderPageView();
+      } catch (error) {
+        pageEngagementOpen.delete(postId);
+        renderPageView();
+        showToast(error.message || 'Could not load comments');
+      }
+    }
+
+    async function submitPagePostComment(postId) {
+      const input = document.getElementById('page-comment-' + postId);
+      const body = input?.value?.trim();
+      if (!body) return showToast('Write a comment first');
+      try {
+        await window.FaceHUB.api.addPagePostComment(postId, body);
+        const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
+        pageEngagementCache.set(postId, engagement);
+        const post = state.page.posts.find(item => item.id === postId);
+        if (post) post.commentCount = engagement.commentCount;
+        renderPageView();
+        showToast('Comment added');
+      } catch (error) { showToast(error.message || 'Could not add comment'); }
+    }
+
+    async function removePagePostComment(commentId, postId) {
+      try {
+        await window.FaceHUB.api.deletePagePostComment(commentId);
+        const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
+        pageEngagementCache.set(postId, engagement);
+        const post = state.page.posts.find(item => item.id === postId);
+        if (post) post.commentCount = engagement.commentCount;
+        renderPageView();
+      } catch (error) { showToast(error.message || 'Could not delete comment'); }
+    }
+
     async function publishPagePost() {
       const txt = document.getElementById('page-post-text').value.trim();
       if (!txt && !pendingPageFile) return showToast('Enter text or attach media');
