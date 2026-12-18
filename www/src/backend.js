@@ -804,24 +804,27 @@ export function watchAuth(callback) {
 // Page post engagement is intentionally separate from personal-feed engagement.
 export async function loadPagePostEngagement(postId) {
   const user = await currentFaceHubUser();
-  const [{ data: reactions, error: reactionsError }, { data: comments, error: commentsError }] = await Promise.all([
-    supabase.from('page_post_reactions').select('user_id, reaction').eq('post_id', postId),
-    supabase.from('page_post_comments').select('id, author_id, body, created_at').eq('post_id', postId).order('created_at', { ascending: true })
+  const [{ data: summaryRows, error: summaryError }, { data: comments, error: commentsError }] = await Promise.all([
+    supabase.rpc('get_page_post_engagement_summary', { p_post_ids: [postId] }),
+    supabase.from('page_post_comments')
+      .select('id, author_id, body, created_at, updated_at')
+      .eq('post_id', postId)
+      .order('created_at', { ascending: true })
+      .limit(100)
   ]);
-  if (reactionsError) throw reactionsError;
+  if (summaryError) throw summaryError;
   if (commentsError) throw commentsError;
+  const summary = (summaryRows || []).find(row => row.post_id === postId);
   const authorIds = [...new Set((comments || []).map(comment => comment.author_id))];
   const { data: profiles, error: profileError } = authorIds.length
     ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', authorIds)
     : { data: [], error: null };
   if (profileError) throw profileError;
   const profileById = new Map((profiles || []).map(profile => [profile.id, profile]));
-  const mine = (reactions || []).find(item => item.user_id === user.id);
   return {
-    reactionCount: (reactions || []).length,
-    myReaction: mine?.reaction || null,
-    reactions: reactions || [],
-    commentCount: (comments || []).length,
+    reactionCount: Number(summary?.reaction_count || 0),
+    myReaction: summary?.my_reaction || null,
+    commentCount: Number(summary?.comment_count || 0),
     comments: (comments || []).map(comment => ({
       ...comment,
       author: profileById.get(comment.author_id)?.display_name || 'FaceHUB member',
