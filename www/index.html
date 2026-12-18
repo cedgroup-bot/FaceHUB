@@ -255,6 +255,11 @@
               <p class="text-[11px] text-gray-500 dark:text-gray-400">Activity & alerts</p>
               <span id="menu-notif-badge" class="hidden absolute top-3 right-3 px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-bold">0</span>
             </button>
+            <button onclick="openMenuSub('friends')" class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm border border-gray-100 dark:border-fh-darkBorder text-left hover:opacity-90 transition">
+              <div class="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-900/30 text-fh-blue flex items-center justify-center mb-2"><i class="fa-solid fa-user-group text-lg"></i></div>
+              <p class="font-bold text-sm">Friends</p>
+              <p class="text-[11px] text-gray-500 dark:text-gray-400">Requests &amp; suggestions</p>
+            </button>
             <button onclick="openMenuSub('page')" class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm border border-gray-100 dark:border-fh-darkBorder text-left hover:opacity-90 transition">
               <div class="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-900/30 text-fh-blue flex items-center justify-center mb-2"><i class="fa-solid fa-flag text-lg"></i></div>
               <p class="font-bold text-sm">Page</p>
@@ -324,6 +329,7 @@
 
         <!-- SUB: CHANNEL VIEW -->
         <div id="menu-sub-channel" class="hidden min-h-full bg-gray-100 dark:bg-fh-darkBg pb-20"></div>
+        <div id="menu-sub-friends" class="hidden min-h-full pb-20"></div>
       </section>
     </main>
 
@@ -789,7 +795,13 @@
     let activeTab = 'feed';
     let globalQuery = '';
 
+    function closeFriendsOverlays() {
+      const friendsView = document.getElementById('menu-sub-friends');
+      if (friendsView) friendsView.querySelectorAll('.overlay, .toast').forEach(el => el.remove());
+    }
+
     function switchTab(tab) {
+      if (tab !== 'menu') closeFriendsOverlays();
       if (tab !== activeTab) pauseAllVideos();
       activeTab = tab;
       document.querySelectorAll('.tab-view').forEach(s => s.classList.add('hidden'));
@@ -1747,17 +1759,20 @@
     let pendingChannelFile = null;
 
     function backToMenuHome() {
-      ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      closeFriendsOverlays();
+      ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends'].forEach(id => document.getElementById(id).classList.add('hidden'));
       document.getElementById('menu-home').classList.remove('hidden');
     }
 
     function openMenuSub(sub, opt) {
+      if (sub !== 'friends') closeFriendsOverlays();
       if (activeTab !== 'menu') switchTab('menu');
       document.getElementById('menu-home').classList.add('hidden');
-      ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends'].forEach(id => document.getElementById(id).classList.add('hidden'));
       document.getElementById(`menu-sub-${sub}`).classList.remove('hidden');
       if (sub === 'profile') { if (opt) profileTab = opt; renderProfileView(); }
       if (sub === 'notif') renderNotifView();
+      if (sub === 'friends') renderFriendsView();
       if (sub === 'page') { renderPageView(); refreshPageDashboard().catch(error => showToast(error.message || 'Pages are not ready yet')); }
       if (sub === 'channel') { renderChannelView(); refreshChannelDashboard().catch(error => showToast(error.message || 'Channels are not ready yet')); }
     }
@@ -2278,7 +2293,7 @@
         currentPublicPage = page;
         if (activeTab !== 'menu') switchTab('menu');
         document.getElementById('menu-home').classList.add('hidden');
-        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel'].forEach(key => document.getElementById(key).classList.add('hidden'));
+        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends'].forEach(key => document.getElementById(key).classList.add('hidden'));
         const view = document.getElementById('menu-sub-page');
         view.classList.remove('hidden');
         renderPublicPageView();
@@ -2504,7 +2519,7 @@
         currentSharedPagePost = post;
         if (activeTab !== 'menu') switchTab('menu');
         document.getElementById('menu-home').classList.add('hidden');
-        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel'].forEach(key => document.getElementById(key).classList.add('hidden'));
+        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends'].forEach(key => document.getElementById(key).classList.add('hidden'));
         const view = document.getElementById('menu-sub-page');
         view.classList.remove('hidden');
         const media = post.media ? renderMediaWithDataSaver(post.id, post.media) : '';
@@ -2530,7 +2545,7 @@
             sessionUserId !== (window.FaceHUB.runtime.session?.user?.id || null)) return;
         if (activeTab !== 'menu') switchTab('menu');
         document.getElementById('menu-home').classList.add('hidden');
-        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel'].forEach(key => document.getElementById(key).classList.add('hidden'));
+        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends'].forEach(key => document.getElementById(key).classList.add('hidden'));
         const view = document.getElementById('menu-sub-page'); view.classList.remove('hidden');
         view.innerHTML = `
           <div class="p-3 border-b border-gray-200 dark:border-fh-darkBorder"><button onclick="openMenuSub('page')" class="text-fh-blue text-xs font-bold"><i class="fa-solid fa-arrow-left mr-2"></i>Back to Pages</button></div>
@@ -3370,6 +3385,7 @@
       }
     });
   </script>
+  <script src="./friends-system.js"></script>
   <script src="./channel-enhanced.js"></script>
   <script type="module" src="./assets/facehub-app.js" onerror="(function(){var e=document.getElementById('login-error');if(e){e.textContent='FaceHUB could not load its app services. Check your connection, then restart the app.';e.classList.remove('hidden');}var l=document.getElementById('login-screen');if(l)l.classList.remove('hidden');})()"></script>
   <script>
