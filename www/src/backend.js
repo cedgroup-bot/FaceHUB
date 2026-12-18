@@ -546,7 +546,7 @@ export async function loadPageDashboard(pageId = null) {
     return { id: null, ownedPages: ownedPages || [], name: '', bio: '', themeColor: '#1877F2', followers: 0, reach: [], roles: [], posts: [], isFollowing: false };
   }
   const [{ data: posts, error: postsError }, { data: membership, error: membershipError }, { data: followed, error: followedError }] = await Promise.all([
-    supabase.from('page_posts').select('id, body, media_path, media_type, pinned, created_at')
+    supabase.from('page_posts').select('id, body, media_path, media_type, pinned, created_at, page_post_reactions(user_id, reaction), page_post_comments(id)')
       .eq('page_id', page.id).order('created_at', { ascending: false }).limit(50),
     supabase.from('page_members').select('role').eq('page_id', page.id).eq('user_id', user.id).maybeSingle(),
     supabase.from('page_followers').select('page_id').eq('page_id', page.id).eq('user_id', user.id).maybeSingle()
@@ -560,6 +560,9 @@ export async function loadPageDashboard(pageId = null) {
   }
   const mappedPosts = await Promise.all((posts || []).map(async post => ({
     id: post.id, text: post.body, pinned: post.pinned,
+    reactionCount: (post.page_post_reactions || []).length,
+    myReaction: (post.page_post_reactions || []).find(item => item.user_id === user.id)?.reaction || null,
+    commentCount: (post.page_post_comments || []).length,
     time: new Date(post.created_at).toLocaleString(), reposts: 0, bookmarked: false,
     media: post.media_path ? {
       type: post.media_type, url: await signedSocialMedia(post.media_path), storagePath: post.media_path
