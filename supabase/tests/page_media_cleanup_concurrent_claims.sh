@@ -34,7 +34,7 @@ returning claim_token;"
 psql "$DATABASE_URL" -X -q -A -t -v ON_ERROR_STOP=1   -c "begin; $claim_sql select pg_sleep(2); commit;" >"$tmp_dir/a.out" &
 pid_a=$!
 sleep 0.2
-psql "$DATABASE_URL" -X -A -t -v ON_ERROR_STOP=1   -c "$claim_sql" >"$tmp_dir/b.out" &
+psql "$DATABASE_URL" -X -q -A -t -v ON_ERROR_STOP=1   -c "$claim_sql" >"$tmp_dir/b.out" &
 pid_b=$!
 
 wait "$pid_a"
