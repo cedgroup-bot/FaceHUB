@@ -3198,7 +3198,11 @@
       try {
         session = await window.FaceHUB.api.confirmSession(userId);
         if (!stillCurrent()) return;
-        await window.FaceHUB.api.startMessengerPresence(userId);
+        try {
+          await window.FaceHUB.api.startMessengerPresence(userId);
+        } catch (presenceError) {
+          console.warn('[FaceHUB] Messenger presence is temporarily unavailable:', presenceError.message);
+        }
       } catch (authError) {
         if (stillCurrent()) {
           faceHubActiveSessionId = null;
