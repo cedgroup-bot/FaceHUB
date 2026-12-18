@@ -1547,3 +1547,69 @@ export async function deletePagePostComment(commentId) {
   if (!data) throw new Error('Comment not found or you do not have permission to delete it.');
   return data;
 }
+
+
+let messengerPresenceChannel = null;
+let messengerPresenceUserId = null;
+let messengerPresenceGeneration = 0;
+
+export async function stopMessengerPresence() {
+  messengerPresenceGeneration++;
+  const channel = messengerPresenceChannel;
+  messengerPresenceChannel = null;
+  messengerPresenceUserId = null;
+  window.dispatchEvent(new CustomEvent('facehub:messenger-presence', { detail: [] }));
+  if (channel) await supabase.removeChannel(channel);
+}
+
+export async function startMessengerPresence(userId) {
+  if (!userId) return stopMessengerPresence();
+  if (messengerPresenceChannel && messengerPresenceUserId === userId) return;
+  await stopMessengerPresence();
+  const generation = ++messengerPresenceGeneration;
+  messengerPresenceUserId = userId;
+  const channel = supabase.channel('facehub:messenger:presence', {
+    config: { private: true, presence: { key: userId } }
+  });
+  messengerPresenceChannel = channel;
+
+  const publishOnlinePeople = async () => {
+    if (generation !== messengerPresenceGeneration || messengerPresenceChannel !== channel) return;
+    const presence = channel.presenceState();
+    const ids = [...new Set(Object.values(presence).flat()
+      .map(entry => entry?.user_id).filter(id => typeof id === 'string' && id && id !== userId))];
+    if (!ids.length) {
+      window.dispatchEvent(new CustomEvent('facehub:messenger-presence', { detail: [] }));
+      return;
+    }
+    // Presence payloads are untrusted. Resolve identity, name and avatar from
+    // the profiles table rather than displaying client-supplied profile data.
+    const { data, error } = await supabase.from('profiles')
+      .select('id, display_name, avatar_url').in('id', ids).order('display_name', { ascending: true });
+    if (error) {
+      console.warn('[FaceHUB] Could not resolve online Messenger profiles:', error.message);
+      return;
+    }
+    if (generation !== messengerPresenceGeneration || messengerPresenceChannel !== channel) return;
+    window.dispatchEvent(new CustomEvent('facehub:messenger-presence', {
+      detail: (data || []).map(profile => ({
+        id: profile.id, name: profile.display_name || 'FaceHUB member',
+        avatar: profile.avatar_url || ''
+      }))
+    }));
+  };
+
+  channel.on('presence', { event: 'sync' }, () => { publishOnlinePeople().catch(console.error); });
+  channel.on('presence', { event: 'join' }, () => { publishOnlinePeople().catch(console.error); });
+  channel.on('presence', { event: 'leave' }, () => { publishOnlinePeople().catch(console.error); });
+  channel.subscribe(async status => {
+    if (generation !== messengerPresenceGeneration || messengerPresenceChannel !== channel) return;
+    if (status === 'SUBSCRIBED') {
+      const { error } = await channel.track({ user_id: userId, online_at: new Date().toISOString() });
+      if (error) console.warn('[FaceHUB] Messenger presence tracking failed:', error.message);
+      await publishOnlinePeople();
+    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+      console.warn('[FaceHUB] Messenger presence channel status:', status);
+    }
+  });
+}
