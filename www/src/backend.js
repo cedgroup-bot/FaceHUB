@@ -856,7 +856,11 @@ export async function createPagePost(pageId, body, file = null) {
   if (error) {
     if (media.path) {
       const { error: cleanupError } = await supabase.storage.from('facehub-media').remove([media.path]);
-      if (cleanupError) console.warn('[FaceHUB] Failed to clean up media after Page post insert failure:', cleanupError.message);
+      if (cleanupError) {
+        throw new Error(
+          `Page post publishing failed: ${error.message}. The uploaded media could not be removed automatically (${cleanupError.message}). Keep this error for cleanup support.`
+        );
+      }
     }
     throw error;
   }
@@ -957,7 +961,11 @@ export async function deletePagePost(postId) {
 
   if (post.media_path) {
     const { error: storageError } = await supabase.storage.from('facehub-media').remove([post.media_path]);
-    if (storageError) console.warn('[FaceHUB] Page post deleted but media cleanup failed:', storageError.message);
+    if (storageError) {
+      throw new Error(
+        `Page post was deleted, but its media could not be removed (${storageError.message}). The file may remain in storage and needs cleanup support.`
+      );
+    }
   }
   return deleted;
 }
