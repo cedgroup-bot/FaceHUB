@@ -138,5 +138,20 @@ Deno.serve(async (request: Request) => {
     .in("status", ["pending", "processing"]);
   if (remainingError) return jsonResponse({ error: "Could not count remaining cleanup jobs" }, 500);
 
-  return jsonResponse({ completed, failed, checked: (jobs || []).length, remaining: remaining || 0 });
+  const { count: dead, error: deadError } = await admin
+    .from("page_media_cleanup_jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("requested_by", user.id)
+    .eq("status", "dead");
+  if (deadError) return jsonResponse({ error: "Could not count exhausted cleanup jobs" }, 500);
+
+  // Exhausted jobs are failures too: callers must not mistake a queue containing
+  // permanently failed deletions for a fully successful cleanup.
+  return jsonResponse({
+    completed,
+    failed: failed + (dead || 0),
+    dead: dead || 0,
+    checked: (jobs || []).length,
+    remaining: remaining || 0,
+  });
 });
