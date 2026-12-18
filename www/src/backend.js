@@ -176,7 +176,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       avatar: profile?.avatar_url || '', authorId: row.user_id,
       time: new Date(row.created_at).toLocaleString(), text: row.caption || '',
       isPageRepost: true, sourcePostId: row.source_post_id,
-      repostOf: { author: source.page.name, text: source.body || '', media, pageId: source.page.id },
+      repostOf: { author: source.page.name, text: source.body || '', media, pageId: source.page.id, postId: source.id },
       likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false,
       isOwn: row.user_id === currentUserId, comments: []
     };
