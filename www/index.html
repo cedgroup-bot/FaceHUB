@@ -1975,7 +1975,7 @@
               ${post.media ? renderMediaWithDataSaver(post.id, post.media) : ''}
               <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder flex items-center justify-between text-[11px] text-gray-500">
                 <div class="flex items-center gap-3">
-                  <button onclick="togglePublicPagePostReaction('${post.id}')" ${pageReactionPending.has(post.id) ? 'disabled' : ''} class="font-semibold ${post.myReaction ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${post.myReaction ? 'Liked' : 'Like'} (${post.reactionCount})</button>
+                  <button id="page-reaction-${post.id}" onclick="togglePublicPagePostReaction('${post.id}')" ${pageReactionPending.has(post.id) ? 'disabled' : ''} class="font-semibold ${post.myReaction ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${post.myReaction ? 'Liked' : 'Like'} (${post.reactionCount})</button>
                   <button onclick="togglePublicPagePostComments('${post.id}')" class="font-semibold"><i class="fa-regular fa-comment mr-1"></i>Comment (${post.commentCount})</button>
                 </div>
                 <button onclick="sharePagePost('${post.id}')" class="font-semibold text-fh-blue">Share</button>
@@ -1999,17 +1999,35 @@
 
     async function togglePublicPagePostReaction(postId) {
       const post = currentPublicPage?.posts.find(item => item.id === postId);
-      if (!post || pageReactionPending.has(postId)) return;
+      const button = document.getElementById('page-reaction-' + postId);
+      if (!post || !button || pageReactionPending.has(postId)) return;
+      const previousReaction = post.myReaction;
+      const previousCount = Number(post.reactionCount || 0);
+      const wasLiked = previousReaction === 'like';
+      post.myReaction = wasLiked ? null : 'like';
+      post.reactionCount = Math.max(0, previousCount + (wasLiked ? -1 : (previousReaction ? 0 : 1)));
+      const paintReaction = () => {
+        button.innerHTML = '<i class="fa-solid fa-thumbs-up mr-1"></i>' +
+          (post.myReaction ? 'Liked' : 'Like') + ' (' + post.reactionCount + ')';
+        button.classList.toggle('text-fh-blue', !!post.myReaction);
+      };
+      paintReaction();
       pageReactionPending.add(postId);
-      renderPublicPageView();
+      button.disabled = true;
+      button.classList.add('opacity-60');
       try {
         await window.FaceHUB.api.setPagePostReaction(postId, 'like');
         await refreshPublicPageEngagement(postId);
+        paintReaction();
       } catch (error) {
+        post.myReaction = previousReaction;
+        post.reactionCount = previousCount;
+        paintReaction();
         showToast(error.message || 'Could not update reaction');
       } finally {
         pageReactionPending.delete(postId);
-        renderPublicPageView();
+        button.disabled = false;
+        button.classList.remove('opacity-60');
       }
     }
 
