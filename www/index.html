@@ -1719,7 +1719,7 @@
       if (!post) return showToast('Page post not found');
       const pageName = currentSharedPagePost?.id === id ? currentSharedPagePost.page.name : state.page.name;
       const url = pagePostDeepLink(id);
-      const shareData = { title: pageName || 'FaceHUB Page', text: (post.text || 'View this Page post') + '\\n' + (pageName || 'FaceHUB'), url };
+      const shareData = { title: pageName || 'FaceHUB Page', text: (post.text || 'View this Page post') + '\n' + (pageName || 'FaceHUB'), url };
       try {
         if (navigator.share) {
           await navigator.share(shareData);
