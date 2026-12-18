@@ -51,7 +51,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','b2220000-0000-4000-8000-000000000002',true);
 do $test$ begin
  if not exists(select 1 from public.stories where id='e5550000-0000-4000-8000-000000000005') then raise exception 'Mutual friend cannot view Friends Story'; end if;
- if not exists(select 1 from public.stories where id='99990000-0000-4000-8000-000000000009' and media_type='text' and text_content='Cloud text story') then raise exception 'Mutual friend cannot read the owner's cloud text Story'; end if;
+ if not exists(select 1 from public.stories where id='99990000-0000-4000-8000-000000000009' and media_type='text' and text_content='Cloud text story') then raise exception 'Mutual friend cannot read the owner''s cloud text Story'; end if;
  if not exists(select 1 from public.stories where id='f6660000-0000-4000-8000-000000000006') then raise exception 'Custom audience member cannot view custom Story'; end if;
  if exists(select 1 from public.story_custom_audience where story_id='f6660000-0000-4000-8000-000000000006') then raise exception 'Custom audience leaked to non-owner'; end if;
  if exists(select 1 from public.stories where id='77770000-0000-4000-8000-000000000007') then raise exception 'Mutual friend can view archived Story'; end if;
