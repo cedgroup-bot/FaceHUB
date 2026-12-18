@@ -33,11 +33,15 @@ values
 on conflict (page_id, user_id) do nothing;
 
 insert into storage.objects (bucket_id, name)
-values (
+select
   'facehub-media',
   'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/queued-delete.jpg'
-)
-on conflict (bucket_id, name) do nothing;
+where not exists (
+  select 1
+  from storage.objects
+  where bucket_id = 'facehub-media'
+    and name = 'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/queued-delete.jpg'
+);
 
 insert into public.page_posts (
   id, page_id, author_id, body, media_path, media_type
