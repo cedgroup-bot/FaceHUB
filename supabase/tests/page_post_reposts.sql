@@ -107,10 +107,6 @@ begin
 end;
 $$;
 
-reset role;
-rollback;
-
-
 -- The aggregate RPC must respect the caller's RLS context and reflect deletes.
 do $$
 declare
@@ -118,7 +114,7 @@ declare
 begin
   select repost_count into v_count
   from public.get_page_post_repost_counts(array['e5000000-0000-4000-8000-000000000055'::uuid]);
-  if v_count <> 2 then
+  if coalesce(v_count, 0) <> 2 then
     raise exception 'Expected SQL repost count 2, got %', v_count;
   end if;
 end;
@@ -134,7 +130,7 @@ declare
 begin
   select repost_count into v_count
   from public.get_page_post_repost_counts(array['e5000000-0000-4000-8000-000000000055'::uuid]);
-  if v_count <> 1 then
+  if coalesce(v_count, 0) <> 1 then
     raise exception 'Expected repost count 1 after deletion, got %', v_count;
   end if;
 end;
