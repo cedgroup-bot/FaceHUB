@@ -937,22 +937,43 @@
       list.innerHTML = filtered.map(p => renderPostCardHTML(p, 'feed')).join('');
     }
 
-    async function toggleFeedPagePostLike(postId) {
+    const PAGE_REACTIONS = [
+      { type: 'like', label: 'Like', emoji: '👍' },
+      { type: 'love', label: 'Love', emoji: '❤️' },
+      { type: 'care', label: 'Care', emoji: '🤗' },
+      { type: 'haha', label: 'Haha', emoji: '😂' },
+      { type: 'wow', label: 'Wow', emoji: '😮' },
+      { type: 'sad', label: 'Sad', emoji: '😢' },
+      { type: 'angry', label: 'Angry', emoji: '😡' }
+    ];
+
+    function togglePageReactionPicker(postId) {
+      if (pageReactionPending.has(postId)) return;
+      if (pageReactionPickerOpen.has(postId)) pageReactionPickerOpen.delete(postId);
+      else pageReactionPickerOpen.add(postId);
+      renderFeed();
+    }
+
+    async function toggleFeedPagePostLike(postId, reaction = 'like') {
       const post = state.posts.find(item => item.id === postId && item.isPagePost);
       if (!post || pageReactionPending.has(postId)) return;
       pageReactionPending.add(postId);
-      const wasLiked = post.liked;
-      post.liked = !wasLiked;
-      post.likes = Math.max(0, post.likes + (wasLiked ? -1 : 1));
+      const previousReaction = post.myReaction || (post.liked ? 'like' : null);
+      const selectedReaction = previousReaction === reaction ? null : reaction;
+      post.myReaction = selectedReaction;
+      post.liked = Boolean(selectedReaction);
+      pageReactionPickerOpen.delete(postId);
       renderFeed();
       try {
-        await window.FaceHUB.api.setPagePostReaction(postId, 'like');
+        await window.FaceHUB.api.setPagePostReaction(postId, reaction);
         const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
-        post.liked = engagement.myReaction === 'like';
+        post.myReaction = engagement.myReaction || null;
+        post.liked = Boolean(post.myReaction);
         post.likes = engagement.reactionCount;
+        post.commentCount = engagement.commentCount;
       } catch (error) {
-        post.liked = wasLiked;
-        post.likes = Math.max(0, post.likes + (wasLiked ? 1 : -1));
+        post.myReaction = previousReaction;
+        post.liked = Boolean(previousReaction);
         showToast(error.message || 'Could not react to Page post');
       } finally {
         pageReactionPending.delete(postId);
@@ -971,10 +992,11 @@
           ${p.text ? `<p class="text-sm whitespace-pre-line">${esc(p.text)}</p>` : ''}
           ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
           <div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500">
-            <button onclick="toggleFeedPagePostLike('${p.id}')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} class="flex-1 py-1.5 font-semibold ${p.liked ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${p.liked ? 'Liked' : 'Like'} (${p.likes})</button>
+            <button onclick="togglePageReactionPicker('${p.id}')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(p.id)}" class="flex-1 py-1.5 font-semibold ${p.liked ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${(PAGE_REACTIONS.find(r => r.type === p.myReaction)?.label) || (p.liked ? 'Liked' : 'Like')} (${p.likes})</button>
             <button onclick="openPublicPage('${p.pageId}')" class="flex-1 py-1.5 font-semibold"><i class="fa-regular fa-comment mr-1"></i>Comment (${p.commentCount})</button>
             <button onclick="openPublicPage('${p.pageId}')" class="flex-1 py-1.5 font-semibold"><i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Visit</button>
           </div>
+          ${pageReactionPickerOpen.has(p.id) ? `<div class="flex items-center justify-around gap-1 pt-1 border-t border-gray-100 dark:border-fh-darkBorder" role="group" aria-label="Choose a reaction">${PAGE_REACTIONS.map(reaction => `<button type="button" onclick="toggleFeedPagePostLike('${p.id}','${reaction.type}')" title="${reaction.label}" aria-label="${reaction.label}" class="flex flex-col items-center gap-0.5 px-1.5 py-1 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 ${p.myReaction === reaction.type ? 'bg-blue-50 dark:bg-blue-900/30' : ''}" ${pageReactionPending.has(p.id) ? 'disabled' : ''}><span class="text-xl">${reaction.emoji}</span><span class="text-[9px]">${reaction.label}</span></button>`).join('')}</div>` : ''}
         </article>`;
       const quoteBlock = p.repostOf ? `
         <div class="mt-2 p-2.5 rounded-xl border border-gray-200 dark:border-fh-darkBorder bg-gray-50 dark:bg-fh-darkBg space-y-1.5">
@@ -1451,6 +1473,7 @@
     const pageEngagementCache = new Map();
     const pageEngagementLoadTokens = new Map();
     const pageReactionPending = new Set();
+    const pageReactionPickerOpen = new Set();
     const pageCommentPending = new Set();
     const pageCommentDeletePending = new Set();
     let pendingChannelMedia = null;
