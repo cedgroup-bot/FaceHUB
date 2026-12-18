@@ -2,5 +2,5 @@
 // Row Level Security and Storage policies must remain enabled.
 window.FACEHUB_CONFIG = Object.freeze({
   supabaseUrl: 'https://iiewjwrmsaqxdqgtutyl.supabase.co',
-  supabasePublishableKey: 'sb_publishable_meHGjhOKIbUJXEJH2CGiKQ_7osHFREZ'
+  supabasePublishableKey: 'sb_publishable_EiSb5gYLscDFGP56eXsN2Q_h5wJDF5h'
 });
