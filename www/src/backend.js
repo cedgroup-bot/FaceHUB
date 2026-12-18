@@ -1631,10 +1631,7 @@ export async function sendFriendRequest(targetUserId) {
   if (existing?.status === 'accepted') throw new Error('You are already friends.');
   if (existing?.status === 'pending') {
     if (existing.recipient_id === userId) {
-      const accepted = await supabase.from('friend_requests').update({ status: 'accepted' })
-        .eq('id', existing.id).eq('status', 'pending').select('id').single();
-      if (accepted.error) throw accepted.error;
-      return { accepted: true };
+      throw new Error('This person already sent you a request. Open Requests to confirm it.');
     }
     throw new Error('A request is already pending.');
   }
@@ -1653,18 +1650,22 @@ export async function respondFriendRequest(requestId, action) {
   if (!authData.user) throw new Error('Sign in to manage requests.');
   const status = action === 'confirm' ? 'accepted' : action === 'delete' ? 'declined' : null;
   if (!status) throw new Error('Invalid friend request action.');
-  const { error } = await supabase.from('friend_requests').update({ status })
-    .eq('id', requestId).eq('recipient_id', authData.user.id).eq('status', 'pending');
+  const { data, error } = await supabase.from('friend_requests').update({ status })
+    .eq('id', requestId).eq('recipient_id', authData.user.id).eq('status', 'pending')
+    .select('id').maybeSingle();
   if (error) throw error;
+  if (!data) throw new Error('This friend request is no longer pending.');
 }
 
 export async function cancelFriendRequest(requestId) {
   const { data: authData, error: authError } = await supabase.auth.getUser();
   if (authError) throw authError;
   if (!authData.user) throw new Error('Sign in to manage sent requests.');
-  const { error } = await supabase.from('friend_requests').update({ status: 'cancelled' })
-    .eq('id', requestId).eq('requester_id', authData.user.id).eq('status', 'pending');
+  const { data, error } = await supabase.from('friend_requests').update({ status: 'cancelled' })
+    .eq('id', requestId).eq('requester_id', authData.user.id).eq('status', 'pending')
+    .select('id').maybeSingle();
   if (error) throw error;
+  if (!data) throw new Error('This sent request is no longer pending.');
 }
 
 export async function unfriendUser(targetUserId) {
@@ -1717,9 +1718,11 @@ export async function restoreFriendRequest(requestId) {
   if (authError) throw authError;
   const userId = authData.user?.id;
   if (!userId) throw new Error('Sign in to undo this action.');
-  const { error } = await supabase.from('friend_requests').update({ status: 'pending' })
+  const { data, error } = await supabase.from('friend_requests').update({ status: 'pending' })
     .eq('id', requestId).eq('recipient_id', userId)
     .in('status', ['accepted','declined'])
-    .gt('responded_at', new Date(Date.now() - 10000).toISOString());
+    .gt('responded_at', new Date(Date.now() - 10000).toISOString())
+    .select('id').maybeSingle();
   if (error) throw error;
+  if (!data) throw new Error('The undo window has expired.');
 }
