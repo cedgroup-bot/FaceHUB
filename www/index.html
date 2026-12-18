@@ -1012,7 +1012,8 @@
       const likeClass = p.liked ? 'text-fh-blue' : 'text-gray-600 dark:text-gray-300';
       const actions = '<div class="flex items-center gap-2 border-t border-gray-100 dark:border-fh-darkBorder pt-2">' +
         '<button data-page-like-id="' + esc(p.sourcePostId) + '" aria-pressed="' + (p.liked ? 'true' : 'false') + '" onclick="togglePageFeedLike(' + postId + ')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5 ' + likeClass + '"><i class="' + (p.liked ? 'fa-solid' : 'fa-regular') + ' fa-thumbs-up"></i><span>' + (p.likes || 0) + '</span></button>' +
-        '<button onclick="openCommentsModal(\\'page-feed\\',' + postId + ')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5"><i class="fa-regular fa-comment"></i><span>' + ((p.comments || []).length) + '</span></button></div>';
+        '<button onclick="openCommentsModal(\\'page-feed\\',' + postId + ')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5"><i class="fa-regular fa-comment"></i><span>' + ((p.comments || []).length) + '</span></button>' +
+        '<button onclick="sharePagePost(' + postId + ')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5"><i class="fa-solid fa-share-nodes"></i><span>Share</span></button></div>';
       return '<article class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm fade-in space-y-2.5">' +
         '<div class="flex items-center gap-2.5"><img src="' + avatar + '" alt="" class="w-10 h-10 rounded-full object-cover">' +
         '<div class="min-w-0 flex-1"><p class="text-sm font-bold leading-tight truncate">' + author + '</p>' +
