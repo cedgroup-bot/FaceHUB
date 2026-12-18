@@ -64,7 +64,9 @@ export interface IceServerConfig {
   urls: string | string[];
   username?: string;
   credential?: string;
-}\n\nexport async function fetchMeteredIceServers(
+}
+
+export async function fetchMeteredIceServers(
   domain: string,
   apiKey: string,
   fetcher: typeof fetch = fetch,
