@@ -843,15 +843,25 @@ export async function removePageAdmin(pageId, userId) {
 
 export async function createPagePost(pageId, body, file = null) {
   const user = await currentFaceHubUser();
-  const media = await uploadSocialMedia(user, 'pages', pageId, file);
+  const id = String(pageId || '').trim();
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (!uuidPattern.test(id)) throw new Error('Choose a valid destination Page.');
+  const cleanBody = typeof body === 'string' ? body.trim() : '';
+  if (!cleanBody && !file) throw new Error('Write something or attach a photo or video before publishing.');
+
+  const media = await uploadSocialMedia(user, 'pages', id, file);
   const { data, error } = await supabase.from('page_posts').insert({
-    page_id: pageId, author_id: user.id, body: body.trim(),
+    page_id: id, author_id: user.id, body: cleanBody,
     media_path: media.path, media_type: media.type
-  }).select().single();
+  }).select('id, page_id, author_id, body, media_path, media_type, pinned, created_at').single();
   if (error) {
-    if (media.path) await supabase.storage.from('facehub-media').remove([media.path]);
+    if (media.path) {
+      const { error: cleanupError } = await supabase.storage.from('facehub-media').remove([media.path]);
+      if (cleanupError) console.warn('[FaceHUB] Failed to clean up media after Page post insert failure:', cleanupError.message);
+    }
     throw error;
   }
+  if (!data) throw new Error('Page post was not created.');
   return data;
 }
 
@@ -880,6 +890,7 @@ export async function deletePagePostRepost(repostId) {
   const { data, error } = await supabase.from('page_post_reposts').delete().eq('id', id).select('id').maybeSingle();
   if (error) throw error;
   if (!data) throw new Error('Repost not found or you do not have permission to remove it.');
+  return data;
 }
 
 export async function updatePageSettings(pageId, fields) {
