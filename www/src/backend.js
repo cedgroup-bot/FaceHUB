@@ -281,17 +281,20 @@ export async function createStory(file, caption = '', options = {}) {
     contentType: file.type || 'application/octet-stream', upsert: false
   });
   if (upload.error) throw new Error(`Story photo upload failed: ${upload.error.message}`);
-  const { data, error } = await supabase.from('stories').insert({
+  const { error } = await supabase.from('stories').insert({
     user_id: user.id, media_path: path, caption: String(caption || '').trim(),
     media_type: file.type.startsWith('video/') ? 'video' : 'image',
     visibility,
     expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
-  }).select().single();
+  });
   if (error) {
     await supabase.storage.from('facehub-media').remove([path]);
     throw new Error(`Story record could not be saved: ${error.message}`);
   }
-  return data;
+  // Do not request INSERT ... RETURNING here. The Stories tray is reloaded
+  // separately after this insert, avoiding a SELECT-policy check in the
+  // same insert transaction.
+  return { media_path: path };
 }
 
 export async function loadNotifications(limit = 30) {
