@@ -20,7 +20,7 @@ select public.facehub_manage_page_admin(
  'd4000000-0000-4000-8000-000000000004',
  'c3000000-0000-4000-8000-000000000003','add');
 
-do $$
+do $test$
 begin
  if not exists (
   select 1 from public.page_members
@@ -42,13 +42,13 @@ begin
  exception when insufficient_privilege then null;
  end;
 end;
-$$;
+$test$;
 
 select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
 select public.facehub_manage_page_admin(
  'd4000000-0000-4000-8000-000000000004',
  'c3000000-0000-4000-8000-000000000003','remove');
-do $$
+do $test$
 begin
  if exists (
   select 1 from public.page_members
@@ -56,7 +56,7 @@ begin
     and user_id='c3000000-0000-4000-8000-000000000003'
  ) then raise exception 'Owner could not revoke delegated admin'; end if;
 end;
-$$;
+$test$;
 
 
 -- Admins can publish as the Page for free; ordinary users cannot.
@@ -70,7 +70,7 @@ values (
 );
 
 select set_config('request.jwt.claim.sub','e5000000-0000-4000-8000-000000000005',true);
-do $$
+do $test$
 begin
  begin
   insert into public.page_posts(page_id,author_id,body)
@@ -83,11 +83,11 @@ begin
  exception when insufficient_privilege then null;
  end;
 end;
-$$;
+$test$;
 
 -- The owner cannot accidentally remove the only owner membership directly.
 select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
-do $$
+do $test$
 declare
  affected integer;
 begin
@@ -99,13 +99,13 @@ begin
   raise exception 'Page owner must not be able to remove their own owner membership';
  end if;
 end;
-$$;
+$test$;
 
 
 
 -- Page owners and delegated admins may edit Page posts; ordinary users cannot.
 select set_config('request.jwt.claim.sub','b2000000-0000-4000-8000-000000000002',true);
-do $$
+do $test$
 declare
  affected integer;
 begin
@@ -117,10 +117,10 @@ begin
   raise exception 'Delegated Page admin could not edit Page post (rows: %)', affected;
  end if;
 end;
-$$;
+$test$;
 
 select set_config('request.jwt.claim.sub','e5000000-0000-4000-8000-000000000005',true);
-do $$
+do $test$
 declare
  affected integer;
  actual_body text;
@@ -135,10 +135,10 @@ begin
   raise exception 'Ordinary user unexpectedly edited Page post (rows: %, body: %)', affected, actual_body;
  end if;
 end;
-$$;
+$test$;
 
 select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
-do $$
+do $test$
 declare
  affected integer;
 begin
@@ -150,12 +150,12 @@ begin
   raise exception 'Page owner could not edit Page post (rows: %)', affected;
  end if;
 end;
-$$;
+$test$;
 
 
 -- Delegated admins can change Page settings, but cannot transfer ownership.
 select set_config('request.jwt.claim.sub','b2000000-0000-4000-8000-000000000002',true);
-do $$
+do $test$
 declare
  affected integer;
  actual_name text;
@@ -188,10 +188,10 @@ begin
   end if;
  end;
 end;
-$$;
+$test$;
 
 select set_config('request.jwt.claim.sub','e5000000-0000-4000-8000-000000000005',true);
-do $$
+do $test$
 declare
  affected integer;
  actual_name text;
@@ -205,12 +205,12 @@ begin
   raise exception 'Ordinary user unexpectedly changed Page settings';
  end if;
 end;
-$$;
+$test$;
 
 
 -- Pinning and deleting Page posts are also restricted to Page admins.
 select set_config('request.jwt.claim.sub','b2000000-0000-4000-8000-000000000002',true);
-do $
+do $test$
 declare affected integer;
 begin
  update public.page_posts set pinned=true
@@ -220,10 +220,10 @@ begin
   raise exception 'Delegated Page admin could not pin a Page post';
  end if;
 end;
-$;
+$test$;
 
 select set_config('request.jwt.claim.sub','e5000000-0000-4000-8000-000000000005',true);
-do $
+do $test$
 declare affected integer;
 actual_pinned boolean;
 begin
@@ -245,10 +245,10 @@ begin
   raise exception 'Ordinary user unexpectedly deleted a Page post';
  end if;
 end;
-$;
+$test$;
 
 select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
-do $
+do $test$
 declare affected integer;
 begin
  delete from public.page_posts
@@ -258,7 +258,7 @@ begin
   raise exception 'Page owner could not delete a Page post';
  end if;
 end;
-$;
+$test$;
 
 reset role;
 rollback;
