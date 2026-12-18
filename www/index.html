@@ -396,6 +396,11 @@
           <button onclick="closeRepostModal()" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
         </div>
         <textarea id="repost-caption" rows="2" placeholder="Say something about this (optional)..." class="w-full bg-gray-100 dark:bg-gray-800 rounded-2xl p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-fh-blue/40"></textarea>
+        <label class="block text-xs font-semibold text-gray-600 dark:text-gray-300">Share to
+          <select id="repost-target" class="mt-1 w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 p-2.5 text-xs">
+            <option value="">Your personal Feed</option>
+          </select>
+        </label>
         <div id="repost-preview-card" class="p-3 rounded-xl border border-gray-200 dark:border-fh-darkBorder bg-gray-50 dark:bg-fh-darkBg text-xs"></div>
         <div class="flex gap-2">
           <button onclick="confirmRepost(false)" class="flex-1 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 font-bold text-xs">Repost now</button>
@@ -937,12 +942,74 @@
       list.innerHTML = filtered.map(p => renderPostCardHTML(p, 'feed')).join('');
     }
 
+    const PAGE_REACTIONS = [
+      { type: 'like', label: 'Like', emoji: '👍' },
+      { type: 'love', label: 'Love', emoji: '❤️' },
+      { type: 'care', label: 'Care', emoji: '🤗' },
+      { type: 'haha', label: 'Haha', emoji: '😂' },
+      { type: 'wow', label: 'Wow', emoji: '😮' },
+      { type: 'sad', label: 'Sad', emoji: '😢' },
+      { type: 'angry', label: 'Angry', emoji: '😡' }
+    ];
+
+    function togglePageReactionPicker(postId) {
+      if (pageReactionPending.has(postId)) return;
+      if (pageReactionPickerOpen.has(postId)) pageReactionPickerOpen.delete(postId);
+      else pageReactionPickerOpen.add(postId);
+      renderFeed();
+    }
+
+    async function toggleFeedPagePostLike(postId, reaction = 'like') {
+      const post = state.posts.find(item => item.id === postId && item.isPagePost);
+      if (!post || pageReactionPending.has(postId)) return;
+      pageReactionPending.add(postId);
+      const previousReaction = post.myReaction || (post.liked ? 'like' : null);
+      const selectedReaction = previousReaction === reaction ? null : reaction;
+      post.myReaction = selectedReaction;
+      post.liked = Boolean(selectedReaction);
+      pageReactionPickerOpen.delete(postId);
+      renderFeed();
+      try {
+        await window.FaceHUB.api.setPagePostReaction(postId, reaction);
+        const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
+        post.myReaction = engagement.myReaction || null;
+        post.liked = Boolean(post.myReaction);
+        post.likes = engagement.reactionCount;
+        post.commentCount = engagement.commentCount;
+      } catch (error) {
+        post.myReaction = previousReaction;
+        post.liked = Boolean(previousReaction);
+        showToast(error.message || 'Could not react to Page post');
+      } finally {
+        pageReactionPending.delete(postId);
+        renderFeed();
+      }
+    }
+
     function renderPostCardHTML(p, scope) {
+      if (p.isPagePost) return `
+        <article class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm fade-in space-y-2.5">
+          <div class="flex items-center gap-2.5">
+            ${p.avatar ? `<img src="${esc(p.avatar)}" alt="" class="w-10 h-10 rounded-full object-cover">` : `<div class="w-10 h-10 rounded-full flex items-center justify-center text-white" style="background:${esc(p.themeColor)}"><i class="fa-solid fa-flag"></i></div>`}
+            <div class="min-w-0 flex-1"><p class="text-sm font-bold">${esc(p.pageName)}</p><p class="text-[11px] text-gray-500">${esc(p.time)} · Page</p></div>
+            <button onclick="openPublicPage('${p.pageId}')" class="text-fh-blue text-[11px] font-bold">View Page</button>
+          </div>
+          ${p.text ? `<p class="text-sm whitespace-pre-line">${esc(p.text)}</p>` : ''}
+          ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
+          <div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500">
+            <button onclick="togglePageReactionPicker('${p.id}')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(p.id)}" class="flex-1 py-1.5 font-semibold ${p.liked ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${(PAGE_REACTIONS.find(r => r.type === p.myReaction)?.label) || (p.liked ? 'Liked' : 'Like')} (${p.likes})</button>
+            <button onclick="openPublicPage('${p.pageId}')" class="flex-1 py-1.5 font-semibold"><i class="fa-regular fa-comment mr-1"></i>Comment (${p.commentCount})</button>
+            <button onclick="openRepostModal('feed','${p.id}')" class="flex-1 py-1.5 font-semibold"><i class="fa-solid fa-retweet mr-1"></i>Repost (${p.reposts||0})</button>
+            <button onclick="openPublicPage('${p.pageId}')" class="flex-1 py-1.5 font-semibold"><i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Visit</button>
+          </div>
+          ${pageReactionPickerOpen.has(p.id) ? `<div class="flex items-center justify-around gap-1 pt-1 border-t border-gray-100 dark:border-fh-darkBorder" role="group" aria-label="Choose a reaction">${PAGE_REACTIONS.map(reaction => `<button type="button" onclick="toggleFeedPagePostLike('${p.id}','${reaction.type}')" title="${reaction.label}" aria-label="${reaction.label}" class="flex flex-col items-center gap-0.5 px-1.5 py-1 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 ${p.myReaction === reaction.type ? 'bg-blue-50 dark:bg-blue-900/30' : ''}" ${pageReactionPending.has(p.id) ? 'disabled' : ''}><span class="text-xl">${reaction.emoji}</span><span class="text-[9px]">${reaction.label}</span></button>`).join('')}</div>` : ''}
+        </article>`;
       const quoteBlock = p.repostOf ? `
         <div class="mt-2 p-2.5 rounded-xl border border-gray-200 dark:border-fh-darkBorder bg-gray-50 dark:bg-fh-darkBg space-y-1.5">
           <p class="text-[11px] font-bold text-gray-600 dark:text-gray-300"><i class="fa-solid fa-retweet text-emerald-500 mr-1"></i>Reposted from ${esc(p.repostOf.author)}</p>
           ${p.repostOf.text ? `<p class="text-xs text-gray-700 dark:text-gray-300">${esc(p.repostOf.text)}</p>` : ''}
           ${p.repostOf.media ? renderMediaWithDataSaver(`${p.id}_rp`, p.repostOf.media, 'w-full rounded-lg max-h-56 object-cover bg-black') : ''}
+          ${p.repostOf.postId ? `<button onclick="openSharedPagePost('${p.repostOf.postId}')" class="text-[11px] font-bold text-fh-blue">View original Page post</button>` : ''}
         </div>` : '';
       return `
         <article class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm fade-in space-y-2.5">
@@ -955,16 +1022,20 @@
               </div>
             </div>
             <div class="flex items-center gap-1">
-              <button onclick="toggleBookmark('feed','${p.id}')" title="Save" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center ${p.bookmarked ? 'text-purple-500' : 'text-gray-400'}">
+              ${!p.isPageRepost ? `<button onclick="toggleBookmark('feed','${p.id}')" title="Save" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center ${p.bookmarked ? 'text-purple-500' : 'text-gray-400'}">
                 <i class="${p.bookmarked ? 'fa-solid' : 'fa-regular'} fa-bookmark text-xs"></i>
-              </button>
-              ${p.isOwn ? `<button onclick="deleteFeedPost('${p.id}')" title="Delete" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
+              </button>` : ''}
+              ${p.isPageRepost && p.isOwn ? `<button onclick="removePagePostRepost('${p.id}')" title="Remove repost" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
+              ${p.isOwn && !p.isPageRepost ? `<button onclick="deleteFeedPost('${p.id}')" title="Delete" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
             </div>
           </div>
           ${p.text ? `<p class="text-sm whitespace-pre-line">${esc(p.text)}</p>` : ''}
           ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
           ${quoteBlock}
-          <div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500 dark:text-gray-400">
+          ${p.isPageRepost ? `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500">
+            <button onclick="openSharedPagePost('${p.sourcePostId}')" class="flex-1 py-1.5 font-semibold text-fh-blue"><i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Open original Page post</button>
+            <span class="text-[10px]">${esc(p.repostOf.author)}</span>
+          </div>` : `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500 dark:text-gray-400">
             <button onclick="toggleLikePost('${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5 ${p.liked ? 'text-fh-blue' : ''}">
               <i class="${p.liked ? 'fa-solid' : 'fa-regular'} fa-thumbs-up"></i><span>${p.likes}</span>
             </button>
@@ -977,7 +1048,7 @@
             <button onclick="shareFeedPost('${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5">
               <i class="fa-solid fa-share"></i><span>${p.shares || 0}</span>
             </button>
-          </div>
+          </div>`}
         </article>`;
     }
 
@@ -995,6 +1066,15 @@
       saveState();
       renderFeed();
       showToast('Post link shared!');
+    }
+
+    async function removePagePostRepost(id, targetPageId = null) {
+      try {
+        await window.FaceHUB.api.deletePagePostRepost(id);
+        if (targetPageId) await refreshPageDashboard(targetPageId);
+        else await faceHubRefreshFeed();
+        showToast('Repost removed');
+      } catch (error) { showToast(error.message || 'Could not remove repost'); }
     }
 
     async function deleteFeedPost(id) {
@@ -1209,12 +1289,19 @@
       let item = null;
       if (source === 'feed') item = state.posts.find(x => x.id === id);
       if (source === 'video') item = state.videos.find(x => x.id === id);
-      if (source === 'page') item = state.page.posts.find(x => x.id === id);
+      if (source === 'page') item = state.page.posts.find(x => x.id === id) || currentPublicPage?.posts.find(x => x.id === id);
       if (source === 'channel') item = state.channel.messages.find(x => x.id === id);
       if (!item) return;
       repostCtx = { source, id, item };
       document.getElementById('repost-caption').value = '';
-      const author = source === 'page' ? state.page.name : (source === 'channel' ? state.channel.name : item.author);
+      const targetSelect = document.getElementById('repost-target');
+      const canChoosePage = source === 'page' || !!item.isPagePost;
+      targetSelect.innerHTML = '<option value="">Your personal Feed</option>' +
+        (canChoosePage ? (state.page.ownedPages || []).filter(page => ['owner','admin'].includes(page.role)).map(page =>
+          '<option value="' + esc(page.id) + '">' + esc(page.name) + '</option>'
+        ).join('') : '');
+      targetSelect.closest('label').classList.toggle('hidden', !canChoosePage);
+      const author = source === 'page' ? (currentPublicPage?.posts.some(post => post.id === id) ? currentPublicPage.name : state.page.name) : (source === 'channel' ? state.channel.name : item.author);
       const text = item.text || item.caption || item.question || '';
       document.getElementById('repost-preview-card').innerHTML = `<p class="font-bold">${esc(author)}</p><p class="text-gray-600 dark:text-gray-400 truncate">${esc(text)}</p>`;
       document.getElementById('repost-modal').classList.remove('hidden');
@@ -1223,11 +1310,31 @@
       document.getElementById('repost-modal').classList.add('hidden');
       repostCtx = null;
     }
-    function confirmRepost(withQuote) {
+    async function confirmRepost(withQuote) {
       if (!repostCtx) return;
-      const { source, item } = repostCtx;
+      const { source, id, item } = repostCtx;
       const quote = withQuote ? document.getElementById('repost-caption').value.trim() : '';
-      const origAuthor = source === 'page' ? state.page.name : (source === 'channel' ? state.channel.name : item.author);
+      if (source === 'page' || (source === 'feed' && item.isPagePost)) {
+        const targetPageId = document.getElementById('repost-target').value || null;
+        try {
+          await window.FaceHUB.api.createPagePostRepost(id, quote, targetPageId);
+          closeRepostModal();
+          if (targetPageId) {
+            state.page = await window.FaceHUB.api.loadPageDashboard(targetPageId);
+            pageTab = 'posts';
+            if (activeTab !== 'menu') switchTab('menu');
+            renderPageView();
+            showToast('Reposted to ' + state.page.name);
+          } else {
+            await faceHubRefreshFeed();
+            showToast('Reposted to your Feed');
+          }
+        } catch (error) {
+          showToast(error.message || 'Could not repost this Page post');
+        }
+        return;
+      }
+      const origAuthor = source === 'channel' ? state.channel.name : item.author;
       const origText = item.text || item.caption || item.question || '';
       const origMedia = item.media || (source === 'video' ? { type: 'video', url: item.url } : null);
       state.posts.unshift({
@@ -1409,6 +1516,13 @@
     let channelTab = 'feed';
     let pendingPageMedia = null;
     let pendingPageFile = null;
+    const pageEngagementOpen = new Set();
+    const pageEngagementCache = new Map();
+    const pageEngagementLoadTokens = new Map();
+    const pageReactionPending = new Set();
+    const pageReactionPickerOpen = new Set();
+    const pageCommentPending = new Set();
+    const pageCommentDeletePending = new Set();
     let pendingChannelMedia = null;
     let pendingChannelFile = null;
 
@@ -1588,43 +1702,180 @@
     }
 
     // ---- PAGE VIEW (Facebook-style Admin) ----
+    let publicPageSearchResults = [];
+    let publicPageSearchToken = 0;
+    let publicPageSearchText = '';
+    let followedPages = [];
+    const followedPagePending = new Set();
+
+    async function refreshFollowedPages() {
+      followedPages = await window.FaceHUB.api.loadFollowedPages();
+      renderPageView();
+    }
+
+    async function toggleFollowedPage(pageId) {
+      if (followedPagePending.has(pageId)) return;
+      const page = followedPages.find(item => item.id === pageId);
+      if (!page) return;
+      followedPagePending.add(pageId);
+      const previous = [...followedPages];
+      followedPages = followedPages.filter(item => item.id !== pageId);
+      renderPageView();
+      try {
+        await window.FaceHUB.api.unfollowPage(pageId);
+        showToast('Page unfollowed');
+      } catch (error) {
+        followedPages = previous;
+        showToast(error.message || 'Could not unfollow Page');
+      } finally {
+        followedPagePending.delete(pageId);
+        renderPageView();
+      }
+    }
+
+    function renderFollowedPages() {
+      return `
+        <section class="mx-3 mt-3 rounded-2xl bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2">
+          <div class="flex items-center justify-between"><div><h3 class="font-extrabold text-sm">Pages You Follow</h3><p class="text-[11px] text-gray-500">Quick access to Pages in your feed.</p></div><button onclick="refreshFollowedPages()" class="text-fh-blue text-[11px] font-bold">Refresh</button></div>
+          ${followedPages.length ? followedPages.map(page => `
+            <div class="flex items-center gap-2.5 py-2 border-t border-gray-100 dark:border-fh-darkBorder">
+              <div class="w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0" style="background:${esc(page.themeColor)}"><i class="fa-solid fa-flag"></i></div>
+              <div class="min-w-0 flex-1"><p class="font-bold text-xs truncate">${esc(page.name)}</p><p class="text-[10px] text-gray-500 truncate">${esc(page.description || 'FaceHUB Page')} · ${page.followers.toLocaleString()} followers</p></div>
+              <button onclick="openPublicPage('${page.id}')" class="px-2.5 py-1.5 rounded-lg bg-gray-100 dark:bg-gray-700 text-[10px] font-bold">View</button>
+              <button onclick="toggleFollowedPage('${page.id}')" ${followedPagePending.has(page.id) ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg text-red-500 text-[10px] font-bold disabled:opacity-50">${followedPagePending.has(page.id) ? '…' : 'Unfollow'}</button>
+            </div>`).join('') : '<p class="text-[11px] text-gray-500 py-2">You are not following any Pages yet. Find one in Discover Pages above.</p>'}
+        </section>`;
+    }
+
+    function rerenderPageSearchPreservingFocus() {
+      const input = document.querySelector('#menu-sub-page input[placeholder="Search Page names…"]');
+      const hadFocus = document.activeElement === input;
+      const cursor = hadFocus ? input.selectionStart : null;
+      renderPageView();
+      if (hadFocus) {
+        const nextInput = document.querySelector('#menu-sub-page input[placeholder="Search Page names…"]');
+        if (nextInput) {
+          nextInput.focus();
+          if (cursor !== null) nextInput.setSelectionRange(cursor, cursor);
+        }
+      }
+    }
+
+    async function searchPagesForVisitors(value) {
+      publicPageSearchText = String(value || '');
+      const term = publicPageSearchText.trim();
+      const token = ++publicPageSearchToken;
+      if (term.length < 2) {
+        publicPageSearchResults = [];
+        rerenderPageSearchPreservingFocus();
+        return;
+      }
+      try {
+        const results = await window.FaceHUB.api.searchPublicPages(term);
+        if (token !== publicPageSearchToken || term !== publicPageSearchText.trim()) return;
+        publicPageSearchResults = results;
+        rerenderPageSearchPreservingFocus();
+      } catch (error) {
+        if (token === publicPageSearchToken) showToast(error.message || 'Page search failed');
+      }
+    }
+
+    const pageSearchFollowPending = new Set();
+
+    async function toggleDiscoveredPageFollow(pageId) {
+      const page = publicPageSearchResults.find(item => item.id === pageId);
+      if (!page || pageSearchFollowPending.has(pageId)) return;
+      const wasFollowing = !!page.isFollowing;
+      pageSearchFollowPending.add(pageId);
+      page.isFollowing = !wasFollowing;
+      page.followers = Math.max(0, page.followers + (wasFollowing ? -1 : 1));
+      rerenderPageSearchPreservingFocus();
+      try {
+        if (wasFollowing) await window.FaceHUB.api.unfollowPage(pageId);
+        else await window.FaceHUB.api.followPage(pageId);
+        followedPages = await window.FaceHUB.api.loadFollowedPages();
+      } catch (error) {
+        page.isFollowing = wasFollowing;
+        page.followers = Math.max(0, page.followers + (wasFollowing ? 1 : -1));
+        showToast(error.message || 'Could not update Page follow');
+      } finally {
+        pageSearchFollowPending.delete(pageId);
+        rerenderPageSearchPreservingFocus();
+      }
+    }
+
+    function renderPublicPageSearch() {
+      return `
+        <section class="mx-3 mt-3 rounded-2xl bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2.5">
+          <div><h3 class="font-extrabold text-sm">Discover Pages</h3><p class="text-[11px] text-gray-500">Find creators, communities and businesses to follow.</p></div>
+          <input value="${esc(publicPageSearchText)}" oninput="searchPagesForVisitors(this.value)" placeholder="Search Page names…" class="w-full rounded-xl bg-gray-100 dark:bg-gray-800 px-3 py-2.5 text-xs focus:outline-none" />
+          ${publicPageSearchText.trim().length < 2 ? '<p class="text-[11px] text-gray-400">Enter at least 2 characters to search.</p>' : publicPageSearchResults.length ? publicPageSearchResults.map(page => `
+            <div class="flex items-center gap-2.5 py-2 border-t border-gray-100 dark:border-fh-darkBorder">
+              <div class="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0" style="background:${esc(page.themeColor)}"><i class="fa-solid fa-flag"></i></div>
+              <div class="min-w-0 flex-1"><p class="font-bold text-xs truncate">${esc(page.name)}</p><p class="text-[10px] text-gray-500 truncate">${esc(page.description || 'FaceHUB Page')} · ${page.followers.toLocaleString()} followers</p></div>
+              <div class="flex gap-1.5 shrink-0">
+                <button onclick="toggleDiscoveredPageFollow('${page.id}')" ${pageSearchFollowPending.has(page.id) ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg ${page.isFollowing ? 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200' : 'bg-fh-blue text-white'} text-[10px] font-bold">${pageSearchFollowPending.has(page.id) ? '…' : page.isFollowing ? 'Following' : 'Follow'}</button>
+                <button onclick="openPublicPage('${page.id}')" class="px-2.5 py-1.5 rounded-lg bg-gray-100 dark:bg-gray-700 text-[10px] font-bold">View</button>
+              </div>
+            </div>`).join('') : '<p class="text-[11px] text-gray-500 py-2">No Pages found.</p>'}
+        </section>`;
+    }
+
     function renderPageView() {
       const pg = state.page;
       if (!pg.id) {
-        document.getElementById('menu-sub-page').innerHTML = `${subHeader('Pages')}<div class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-6 text-center space-y-3"><p class="font-bold text-sm">No Pages yet</p><p class="text-xs text-gray-500">Create your first Page to publish as a creator or business.</p><button onclick="createAnotherPage()" class="px-4 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">Create Page</button></div>`;
+        document.getElementById('menu-sub-page').innerHTML = `${subHeader('Pages')}${renderPublicPageSearch()}${renderFollowedPages()}<div class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-6 text-center space-y-3"><p class="font-bold text-sm">No Pages yet</p><p class="text-xs text-gray-500">Create your first Page to publish as a creator or business.</p><button onclick="createAnotherPage()" class="px-4 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">Create Page</button></div>`;
         return;
       }
+      const canPublish = ['owner','admin'].includes(pg.role);
       const maxReach = Math.max(...pg.reach, 1);
       const filteredPosts = pg.posts.filter(p => !globalQuery || (p.text || '').toLowerCase().includes(globalQuery));
       let body = '';
       if (pageTab === 'posts') {
         body = `
-          <div class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2">
+          ${canPublish ? `<div class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2">
             <textarea id="page-post-text" rows="2" placeholder="Publish update as ${esc(pg.name)}..." class="w-full bg-gray-100 dark:bg-gray-800 rounded-xl p-2.5 text-xs resize-none focus:outline-none"></textarea>
             <div class="flex items-center justify-between">
               <label class="text-xs font-semibold text-emerald-600 cursor-pointer"><i class="fa-solid fa-photo-film mr-1"></i>Photo/Video<input type="file" accept="image/*,video/*" class="hidden" onchange="handlePageMedia(event)" /></label>
               <button onclick="publishPagePost()" class="px-4 py-1.5 rounded-xl text-white text-xs font-bold" style="background:${pg.themeColor}">Publish</button>
             </div>
-          </div>
+            <p class="text-[10px] text-gray-400">Free to publish · Page admins only</p>
+          </div>` : `<div class="mx-3 rounded-xl bg-gray-50 dark:bg-gray-800 p-3 text-xs text-gray-500">Only this Page’s admins can publish posts.</div>`}
           <div class="space-y-2.5">${filteredPosts.map(p => `
             <article class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2">
-              <div class="flex items-center justify-between text-xs">
-                <div class="flex items-center gap-2">
-                  <span class="font-bold">${esc(pg.name)}</span>
-                  ${p.pinned ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-bold">PINNED</span>` : ''}
+              ${p.isRepost ? `
+                <div class="text-xs font-bold text-gray-600 dark:text-gray-300"><i class="fa-solid fa-retweet text-emerald-500 mr-1"></i>${esc(p.reposterName)} shared to ${esc(pg.name)}</div>
+                ${p.isOwn || canPublish ? `<button onclick="removePagePostRepost('${p.id}','${pg.id}')" class="text-[10px] text-red-500 font-semibold">Remove repost</button>` : ''}
+                ${p.text ? `<p class="text-xs whitespace-pre-line">${esc(p.text)}</p>` : ''}
+                <div class="rounded-xl border border-gray-200 dark:border-fh-darkBorder p-3 space-y-2">
+                  <p class="text-xs font-bold">${esc(p.originalPageName)}</p>
+                  ${p.originalText ? `<p class="text-xs">${esc(p.originalText)}</p>` : ''}
+                  ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
+                  <button onclick="openSharedPagePost('${p.originalPostId}')" class="text-xs font-bold text-fh-blue">View original Page post</button>
                 </div>
-                <div class="flex items-center gap-1">
-                  <button onclick="togglePinPagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-amber-500"><i class="fa-solid fa-thumbtack text-xs"></i></button>
-                  <button onclick="deletePagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-red-50 text-red-500"><i class="fa-solid fa-trash text-xs"></i></button>
+              ` : `
+                <div class="flex items-center justify-between text-xs">
+                  <div class="flex items-center gap-2">
+                    <span class="font-bold">${esc(pg.name)}</span>
+                    ${p.pinned ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-bold">PINNED</span>` : ''}
+                  </div>
+                  <div class="flex items-center gap-1">
+                    ${canPublish ? `<button onclick="editPagePost(&quot;${p.id}&quot;)" title="Edit Page post" class="w-7 h-7 rounded-full hover:bg-blue-50 text-fh-blue"><i class="fa-solid fa-pen text-xs"></i></button>
+                    <button onclick="togglePinPagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-amber-500"><i class="fa-solid fa-thumbtack text-xs"></i></button>
+                    <button onclick="deletePagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-red-50 text-red-500"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
+                  </div>
                 </div>
-              </div>
-              <p class="text-xs">${esc(p.text)}</p>
-              ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
-              <div class="flex items-center gap-3 pt-1 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500">
-                <button onclick="openRepostModal('page','${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-retweet mr-1"></i>Repost (${p.reposts||0})</button>
-                <button onclick="sharePagePost('${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-share-nodes mr-1"></i>Share</button>
-                <button onclick="toggleBookmark('page','${p.id}')" class="font-semibold ${p.bookmarked ? 'text-purple-500' : ''}"><i class="fa-solid fa-bookmark mr-1"></i>${p.bookmarked ? 'Saved' : 'Save'}</button>
-              </div>
+                <p class="text-xs">${esc(p.text)}</p>
+                ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
+                <div class="flex items-center gap-3 pt-1 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500">
+                  <button id="page-reaction-${p.id}" onclick="togglePagePostReaction('${p.id}')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} class="font-semibold disabled:opacity-50 ${p.myReaction ? 'text-fh-blue' : 'hover:text-fh-blue'}"><i class="fa-solid fa-thumbs-up mr-1"></i>${p.myReaction ? 'Liked' : 'Like'} (${p.reactionCount||0})</button>
+                  <button onclick="togglePagePostComments('${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-regular fa-comment mr-1"></i>Comment (${p.commentCount||0})</button>
+                  <button onclick="openRepostModal('page','${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-retweet mr-1"></i>Repost (${p.reposts||0})</button>
+                  <button onclick="sharePagePost('${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-share-nodes mr-1"></i>Share</button>
+                  <button onclick="toggleBookmark('page','${p.id}')" class="font-semibold ${p.bookmarked ? 'text-purple-500' : ''}"><i class="fa-solid fa-bookmark mr-1"></i>${p.bookmarked ? 'Saved' : 'Save'}</button>
+                </div>
+                ${pageEngagementOpen.has(p.id) ? renderPagePostComments(p.id) : ''}
+              `}
             </article>`).join('')}</div>`;
       } else if (pageTab === 'insights') {
         body = `
@@ -1657,15 +1908,18 @@
               </div>
             </div>
             <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder space-y-1.5">
-              <p class="text-xs font-bold">Admin Roles</p>
-              ${pg.roles.map(r => `<div class="flex justify-between text-xs"><span>${esc(r.name)}</span><span class="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-[10px] font-bold">${esc(r.role)}</span></div>`).join('')}
+              <p class="text-xs font-bold">Page Admins &amp; Roles</p>
+              ${pg.roles.map(r => `<div class="flex items-center justify-between gap-2 text-xs py-1.5"><div class="min-w-0"><div class="font-semibold truncate">${esc(r.name)}</div><div class="text-[10px] text-gray-500">${esc(r.role)}</div></div>${pg.role === 'owner' && r.role === 'admin' ? `<button onclick="removePageAdmin('${r.userId}')" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-600 text-[10px] font-bold"><i class="fa-solid fa-user-minus mr-1"></i>Remove</button>` : ''}</div>`).join('')}
+              ${canPublish ? `<button onclick="addPageAdmin()" class="w-full mt-2 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold"><i class="fa-solid fa-user-plus mr-1"></i>Add Page Admin</button><p class="text-[10px] text-gray-500">Add another FaceHUB account by its user ID. Page admins can publish for free. Only the Page owner can remove admins.</p>` : ''}
             </div>
           </div>`;
       }
 
       document.getElementById('menu-sub-page').innerHTML = `
         ${subHeader('Page Dashboard')}
-        <div class="flex items-center gap-2 bg-white dark:bg-fh-darkCard p-3"><select class="flex-1 min-w-0 rounded-xl bg-gray-100 dark:bg-gray-800 p-2 text-xs" onchange="refreshPageDashboard(this.value)">${(pg.ownedPages||[]).map(p=>`<option value="${p.id}" ${p.id===pg.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select><button onclick="createAnotherPage()" class="px-3 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">+ Create Page</button></div>
+        ${renderPublicPageSearch()}
+        ${renderFollowedPages()}
+        <div class="flex items-center gap-2 bg-white dark:bg-fh-darkCard p-3"><select class="flex-1 min-w-0 rounded-xl bg-gray-100 dark:bg-gray-800 p-2 text-xs" onchange="refreshPageDashboard(this.value)">${(pg.ownedPages||[]).map(p=>`<option value="${p.id}" ${p.id===pg.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select><button onclick="openPublicPage('${pg.id}')" class="px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-700 text-xs font-bold">View</button><button onclick="sharePublicPage('${pg.id}','${esc(pg.name)}')" class="px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-700 text-xs font-bold"><i class="fa-solid fa-share-nodes"></i></button><button onclick="createAnotherPage()" class="px-3 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">+ Create Page</button></div>
         <div class="bg-white dark:bg-fh-darkCard">
           <div class="relative h-36 bg-gray-200 dark:bg-gray-800">
             <img src="${pg.cover || DEFAULT_COVER}" onerror="this.src='${DEFAULT_COVER}'" class="w-full h-full object-cover" />
@@ -1698,6 +1952,28 @@
       try { const id = await window.FaceHUB.api.createPage(name, description); await refreshPageDashboard(id); showToast('Your new Page is ready!'); }
       catch (error) { showToast(error.message || 'Could not create Page'); }
     }
+    async function addPageAdmin() {
+      const userId = prompt('Enter the FaceHUB account ID of the person you want to add as a Page admin:');
+      if (userId === null) return;
+      try {
+        await window.FaceHUB.api.addPageAdmin(state.page.id, userId);
+        await refreshPageDashboard(state.page.id);
+        showToast('Page admin added. They can now publish for free.');
+      } catch (error) { showToast(error.message || 'Could not add Page admin'); }
+    }
+
+    async function removePageAdmin(userId) {
+      if (state.page?.role !== 'owner') return showToast('Only the Page owner can remove an admin.');
+      const member = state.page.roles.find(item => item.userId === userId && item.role === 'admin');
+      if (!member) return showToast('Page admin not found.');
+      if (!confirm(`Remove ${member.name} as a Page admin? They will lose Page publishing access.`)) return;
+      try {
+        await window.FaceHUB.api.removePageAdmin(state.page.id, userId);
+        await refreshPageDashboard(state.page.id);
+        showToast('Page admin access removed.');
+      } catch (error) { showToast(error.message || 'Could not remove Page admin'); }
+    }
+
     async function createAnotherChannel() {
       const name = prompt('Name your new Channel:');
       if (name === null) return;
@@ -1713,14 +1989,222 @@
     // or switch accounts while a post lookup is still in flight.
     let sharedPagePostRequest = 0;
 
+    function pageDeepLink(id) {
+      return 'facehub://page/' + encodeURIComponent(id);
+    }
+
+    async function sharePublicPage(id, name) {
+      const url = pageDeepLink(id);
+      const shareText = (name || 'FaceHUB Page') + '\\n' + url;
+      try {
+        if (navigator.share) {
+          await navigator.share({ title: name || 'FaceHUB Page', text: name || 'View this Page', url });
+          showToast('Page share menu opened');
+          return;
+        }
+      } catch (error) {
+        if (error?.name === 'AbortError') return;
+      }
+      try {
+        await navigator.clipboard.writeText(shareText);
+        showToast('Page link copied');
+      } catch (error) { showToast('Could not copy Page link'); }
+    }
+
+    async function openPublicPage(id) {
+      const requestId = ++sharedPagePostRequest;
+      const sessionUserId = window.FaceHUB.runtime.session?.user?.id || null;
+      try {
+        const page = await window.FaceHUB.api.loadPublicPageById(id);
+        if (requestId !== sharedPagePostRequest || sessionUserId !== (window.FaceHUB.runtime.session?.user?.id || null)) return;
+        currentPublicPage = page;
+        if (activeTab !== 'menu') switchTab('menu');
+        document.getElementById('menu-home').classList.add('hidden');
+        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel'].forEach(key => document.getElementById(key).classList.add('hidden'));
+        const view = document.getElementById('menu-sub-page');
+        view.classList.remove('hidden');
+        renderPublicPageView();
+      } catch (error) {
+        if (requestId !== sharedPagePostRequest) return;
+        showToast(error.message || 'Could not open this Page');
+      }
+    }
+
+    let currentPublicPage = null;
+    function renderPublicPageView() {
+      const page = currentPublicPage;
+      if (!page) return;
+      const view = document.getElementById('menu-sub-page');
+      view.innerHTML = `
+        <div class="sticky top-0 z-10 bg-white/95 dark:bg-fh-darkCard/95 backdrop-blur border-b border-gray-200 dark:border-fh-darkBorder px-3 py-2.5 flex items-center gap-2">
+          <button onclick="openMenuSub('page')" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800"><i class="fa-solid fa-arrow-left"></i></button>
+          <h2 class="font-extrabold text-sm truncate flex-1">${esc(page.name)}</h2>
+          <button onclick="sharePublicPage('${page.id}','${esc(page.name)}')" class="text-fh-blue text-xs font-bold"><i class="fa-solid fa-share-nodes mr-1"></i>Share</button>
+        </div>
+        ${page.cover ? `<img src="${esc(page.cover)}" alt="" class="w-full h-32 object-cover">` : `<div class="h-24" style="background:linear-gradient(120deg,${esc(page.themeColor)},#4338ca)"></div>`}
+        <div class="bg-white dark:bg-fh-darkCard p-4 -mt-1 space-y-2">
+          <div class="flex items-center gap-3">
+            ${page.avatar ? `<img src="${esc(page.avatar)}" class="w-14 h-14 rounded-full object-cover border-2 border-white shadow">` : '<span class="w-14 h-14 rounded-full bg-blue-100 text-fh-blue flex items-center justify-center"><i class="fa-solid fa-flag text-xl"></i></span>'}
+            <div class="min-w-0 flex-1"><h1 class="font-extrabold text-base truncate">${esc(page.name)}</h1><p class="text-[11px] text-gray-500">${page.followers.toLocaleString()} followers</p></div>
+            <button onclick="togglePublicPageFollow()" class="px-3 py-2 rounded-xl text-xs font-bold ${page.isFollowing ? 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200' : 'bg-fh-blue text-white'}">${page.isFollowing ? 'Following' : 'Follow'}</button>
+          </div>
+          ${page.bio ? `<p class="text-xs text-gray-600 dark:text-gray-300">${esc(page.bio)}</p>` : ''}
+        </div>
+        <div class="px-3 py-3 space-y-3">
+          ${page.posts.length ? page.posts.map(post => `
+            <article class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm space-y-2">
+              ${post.isRepost ? `
+                <div class="text-xs font-bold text-gray-600 dark:text-gray-300"><i class="fa-solid fa-retweet text-emerald-500 mr-1"></i>${esc(post.reposterName)} shared to ${esc(page.name)}</div>
+                ${post.text ? `<p class="text-sm whitespace-pre-wrap">${esc(post.text)}</p>` : ''}
+                <div class="rounded-xl border border-gray-200 dark:border-fh-darkBorder p-3 space-y-2">
+                  <p class="text-xs font-bold">${esc(post.originalPageName)}</p>
+                  ${post.originalText ? `<p class="text-sm whitespace-pre-wrap">${esc(post.originalText)}</p>` : ''}
+                  ${post.media ? renderMediaWithDataSaver(post.id, post.media) : ''}
+                  <button onclick="openSharedPagePost('${post.originalPostId}')" class="text-xs font-bold text-fh-blue">View original Page post</button>
+                </div>
+              ` : `
+                <div class="flex items-center gap-2 text-xs font-bold">${esc(page.name)} ${post.pinned ? '<span class="text-[9px] text-amber-600">PINNED</span>' : ''}</div>
+                ${post.text ? `<p class="text-sm whitespace-pre-wrap break-words">${esc(post.text)}</p>` : ''}
+                ${post.media ? renderMediaWithDataSaver(post.id, post.media) : ''}
+                <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder flex items-center justify-between text-[11px] text-gray-500">
+                  <div class="flex items-center gap-3">
+                    <button id="page-reaction-${post.id}" onclick="togglePublicPagePostReaction('${post.id}')" ${pageReactionPending.has(post.id) ? 'disabled' : ''} class="font-semibold ${post.myReaction ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${post.myReaction ? 'Liked' : 'Like'} (${post.reactionCount})</button>
+                    <button onclick="togglePublicPagePostComments('${post.id}')" class="font-semibold"><i class="fa-regular fa-comment mr-1"></i>Comment (${post.commentCount})</button>
+                    <button onclick="openRepostModal('page','${post.id}')" class="font-semibold"><i class="fa-solid fa-retweet mr-1"></i>Repost (${post.reposts||0})</button>
+                  </div>
+                  <button onclick="sharePagePost('${post.id}')" class="font-semibold text-fh-blue">Share</button>
+                </div>
+                ${pageEngagementOpen.has(post.id) ? renderPagePostComments(post.id) : ''}
+              `}
+            </article>`).join('') : '<div class="text-center text-xs text-gray-500 py-8">This Page has not published yet.</div>'}
+        </div>`;
+    }
+
+    async function refreshPublicPageEngagement(postId) {
+      const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
+      pageEngagementCache.set(postId, engagement);
+      const post = currentPublicPage?.posts.find(item => item.id === postId);
+      if (post) {
+        post.reactionCount = engagement.reactionCount;
+        post.myReaction = engagement.myReaction;
+        post.commentCount = engagement.commentCount;
+      }
+      return engagement;
+    }
+
+    async function togglePublicPagePostReaction(postId) {
+      const post = currentPublicPage?.posts.find(item => item.id === postId);
+      const button = document.getElementById('page-reaction-' + postId);
+      if (!post || !button || pageReactionPending.has(postId)) return;
+      const previousReaction = post.myReaction;
+      const previousCount = Number(post.reactionCount || 0);
+      const wasLiked = previousReaction === 'like';
+      post.myReaction = wasLiked ? null : 'like';
+      post.reactionCount = Math.max(0, previousCount + (wasLiked ? -1 : (previousReaction ? 0 : 1)));
+      const paintReaction = () => {
+        button.innerHTML = '<i class="fa-solid fa-thumbs-up mr-1"></i>' +
+          (post.myReaction ? 'Liked' : 'Like') + ' (' + post.reactionCount + ')';
+        button.classList.toggle('text-fh-blue', !!post.myReaction);
+      };
+      paintReaction();
+      pageReactionPending.add(postId);
+      button.disabled = true;
+      button.classList.add('opacity-60');
+      try {
+        await window.FaceHUB.api.setPagePostReaction(postId, 'like');
+        await refreshPublicPageEngagement(postId);
+        paintReaction();
+      } catch (error) {
+        post.myReaction = previousReaction;
+        post.reactionCount = previousCount;
+        paintReaction();
+        showToast(error.message || 'Could not update reaction');
+      } finally {
+        pageReactionPending.delete(postId);
+        button.disabled = false;
+        button.classList.remove('opacity-60');
+      }
+    }
+
+    async function togglePublicPagePostComments(postId) {
+      if (pageEngagementOpen.has(postId)) {
+        pageEngagementOpen.delete(postId);
+        renderPublicPageView();
+        return;
+      }
+      pageEngagementOpen.add(postId);
+      renderPublicPageView();
+      const loadToken = (pageEngagementLoadTokens.get(postId) || 0) + 1;
+      pageEngagementLoadTokens.set(postId, loadToken);
+      try {
+        await refreshPublicPageEngagement(postId);
+        if (pageEngagementLoadTokens.get(postId) === loadToken && pageEngagementOpen.has(postId)) renderPublicPageView();
+      } catch (error) {
+        pageEngagementOpen.delete(postId);
+        renderPublicPageView();
+        showToast(error.message || 'Could not load comments');
+      }
+    }
+
+    async function submitPublicPagePostComment(postId) {
+      if (pageCommentPending.has(postId)) return;
+      const input = document.getElementById('page-comment-' + postId);
+      const body = input?.value?.trim();
+      if (!body) return showToast('Write a comment first');
+      if (body.length > 3000) return showToast('Comments must be 3,000 characters or fewer');
+      pageCommentPending.add(postId);
+      try {
+        await window.FaceHUB.api.addPagePostComment(postId, body);
+        await refreshPublicPageEngagement(postId);
+        showToast('Comment added');
+      } catch (error) {
+        showToast(error.message || 'Could not add comment');
+      } finally {
+        pageCommentPending.delete(postId);
+        renderPublicPageView();
+      }
+    }
+
+    async function removePublicPagePostComment(commentId, postId) {
+      if (pageCommentDeletePending.has(commentId)) return;
+      pageCommentDeletePending.add(commentId);
+      try {
+        await window.FaceHUB.api.deletePagePostComment(commentId);
+        await refreshPublicPageEngagement(postId);
+      } catch (error) {
+        showToast(error.message || 'Could not delete comment');
+      } finally {
+        pageCommentDeletePending.delete(commentId);
+        renderPublicPageView();
+      }
+    }
+
+    async function togglePublicPageFollow() {
+      const page = currentPublicPage;
+      if (!page) return;
+      const wasFollowing = page.isFollowing;
+      page.isFollowing = !wasFollowing;
+      page.followers = Math.max(0, page.followers + (wasFollowing ? -1 : 1));
+      renderPublicPageView();
+      try {
+        if (wasFollowing) await window.FaceHUB.api.unfollowPage(page.id);
+        else await window.FaceHUB.api.followPage(page.id);
+      } catch (error) {
+        page.isFollowing = wasFollowing;
+        page.followers = Math.max(0, page.followers + (wasFollowing ? 1 : -1));
+        renderPublicPageView();
+        showToast(error.message || 'Could not update Page follow');
+      }
+    }
+
     function pagePostDeepLink(id) {
-      return 'facehub://page-post/' + encodeURIComponent(id);
+      return 'https://cedgroup-bot.github.io/FaceHUB/?pagePost=' + encodeURIComponent(id);
     }
 
     async function sharePagePost(id) {
-      const post = state.page.posts.find(item => item.id === id) || (currentSharedPagePost?.id === id ? currentSharedPagePost : null);
+      const post = state.page.posts.find(item => item.id === id) || currentPublicPage?.posts.find(item => item.id === id) || (currentSharedPagePost?.id === id ? currentSharedPagePost : null);
       if (!post) return showToast('Page post not found');
-      const pageName = currentSharedPagePost?.id === id ? currentSharedPagePost.page.name : state.page.name;
+      const pageName = currentPublicPage?.posts.some(item => item.id === id) ? currentPublicPage.name : (currentSharedPagePost?.id === id ? currentSharedPagePost.page.name : state.page.name);
       const url = pagePostDeepLink(id);
       const shareText = (post.text || 'View this Page post') + '\n' + (pageName || 'FaceHUB') + '\n' + url;
       const shareData = { title: pageName || 'FaceHUB Page', text: (post.text || 'View this Page post') + '\n' + (pageName || 'FaceHUB'), url };
@@ -1800,16 +2284,186 @@
       try {
         const url = new URL(event.detail?.url || '');
         let id = '';
-        if (url.protocol === 'facehub:' && url.hostname === 'page-post') id = url.pathname.split('/').filter(Boolean)[0] || '';
-        else if (url.protocol === 'facehub:' && url.pathname.startsWith('/page-post/')) id = url.pathname.split('/').filter(Boolean)[1] || '';
+        if (url.protocol === 'https:' && url.hostname === 'cedgroup-bot.github.io' && url.pathname.replace(/\/+$/, '') === '/FaceHUB') {
+          id = url.searchParams.get('pagePost') || '';
+        }
+        if (url.protocol === 'facehub:' && url.hostname === 'page') {
+          const pageId = url.pathname.split('/').filter(Boolean)[0] || '';
+          if (pageId) openPublicPage(decodeURIComponent(pageId));
+          return;
+        }
+        if (!id && url.protocol === 'facehub:' && url.hostname === 'page-post') id = url.pathname.split('/').filter(Boolean)[0] || '';
+        else if (!id && url.protocol === 'facehub:' && url.pathname.startsWith('/page-post/')) id = url.pathname.split('/').filter(Boolean)[1] || '';
         if (id) openSharedPagePost(decodeURIComponent(id));
       } catch (error) { console.warn('[FaceHUB] Ignored invalid shared URL:', error); }
     });
+
+    try {
+      const initialSharedUrl = new URL(window.location.href);
+      const initialPagePostId = initialSharedUrl.hostname === 'cedgroup-bot.github.io'
+        ? initialSharedUrl.searchParams.get('pagePost') : null;
+      if (initialPagePostId) openSharedPagePost(initialPagePostId);
+    } catch (error) { console.warn('[FaceHUB] Ignored invalid initial Page-post URL:', error); }
 
     async function refreshPageDashboard(pageId = state.page?.id) {
       state.page = await window.FaceHUB.api.loadPageDashboard(pageId);
       renderPageView();
     }
+
+    function renderPagePostComments(postId) {
+      const engagement = pageEngagementCache.get(postId);
+      if (!engagement) return '<div class="pt-2 text-[11px] text-gray-500">Loading comments…</div>';
+      const comments = engagement.comments || [];
+      return `
+        <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder space-y-2">
+          <div class="space-y-2">${comments.length ? comments.map(comment => `
+            <div class="flex items-start gap-2 text-xs">
+              <div class="w-7 h-7 rounded-full bg-gray-200 dark:bg-gray-700 flex items-center justify-center font-bold">${esc((comment.author || 'F').slice(0,1).toUpperCase())}</div>
+              <div class="min-w-0 flex-1 rounded-xl bg-gray-100 dark:bg-gray-800 px-3 py-2">
+                <div class="font-bold">${esc(comment.author)}</div>
+                <div class="break-words">${esc(comment.body)}</div>
+              </div>
+              ${comment.isOwn ? `<div class="flex flex-col gap-1"><button onclick="editPagePostComment('${comment.id}','${postId}')" class="text-fh-blue text-[10px]">Edit</button><button onclick="${currentPublicPage?.posts.some(item => item.id === postId) ? 'removePublicPagePostComment' : 'removePagePostComment'}('${comment.id}','${postId}')" ${pageCommentDeletePending.has(comment.id) ? 'disabled' : ''} class="text-red-500 text-[10px] disabled:opacity-50">Delete</button></div>` : ''}
+            </div>`).join('') : '<p class="text-[11px] text-gray-500">No comments yet. Be the first to comment.</p>'}</div>
+          <div class="flex gap-2">
+            <input id="page-comment-${postId}" maxlength="3000" placeholder="Write a comment…" class="min-w-0 flex-1 rounded-full bg-gray-100 dark:bg-gray-800 px-3 py-2 text-xs focus:outline-none" />
+            <button onclick="${currentPublicPage?.posts.some(item => item.id === postId) ? 'submitPublicPagePostComment' : 'submitPagePostComment'}('${postId}')" ${pageCommentPending.has(postId) ? 'disabled' : ''} class="rounded-full px-3 py-2 bg-fh-blue text-white text-xs font-bold disabled:opacity-50">${pageCommentPending.has(postId) ? 'Sending…' : 'Send'}</button>
+          </div>
+        </div>`;
+    }
+
+    async function togglePagePostReaction(postId) {
+      const post = state.page.posts.find(item => item.id === postId);
+      const button = document.getElementById('page-reaction-' + postId);
+      if (!post || !button || pageReactionPending.has(postId)) return;
+
+      // Update only this control immediately; do not re-render the Page or flash
+      // surrounding content when someone reacts.
+      const previousReaction = post.myReaction;
+      const previousCount = Number(post.reactionCount || 0);
+      const wasLiked = previousReaction === 'like';
+      post.myReaction = wasLiked ? null : 'like';
+      post.reactionCount = Math.max(0, previousCount + (wasLiked ? -1 : (previousReaction ? 0 : 1)));
+      const paintReaction = () => {
+        button.innerHTML = '<i class="fa-solid fa-thumbs-up mr-1"></i>' +
+          (post.myReaction ? 'Liked' : 'Like') + ' (' + post.reactionCount + ')';
+        button.classList.toggle('text-fh-blue', !!post.myReaction);
+        button.classList.toggle('hover:text-fh-blue', !post.myReaction);
+      };
+      paintReaction();
+      pageReactionPending.add(postId);
+      button.disabled = true;
+      button.classList.add('opacity-60');
+
+      try {
+        await window.FaceHUB.api.setPagePostReaction(postId, 'like');
+        const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
+        post.myReaction = engagement.myReaction;
+        post.reactionCount = engagement.reactionCount;
+        paintReaction();
+      } catch (error) {
+        post.myReaction = previousReaction;
+        post.reactionCount = previousCount;
+        paintReaction();
+        showToast(error.message || 'Could not update reaction');
+      } finally {
+        pageReactionPending.delete(postId);
+        button.disabled = false;
+        button.classList.remove('opacity-60');
+      }
+    }
+
+    async function togglePagePostComments(postId) {
+      if (pageEngagementOpen.has(postId)) {
+        pageEngagementOpen.delete(postId);
+        pageEngagementLoadTokens.set(postId, (pageEngagementLoadTokens.get(postId) || 0) + 1);
+        renderPageView();
+        return;
+      }
+      pageEngagementOpen.add(postId);
+      const loadToken = (pageEngagementLoadTokens.get(postId) || 0) + 1;
+      pageEngagementLoadTokens.set(postId, loadToken);
+      renderPageView();
+      try {
+        const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
+        if (!pageEngagementOpen.has(postId) || pageEngagementLoadTokens.get(postId) !== loadToken) return;
+        pageEngagementCache.set(postId, engagement);
+        const post = state.page.posts.find(item => item.id === postId);
+        if (post) post.commentCount = engagement.commentCount;
+        renderPageView();
+      } catch (error) {
+        if (!pageEngagementOpen.has(postId) || pageEngagementLoadTokens.get(postId) !== loadToken) return;
+        pageEngagementOpen.delete(postId);
+        renderPageView();
+        showToast(error.message || 'Could not load comments');
+      }
+    }
+
+    async function editPagePostComment(commentId, postId) {
+      const engagement = pageEngagementCache.get(postId);
+      const comment = engagement?.comments?.find(item => item.id === commentId && item.isOwn);
+      if (!comment) return showToast('Your comment could not be found.');
+      const updatedBody = prompt('Edit your comment:', comment.body);
+      if (updatedBody === null) return;
+      const cleanBody = updatedBody.trim();
+      if (!cleanBody) return showToast('A comment cannot be empty.');
+      if (cleanBody.length > 3000) return showToast('Comments must be 3,000 characters or fewer.');
+      try {
+        await window.FaceHUB.api.updatePagePostComment(commentId, cleanBody);
+        const isPublic = !!currentPublicPage?.posts.some(item => item.id === postId);
+        if (isPublic) await refreshPublicPageEngagement(postId);
+        else {
+          const fresh = await window.FaceHUB.api.loadPagePostEngagement(postId);
+          pageEngagementCache.set(postId, fresh);
+          const post = state.page.posts.find(item => item.id === postId);
+          if (post) post.commentCount = fresh.commentCount;
+        }
+        if (isPublic) renderPublicPageView(); else renderPageView();
+        showToast('Comment updated.');
+      } catch (error) {
+        showToast(error.message || 'Could not update comment.');
+      }
+    }
+    async function submitPagePostComment(postId) {
+      if (pageCommentPending.has(postId)) return;
+      const input = document.getElementById('page-comment-' + postId);
+      const body = input?.value?.trim();
+      if (!body) return showToast('Write a comment first');
+      if (body.length > 3000) return showToast('Comments must be 3,000 characters or fewer');
+      pageCommentPending.add(postId);
+      try {
+        await window.FaceHUB.api.addPagePostComment(postId, body);
+        const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
+        pageEngagementCache.set(postId, engagement);
+        const post = state.page.posts.find(item => item.id === postId);
+        if (post) post.commentCount = engagement.commentCount;
+        const currentInput = document.getElementById('page-comment-' + postId);
+        if (currentInput) currentInput.value = '';
+        renderPageView();
+        showToast('Comment added');
+      } catch (error) { showToast(error.message || 'Could not add comment'); }
+      finally {
+        pageCommentPending.delete(postId);
+      }
+    }
+
+    async function removePagePostComment(commentId, postId) {
+      if (pageCommentDeletePending.has(commentId)) return;
+      pageCommentDeletePending.add(commentId);
+      renderPageView();
+      try {
+        await window.FaceHUB.api.deletePagePostComment(commentId);
+        const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
+        pageEngagementCache.set(postId, engagement);
+        const post = state.page.posts.find(item => item.id === postId);
+        if (post) post.commentCount = engagement.commentCount;
+      } catch (error) { showToast(error.message || 'Could not delete comment'); }
+      finally {
+        pageCommentDeletePending.delete(commentId);
+        renderPageView();
+      }
+    }
+
     async function publishPagePost() {
       const txt = document.getElementById('page-post-text').value.trim();
       if (!txt && !pendingPageFile) return showToast('Enter text or attach media');
@@ -1820,6 +2474,20 @@
         showToast('Published to Page online!');
       } catch (error) { showToast(error.message || 'Could not publish Page post'); }
     }
+    async function editPagePost(id) {
+      const post = state.page.posts.find(item => item.id === id);
+      if (!post) return;
+      const updatedText = window.prompt('Edit Page post', post.text || '');
+      if (updatedText === null) return;
+      if (!updatedText.trim()) return showToast('Page post text cannot be empty');
+      if (updatedText.trim().length > 5000) return showToast('Page posts must be 5,000 characters or fewer');
+      try {
+        await window.FaceHUB.api.updatePagePost(id, updatedText);
+        await refreshPageDashboard();
+        showToast('Page post updated');
+      } catch (error) { showToast(error.message || 'Could not edit Page post'); }
+    }
+
     async function togglePinPagePost(id) {
       const post = state.page.posts.find(x => x.id === id);
       if (!post) return;
@@ -2154,7 +2822,7 @@
       const posts = await window.FaceHUB.api.loadFeed();
       const userId = window.FaceHUB.runtime.session?.user?.id;
       state.posts = posts.map(post => ({ ...post, isOwn: post.authorId === userId }));
-      state.videos = state.posts.filter(post => post.media?.type === 'video').map(post => ({
+      state.videos = state.posts.filter(post => !post.isPagePost && post.media?.type === 'video').map(post => ({
         id: post.id, author: post.author, avatar: post.avatar, caption: post.text,
         category: 'Lifestyle', url: post.media.url, authorId: post.authorId, likes: post.likes, liked: post.liked,
         shares: post.shares, reposts: post.reposts, bookmarked: post.bookmarked,
@@ -2265,6 +2933,7 @@
       });
       await safeLoad('Conversations', () => faceHubLoadConversations(), null);
       await safeLoad('Pages', () => window.FaceHUB.api.loadPageDashboard(), value => { state.page = value; });
+      await safeLoad('Followed Pages', () => window.FaceHUB.api.loadFollowedPages(), value => { followedPages = value; });
       await safeLoad('Channels', () => window.FaceHUB.api.loadChannelDashboard(), value => { state.channel = value; });
       if (!stillCurrent()) return;
       renderStories();
@@ -2353,7 +3022,7 @@
       }
     });
   </script>
-  <script type="module" src="./src/main.js" onerror="(function(){var e=document.getElementById('login-error');if(e){e.textContent='FaceHUB could not load its app services. Check your connection, then restart the app.';e.classList.remove('hidden');}var l=document.getElementById('login-screen');if(l)l.classList.remove('hidden');})()"></script>
+  <script type="module" src="./assets/facehub-app.js" onerror="(function(){var e=document.getElementById('login-error');if(e){e.textContent='FaceHUB could not load its app services. Check your connection, then restart the app.';e.classList.remove('hidden');}var l=document.getElementById('login-screen');if(l)l.classList.remove('hidden');})()"></script>
   <script>
     (function(){
       var splash=document.getElementById("facehub-splash");

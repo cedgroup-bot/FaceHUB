@@ -1,0 +1,86 @@
+name: FaceHUB Supabase Migration Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "supabase/**"
+      - "www/**"
+      - ".github/workflows/supabase-migrations.yml"
+  push:
+    branches: [feat/page-post-reactions-comments, feat/page-post-sharing-reposts]
+    paths:
+      - "supabase/**"
+      - "www/**"
+      - ".github/workflows/supabase-migrations.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: facehub-supabase-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  page-engagement-postgres:
+    name: Apply migrations and test Page engagement on disposable local Supabase
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: v2.stable
+
+      - name: Check FaceHUB JavaScript syntax
+        run: |
+          node --check www/src/backend.js
+          node --check www/src/main.js
+
+      - name: Verify CLI and Docker
+        run: |
+          supabase --version
+          docker version
+
+      - name: Start isolated local Supabase stack
+        run: supabase start -x studio,inbucket,edge-runtime,logflare,vector,analytics
+
+      - name: Rebuild local database from every migration
+        run: supabase db reset --local --no-seed
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Run Page reactions and comments integration tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/page_post_reactions_comments.sql
+
+      - name: Run Page admin delegation and owner protection integration tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/page_admin_management.sql
+
+      - name: Run Page repost integration tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/page_post_reposts.sql
+
+      - name: Stop local Supabase stack
+        if: always()
+        run: supabase stop --no-backup

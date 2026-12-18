@@ -1,4 +1,4 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.120.1';
+import { createClient } from '@supabase/supabase-js';
 
 const config = window.FACEHUB_CONFIG || {};
 if (!config.supabaseUrl || !config.supabasePublishableKey) {
@@ -79,14 +79,15 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
   if (before) query = query.lt('created_at', before);
   const { data: posts, error } = await query;
   if (error) throw error;
-  if (!posts?.length) return [];
   const { data: currentUserData, error: currentUserError } = await supabase.auth.getUser();
   if (currentUserError) throw currentUserError;
   const currentUserId = currentUserData.user?.id;
 
-  const authorIds = [...new Set(posts.map(post => post.author_id))];
+  const authorIds = [...new Set((posts || []).map(post => post.author_id))];
   const [{ data: profiles, error: profileError }, { data: follows, error: followsError }] = await Promise.all([
-    supabase.from('profiles').select('id, display_name, avatar_url').in('id', authorIds),
+    authorIds.length
+      ? supabase.from('profiles').select('id, display_name, avatar_url').in('id', authorIds)
+      : Promise.resolve({ data: [], error: null }),
     supabase.from('follows').select('following_id').eq('follower_id', currentUserId)
   ]);
   if (profileError) throw profileError;
@@ -94,7 +95,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
   const profileById = new Map((profiles || []).map(profile => [profile.id, profile]));
   const followingIds = new Set((follows || []).map(row => row.following_id));
 
-  return await Promise.all(posts.map(async post => {
+  const regularPosts = await Promise.all((posts || []).map(async post => {
     const author = profileById.get(post.author_id);
     const firstMedia = (post.post_media || []).sort((a,b) => a.position - b.position)[0];
     let media = null;
@@ -107,6 +108,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     const reactions = post.post_reactions || [];
     return {
       id: post.id,
+      createdAt: post.created_at,
       author: author?.display_name || 'FaceHUB member',
       avatar: author?.avatar_url || '',
       time: new Date(post.created_at).toLocaleString(),
@@ -124,6 +126,64 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       followed: followingIds.has(post.author_id)
     };
   }));
+
+  const { data: followedPages, error: followedPagesError } = await supabase.from('page_followers')
+    .select('page_id').eq('user_id', currentUserId);
+  if (followedPagesError) throw followedPagesError;
+  const pageIds = (followedPages || []).map(row => row.page_id);
+  let pagePosts = [];
+  if (pageIds.length) {
+    const { data: pageRows, error: pagePostsError } = await supabase.from('page_posts')
+      .select('id, page_id, body, media_path, media_type, created_at, pages!inner(id, name, avatar_path, theme_color)')
+      .in('page_id', pageIds).order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
+    if (pagePostsError) throw pagePostsError;
+    const ids = (pageRows || []).map(row => row.id);
+    const { data: summaries, error: summariesError } = ids.length
+      ? await supabase.rpc('get_page_post_engagement_summary', { p_post_ids: ids })
+      : { data: [], error: null };
+    if (summariesError) throw summariesError;
+    const summaryById = new Map((summaries || []).map(row => [row.post_id, row]));
+    const repostCounts = await loadPagePostRepostCounts(ids);
+    pagePosts = await Promise.all((pageRows || []).map(async row => ({
+      id: row.id, createdAt: row.created_at, isPagePost: true, pageId: row.page_id, pageName: row.pages.name,
+      author: row.pages.name, avatar: row.pages.avatar_path ? await signedSocialMedia(row.pages.avatar_path) : '',
+      themeColor: row.pages.theme_color || '#1877F2', text: row.body || '',
+      time: new Date(row.created_at).toLocaleString(),
+      media: row.media_path ? { type: row.media_type, url: await signedSocialMedia(row.media_path), storagePath: row.media_path } : null,
+      likes: Number(summaryById.get(row.id)?.reaction_count || 0),
+      liked: summaryById.get(row.id)?.my_reaction === 'like',
+      commentCount: Number(summaryById.get(row.id)?.comment_count || 0),
+      reposts: repostCounts.get(row.id) || 0,
+      bookmarked: false, isOwn: false
+    })));
+  }
+  const { data: personalReposts, error: repostsError } = await supabase.from('page_post_reposts')
+    .select('id, source_post_id, user_id, caption, created_at, source:page_posts!inner(id, body, media_path, media_type, page:pages!inner(id, name, avatar_path, theme_color))')
+    .is('target_page_id', null).order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
+  if (repostsError) throw repostsError;
+  const repostUserIds = [...new Set((personalReposts || []).map(row => row.user_id))];
+  const { data: repostProfiles, error: repostProfilesError } = repostUserIds.length
+    ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', repostUserIds)
+    : { data: [], error: null };
+  if (repostProfilesError) throw repostProfilesError;
+  const repostProfileById = new Map((repostProfiles || []).map(profile => [profile.id, profile]));
+  const pageRepostCards = await Promise.all((personalReposts || []).map(async row => {
+    const source = row.source;
+    const profile = repostProfileById.get(row.user_id);
+    const media = source.media_path
+      ? { type: source.media_type, url: await signedSocialMedia(source.media_path), storagePath: source.media_path }
+      : null;
+    return {
+      id: row.id, createdAt: row.created_at, author: profile?.display_name || 'FaceHUB member',
+      avatar: profile?.avatar_url || '', authorId: row.user_id,
+      time: new Date(row.created_at).toLocaleString(), text: row.caption || '',
+      isPageRepost: true, sourcePostId: row.source_post_id,
+      repostOf: { author: source.page.name, text: source.body || '', media, pageId: source.page.id, postId: source.id },
+      likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false,
+      isOwn: row.user_id === currentUserId, comments: []
+    };
+  }));
+  return [...regularPosts, ...pagePosts, ...pageRepostCards].sort((a, b) => new Date(b.createdAt || b.time) - new Date(a.createdAt || a.time));
 }
 
 export async function createPost({ body = '', visibility = 'public', files = [] } = {}) {
@@ -535,42 +595,206 @@ export async function createPage(name, description = '') {
   return page.id;
 }
 
+async function loadPagePostRepostCounts(postIds) {
+  if (!postIds?.length) return new Map();
+  const { data, error } = await supabase.rpc('get_page_post_repost_counts', {
+    p_post_ids: postIds
+  });
+  if (error) throw error;
+  return new Map((data || []).map(row => [row.post_id, Number(row.repost_count || 0)]));
+}
+
+async function loadPageRepostCards(pageId) {
+  const currentUser = await currentFaceHubUser();
+  const { data: reposts, error: repostError } = await supabase.from('page_post_reposts')
+    .select('id, source_post_id, user_id, caption, created_at')
+    .eq('target_page_id', pageId).order('created_at', { ascending: false }).limit(50);
+  if (repostError) throw repostError;
+  if (!reposts?.length) return [];
+  const sourceIds = [...new Set(reposts.map(row => row.source_post_id))];
+  const userIds = [...new Set(reposts.map(row => row.user_id))];
+  const [{ data: sources, error: sourcesError }, { data: profiles, error: profilesError }] = await Promise.all([
+    supabase.from('page_posts')
+      .select('id, body, media_path, media_type, page:pages!inner(id, name)')
+      .in('id', sourceIds),
+    supabase.from('profiles').select('id, display_name, avatar_url').in('id', userIds)
+  ]);
+  if (sourcesError) throw sourcesError;
+  if (profilesError) throw profilesError;
+  const sourceById = new Map((sources || []).map(row => [row.id, row]));
+  const profileById = new Map((profiles || []).map(row => [row.id, row]));
+  return await Promise.all(reposts.map(async row => {
+    const source = sourceById.get(row.source_post_id);
+    if (!source) return null;
+    return {
+      id: row.id, createdAt: row.created_at, isRepost: true, originalPostId: source.id,
+      reposterName: profileById.get(row.user_id)?.display_name || 'FaceHUB member',
+      text: row.caption || '', originalPageName: source.page.name,
+      originalText: source.body || '', time: new Date(row.created_at).toLocaleString(),
+      media: source.media_path
+        ? { type: source.media_type, url: await signedSocialMedia(source.media_path), storagePath: source.media_path }
+        : null,
+      reposts: 0, bookmarked: false, isOwn: row.user_id === currentUser.id
+    };
+  })).then(rows => rows.filter(Boolean));
+}
+
 export async function loadPageDashboard(pageId = null) {
   const user = await currentFaceHubUser();
-  const { data: ownedPages, error: listError } = await supabase.from('pages').select('id, name').eq('created_by', user.id).order('created_at', { ascending: true });
+  const { data: memberships, error: membershipsError } = await supabase.from('page_members').select('page_id, role').eq('user_id', user.id);
+  if (membershipsError) throw membershipsError;
+  const memberPageIds = (memberships || []).map(row => row.page_id);
+  const memberRoleByPageId = new Map((memberships || []).map(row => [row.page_id, row.role]));
+  const { data: pageRows, error: listError } = memberPageIds.length
+    ? await supabase.from('pages').select('id, name').in('id', memberPageIds).order('created_at', { ascending: true })
+    : { data: [], error: null };
   if (listError) throw listError;
+  const ownedPages = (pageRows || []).map(page => ({ ...page, role: memberRoleByPageId.get(page.id) || '' }));
+  const requestedPageId = pageId || (ownedPages || [])[0]?.id || '00000000-0000-0000-0000-000000000000';
   let { data: page, error } = await supabase.from('pages').select('id, created_by, name, description, theme_color, follower_count, avatar_path, cover_path, created_at')
-    .eq('created_by', user.id).eq('id', pageId || (ownedPages || [])[0]?.id || '00000000-0000-0000-0000-000000000000').maybeSingle();
+    .eq('id', requestedPageId).maybeSingle();
   if (error) throw error;
   if (!page) {
     return { id: null, ownedPages: ownedPages || [], name: '', bio: '', themeColor: '#1877F2', followers: 0, reach: [], roles: [], posts: [], isFollowing: false };
   }
-  const [{ data: posts, error: postsError }, { data: membership, error: membershipError }, { data: followed, error: followedError }] = await Promise.all([
+  const [{ data: posts, error: postsError }, { data: membership, error: membershipError }, { data: followed, error: followedError }, { data: pageMembers, error: pageMembersError }] = await Promise.all([
     supabase.from('page_posts').select('id, body, media_path, media_type, pinned, created_at')
       .eq('page_id', page.id).order('created_at', { ascending: false }).limit(50),
     supabase.from('page_members').select('role').eq('page_id', page.id).eq('user_id', user.id).maybeSingle(),
-    supabase.from('page_followers').select('page_id').eq('page_id', page.id).eq('user_id', user.id).maybeSingle()
+    supabase.from('page_followers').select('page_id').eq('page_id', page.id).eq('user_id', user.id).maybeSingle(),
+    supabase.from('page_members').select('user_id, role').eq('page_id', page.id)
   ]);
   if (postsError) throw postsError;
   if (membershipError) throw membershipError;
   if (followedError) throw followedError;
-  if (!membership) {
-    const added = await supabase.from('page_members').insert({ page_id: page.id, user_id: user.id, role: 'owner' });
-    if (added.error && added.error.code !== '23505') throw added.error;
-  }
+  if (pageMembersError) throw pageMembersError;
+  if (!membership) throw new Error('You are not an admin of this Page.');
+  const memberIds = [...new Set((pageMembers || []).map(row => row.user_id))];
+  const { data: memberProfiles, error: memberProfilesError } = memberIds.length
+    ? await supabase.from('profiles').select('id, display_name').in('id', memberIds)
+    : { data: [], error: null };
+  if (memberProfilesError) throw memberProfilesError;
+  const profileById = new Map((memberProfiles || []).map(profile => [profile.id, profile.display_name]));
+  const postIds = (posts || []).map(post => post.id);
+  const { data: engagementRows, error: engagementError } = postIds.length
+    ? await supabase.rpc('get_page_post_engagement_summary', { p_post_ids: postIds })
+    : { data: [], error: null };
+  if (engagementError) throw engagementError;
+  const engagementByPostId = new Map((engagementRows || []).map(row => [row.post_id, row]));
+  const repostCounts = await loadPagePostRepostCounts(postIds);
   const mappedPosts = await Promise.all((posts || []).map(async post => ({
-    id: post.id, text: post.body, pinned: post.pinned,
-    time: new Date(post.created_at).toLocaleString(), reposts: 0, bookmarked: false,
+    id: post.id, createdAt: post.created_at, text: post.body, pinned: post.pinned,
+    reactionCount: Number(engagementByPostId.get(post.id)?.reaction_count || 0),
+    myReaction: engagementByPostId.get(post.id)?.my_reaction || null,
+    commentCount: Number(engagementByPostId.get(post.id)?.comment_count || 0),
+    time: new Date(post.created_at).toLocaleString(), reposts: repostCounts.get(post.id) || 0, bookmarked: false,
     media: post.media_path ? {
       type: post.media_type, url: await signedSocialMedia(post.media_path), storagePath: post.media_path
     } : null
   })));
+  const targetPageReposts = await loadPageRepostCards(page.id);
   return {
     id: page.id, createdBy: page.created_by, ownedPages: ownedPages || [], name: page.name, bio: page.description, themeColor: page.theme_color,
     avatar: page.avatar_path ? await signedSocialMedia(page.avatar_path) : '', cover: page.cover_path ? await signedSocialMedia(page.cover_path) : '',
     followers: page.follower_count || 0, reach: [0,0,0,0,0,0,0],
-    roles: [{ name: user.email || 'You', role: membership?.role || (page.created_by === user.id ? 'owner' : 'subscriber') }],
-    posts: mappedPosts, isFollowing: !!followed
+    role: membership.role,
+    roles: (pageMembers || []).map(member => ({
+      userId: member.user_id,
+      name: member.user_id === user.id ? (user.email || 'You') : (profileById.get(member.user_id) || 'FaceHUB member'),
+      role: member.role
+    })),
+    posts: [...mappedPosts, ...targetPageReposts].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)), isFollowing: !!followed
+  };
+}
+
+export async function searchPublicPages(searchText, limit = 20) {
+  const user = await currentFaceHubUser();
+  const term = String(searchText || '').trim().replace(/[,%()]/g, ' ');
+  if (term.length < 2) return [];
+  const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 30);
+  const { data, error } = await supabase.from('pages')
+    .select('id, name, description, theme_color, follower_count')
+    .ilike('name', `%${term}%`)
+    .order('follower_count', { ascending: false })
+    .limit(safeLimit);
+  if (error) throw error;
+  const pageIds = (data || []).map(page => page.id);
+  let followedIds = new Set();
+  if (pageIds.length) {
+    const { data: follows, error: followError } = await supabase.from('page_followers')
+      .select('page_id').eq('user_id', user.id).in('page_id', pageIds);
+    if (followError) throw followError;
+    followedIds = new Set((follows || []).map(row => row.page_id));
+  }
+  return (data || []).map(page => ({
+    id: page.id, name: page.name, description: page.description || '',
+    themeColor: page.theme_color || '#1877F2',
+    followers: Number(page.follower_count || 0),
+    isFollowing: followedIds.has(page.id)
+  }));
+}
+
+export async function loadFollowedPages(limit = 50) {
+  const user = await currentFaceHubUser();
+  const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 100);
+  const { data: follows, error: followsError } = await supabase.from('page_followers')
+    .select('page_id, created_at').eq('user_id', user.id)
+    .order('created_at', { ascending: false }).limit(safeLimit);
+  if (followsError) throw followsError;
+  const ids = (follows || []).map(row => row.page_id);
+  if (!ids.length) return [];
+  const { data: pages, error: pagesError } = await supabase.from('pages')
+    .select('id, name, description, theme_color, follower_count').in('id', ids);
+  if (pagesError) throw pagesError;
+  const byId = new Map((pages || []).map(page => [page.id, page]));
+  return ids.map(id => byId.get(id)).filter(Boolean).map(page => ({
+    id: page.id, name: page.name, description: page.description || '',
+    themeColor: page.theme_color || '#1877F2',
+    followers: Number(page.follower_count || 0), isFollowing: true
+  }));
+}
+
+export async function loadPublicPageById(pageId) {
+  const id = String(pageId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    throw new Error('This Page link is invalid.');
+  }
+  const user = await currentFaceHubUser();
+  const { data: page, error: pageError } = await supabase.from('pages')
+    .select('id, name, description, theme_color, follower_count, avatar_path, cover_path')
+    .eq('id', id).maybeSingle();
+  if (pageError) throw pageError;
+  if (!page) throw new Error('This Page is unavailable.');
+  const [{ data: posts, error: postsError }, { data: followed, error: followError }] = await Promise.all([
+    supabase.from('page_posts').select('id, body, media_path, media_type, pinned, created_at')
+      .eq('page_id', id).order('created_at', { ascending: false }).limit(50),
+    supabase.from('page_followers').select('page_id').eq('page_id', id).eq('user_id', user.id).maybeSingle()
+  ]);
+  if (postsError) throw postsError;
+  if (followError) throw followError;
+  const postIds = (posts || []).map(post => post.id);
+  const { data: summaries, error: summaryError } = postIds.length
+    ? await supabase.rpc('get_page_post_engagement_summary', { p_post_ids: postIds })
+    : { data: [], error: null };
+  if (summaryError) throw summaryError;
+  const summaryById = new Map((summaries || []).map(row => [row.post_id, row]));
+  const repostCounts = await loadPagePostRepostCounts(postIds);
+  const mappedPosts = await Promise.all((posts || []).map(async post => ({
+    id: post.id, createdAt: post.created_at, text: post.body || '', pinned: !!post.pinned,
+    time: new Date(post.created_at).toLocaleString(),
+    reactionCount: Number(summaryById.get(post.id)?.reaction_count || 0),
+    commentCount: Number(summaryById.get(post.id)?.comment_count || 0),
+    myReaction: summaryById.get(post.id)?.my_reaction || null,
+    reposts: repostCounts.get(post.id) || 0,
+    media: post.media_path ? { type: post.media_type, url: await signedSocialMedia(post.media_path), storagePath: post.media_path } : null
+  })));
+  const targetPageReposts = await loadPageRepostCards(page.id);
+  return {
+    id: page.id, name: page.name, bio: page.description || '',
+    themeColor: page.theme_color || '#1877F2', followers: Number(page.follower_count || 0),
+    avatar: page.avatar_path ? await signedSocialMedia(page.avatar_path) : '',
+    cover: page.cover_path ? await signedSocialMedia(page.cover_path) : '',
+    isFollowing: !!followed, posts: [...mappedPosts, ...targetPageReposts].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
   };
 }
 
@@ -596,17 +820,75 @@ export async function loadPagePostById(postId) {
   };
 }
 
+async function managePageAdmin(pageId, userId, action) {
+  const cleanUserId = String(userId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cleanUserId)) {
+    throw new Error('Enter a valid FaceHUB account ID.');
+  }
+  const { data, error } = await supabase.rpc('facehub_manage_page_admin', {
+    p_page_id: pageId, p_user_id: cleanUserId, p_action: action
+  });
+  if (error) throw error;
+  return !!data;
+}
+
+export async function addPageAdmin(pageId, userId) {
+  return managePageAdmin(pageId, userId, 'add');
+}
+
+export async function removePageAdmin(pageId, userId) {
+  return managePageAdmin(pageId, userId, 'remove');
+}
+
 export async function createPagePost(pageId, body, file = null) {
   const user = await currentFaceHubUser();
-  const media = await uploadSocialMedia(user, 'pages', pageId, file);
+  const id = String(pageId || '').trim();
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (!uuidPattern.test(id)) throw new Error('Choose a valid destination Page.');
+  const cleanBody = typeof body === 'string' ? body.trim() : '';
+  if (!cleanBody && !file) throw new Error('Write something or attach a photo or video before publishing.');
+
+  const media = await uploadSocialMedia(user, 'pages', id, file);
   const { data, error } = await supabase.from('page_posts').insert({
-    page_id: pageId, author_id: user.id, body: body.trim(),
+    page_id: id, author_id: user.id, body: cleanBody,
     media_path: media.path, media_type: media.type
-  }).select().single();
+  }).select('id, page_id, author_id, body, media_path, media_type, pinned, created_at').single();
   if (error) {
-    if (media.path) await supabase.storage.from('facehub-media').remove([media.path]);
+    if (media.path) {
+      const { error: cleanupError } = await supabase.storage.from('facehub-media').remove([media.path]);
+      if (cleanupError) console.warn('[FaceHUB] Failed to clean up media after Page post insert failure:', cleanupError.message);
+    }
     throw error;
   }
+  if (!data) throw new Error('Page post was not created.');
+  return data;
+}
+
+export async function createPagePostRepost(sourcePostId, caption = '', targetPageId = null) {
+  const user = await currentFaceHubUser();
+  const sourceId = String(sourcePostId || '').trim();
+  const targetId = targetPageId ? String(targetPageId).trim() : null;
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (!uuidPattern.test(sourceId)) throw new Error('The original Page post is invalid.');
+  if (targetId && !uuidPattern.test(targetId)) throw new Error('Choose a valid destination Page.');
+  const cleanCaption = String(caption || '').trim();
+  if (cleanCaption.length > 3000) throw new Error('Repost captions must be 3,000 characters or fewer.');
+  const { data, error } = await supabase.from('page_post_reposts').insert({
+    source_post_id: sourceId, user_id: user.id, target_page_id: targetId, caption: cleanCaption
+  }).select('id, source_post_id, target_page_id, created_at').single();
+  if (error?.code === '23505') throw new Error('You have already reposted this Page post to that destination.');
+  if (error) throw error;
+  return data;
+}
+
+export async function deletePagePostRepost(repostId) {
+  const id = String(repostId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    throw new Error('The repost ID is invalid.');
+  }
+  const { data, error } = await supabase.from('page_post_reposts').delete().eq('id', id).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Repost not found or you do not have permission to remove it.');
   return data;
 }
 
@@ -633,15 +915,51 @@ export async function uploadPageBranding(pageId, file, kind = 'avatar') {
   return await signedSocialMedia(media.path);
 }
 
-export async function setPagePostPinned(postId, pinned) {
-  const { error } = await supabase.from('page_posts').update({ pinned })
-    .eq('id', postId);
+export async function updatePagePost(postId, body) {
+  const cleanBody = String(body ?? '').trim();
+  if (!cleanBody) throw new Error('Page post text cannot be empty.');
+  if (cleanBody.length > 5000) throw new Error('Page posts must be 5,000 characters or fewer.');
+  const { data, error } = await supabase.from('page_posts')
+    .update({ body: cleanBody })
+    .eq('id', postId)
+    .select('id, page_id, body, updated_at')
+    .single();
   if (error) throw error;
+  if (!data) throw new Error('Page post not found or you do not have permission to edit it.');
+  return data;
+}
+
+export async function setPagePostPinned(postId, pinned) {
+  const { data, error } = await supabase.from('page_posts').update({ pinned })
+    .eq('id', postId).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Page post not found or you do not have permission to change its pin.');
+  return data;
 }
 
 export async function deletePagePost(postId) {
-  const { error } = await supabase.from('page_posts').delete().eq('id', postId);
-  if (error) throw error;
+  const id = String(postId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    throw new Error('The Page post ID is invalid.');
+  }
+
+  // Read the media path before deleting the row so storage cleanup happens
+  // only after the database confirms this caller was allowed to delete it.
+  const { data: post, error: lookupError } = await supabase.from('page_posts')
+    .select('id, media_path').eq('id', id).maybeSingle();
+  if (lookupError) throw lookupError;
+  if (!post) throw new Error('Page post not found or you do not have permission to delete it.');
+
+  const { data: deleted, error: deleteError } = await supabase.from('page_posts')
+    .delete().eq('id', id).select('id').maybeSingle();
+  if (deleteError) throw deleteError;
+  if (!deleted) throw new Error('Page post was not deleted. It may have already been removed or you may not have permission.');
+
+  if (post.media_path) {
+    const { error: storageError } = await supabase.storage.from('facehub-media').remove([post.media_path]);
+    if (storageError) console.warn('[FaceHUB] Page post deleted but media cleanup failed:', storageError.message);
+  }
+  return deleted;
 }
 
 export async function followPage(pageId) {
@@ -789,4 +1107,78 @@ export async function deleteChannelMessage(messageId) {
 
 export function watchAuth(callback) {
   return supabase.auth.onAuthStateChange((event, session) => callback(event, session));
+}
+
+
+// Page post engagement is intentionally separate from personal-feed engagement.
+export async function loadPagePostEngagement(postId) {
+  const user = await currentFaceHubUser();
+  const [{ data: summaryRows, error: summaryError }, { data: comments, error: commentsError }] = await Promise.all([
+    supabase.rpc('get_page_post_engagement_summary', { p_post_ids: [postId] }),
+    supabase.from('page_post_comments')
+      .select('id, author_id, body, created_at, updated_at')
+      .eq('post_id', postId)
+      .order('created_at', { ascending: true })
+      .limit(100)
+  ]);
+  if (summaryError) throw summaryError;
+  if (commentsError) throw commentsError;
+  const summary = (summaryRows || []).find(row => row.post_id === postId);
+  const authorIds = [...new Set((comments || []).map(comment => comment.author_id))];
+  const { data: profiles, error: profileError } = authorIds.length
+    ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', authorIds)
+    : { data: [], error: null };
+  if (profileError) throw profileError;
+  const profileById = new Map((profiles || []).map(profile => [profile.id, profile]));
+  return {
+    reactionCount: Number(summary?.reaction_count || 0),
+    myReaction: summary?.my_reaction || null,
+    commentCount: Number(summary?.comment_count || 0),
+    comments: (comments || []).map(comment => ({
+      ...comment,
+      author: profileById.get(comment.author_id)?.display_name || 'FaceHUB member',
+      avatar: profileById.get(comment.author_id)?.avatar_url || '',
+      isOwn: comment.author_id === user.id
+    }))
+  };
+}
+
+export async function setPagePostReaction(postId, reaction = 'like') {
+  const { data, error } = await supabase.rpc('set_page_post_reaction', {
+    p_post_id: postId, p_reaction: reaction
+  });
+  if (error) throw error;
+  return !!data;
+}
+
+export async function addPagePostComment(postId, body) {
+  const cleanBody = String(body || '').trim();
+  if (!cleanBody || cleanBody.length > 3000) {
+    throw new Error('Comment must be between 1 and 3000 characters.');
+  }
+  const { data, error } = await supabase.rpc('add_page_post_comment', {
+    p_post_id: postId, p_body: cleanBody
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function updatePagePostComment(commentId, body) {
+  const cleanBody = String(body || '').trim();
+  if (!cleanBody || cleanBody.length > 3000) {
+    throw new Error('Comment must be between 1 and 3000 characters.');
+  }
+  const { data, error } = await supabase.from('page_post_comments')
+    .update({ body: cleanBody }).eq('id', commentId)
+    .select('id, post_id, author_id, body, created_at, updated_at').single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deletePagePostComment(commentId) {
+  const { data, error } = await supabase.from('page_post_comments').delete()
+    .eq('id', commentId).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Comment not found or you do not have permission to delete it.');
+  return data;
 }

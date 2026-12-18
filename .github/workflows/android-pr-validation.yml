@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feat/page-post-deep-links]
+    branches: [feat/page-post-deep-links, feat/page-post-sharing-reposts]
   workflow_dispatch:
 
 permissions:
@@ -37,6 +37,25 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Bundle FaceHUB web app
+        run: npm run build
+      - name: Validate inline FaceHUB browser scripts
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const html = fs.readFileSync('www/index.html', 'utf8');
+          let checked = 0;
+          for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+            const attributes = match[1] || '';
+            if (/\bsrc\s*=/.test(attributes)) continue;
+            if (/\btype\s*=\s*["']application/i.test(attributes)) continue;
+            if (!match[2].trim()) continue;
+            new Function(match[2]);
+            checked++;
+          }
+          if (!checked) throw new Error('No inline browser scripts were validated.');
+          console.log(`Validated ${checked} inline browser scripts.`);
+          NODE
       - name: Generate Android project
         run: npx cap add android
 
@@ -68,6 +87,91 @@ jobs:
           console.log('Verified registration for facehub://page-post/{post-id}.');
           NODE
 
+      - name: Apply FaceHUB Android launcher icon and splash resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v convert >/dev/null || (sudo apt-get update && sudo apt-get install -y imagemagick)
+          command -v rsvg-convert >/dev/null || (sudo apt-get update && sudo apt-get install -y librsvg2-bin)
+          RES="android/app/src/main/res"
+          mkdir -p "$RES/drawable-nodpi" "$RES/mipmap-anydpi-v26" "$RES/values" /tmp/facehub-brand
+          # Rasterize with librsvg so the existing SVG gradients and blue rounded-square
+          # background are preserved (ImageMagick's SVG delegate dropped those gradients).
+          rsvg-convert --width 1024 --height 1024 www/assets/facehub-icon.svg -o /tmp/facehub-brand/icon.png
+          # Legacy launcher icons for older Android versions.
+          for spec in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:144" "mipmap-xxxhdpi:192"; do
+            dir="${spec%%:*}"; size="${spec##*:}"
+            mkdir -p "$RES/$dir"
+            convert /tmp/facehub-brand/icon.png -resize "${size}x${size}" "$RES/$dir/ic_launcher.png"
+            convert /tmp/facehub-brand/icon.png -resize "${size}x${size}" "$RES/$dir/ic_launcher_round.png"
+          done
+          # Keep the original logo artwork and its gradient background intact.
+          # Render it edge-to-edge; do not crop, recolor, or redraw the logo.
+          rsvg-convert --width 432 --height 432 www/assets/facehub-icon.svg -o "$RES/drawable-nodpi/facehub_launcher_foreground.png"
+          cat > "$RES/values/facehub_launcher.xml" <<'XML'
+          <resources><color name="facehub_launcher_background">#0755DF</color></resources>
+          XML
+          for name in ic_launcher ic_launcher_round; do
+            cat > "$RES/mipmap-anydpi-v26/$name.xml" <<XML
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/facehub_launcher_background"/>
+              <foreground android:drawable="@drawable/facehub_launcher_foreground"/>
+          </adaptive-icon>
+          XML
+          done
+          convert -background '#0755df' www/assets/facehub-splash.svg -resize 1080x1920^ -gravity center -extent 1080x1920 "$RES/drawable/splash.png"
+          # Match the native launch window to FaceHUB's blue brand color to eliminate the white flash.
+          node <<'NODE'
+          const fs = require('fs');
+          const file = 'android/app/src/main/res/values/styles.xml';
+          let xml = fs.readFileSync(file, 'utf8');
+
+          const appStylePattern = /<style name="AppTheme.NoActionBar"[^>]*>[\s\S]*?<\/style>/;
+          const appStyleMatch = xml.match(appStylePattern);
+          if (!appStyleMatch) throw new Error('Could not find AppTheme.NoActionBar in generated styles.xml');
+          let appStyle = appStyleMatch[0];
+          for (const [name, value] of [
+            ['android:windowBackground', '#0755DF'],
+            ['android:colorBackground', '#0755DF']
+          ]) {
+            const itemPattern = new RegExp('<item name="' + name + '">[\s\S]*?<\\/item>');
+            const item = '        <item name="' + name + '">' + value + '</item>';
+            appStyle = itemPattern.test(appStyle)
+              ? appStyle.replace(itemPattern, item)
+              : appStyle.replace('</style>', item + '\n    </style>');
+          }
+          xml = xml.replace(appStylePattern, appStyle);
+
+          const launchStyle = [
+            '    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">',
+            '        <item name="android:windowBackground">@drawable/splash</item>',
+            '        <item name="android:colorBackground">#0755DF</item>',
+            '        <item name="windowSplashScreenBackground">#0755DF</item>',
+            '        <item name="windowSplashScreenAnimatedIcon">@drawable/facehub_launcher_foreground</item>',
+            '        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>',
+            '    </style>'
+          ].join('\n');
+          const launchStylePattern = /\s*<style name="AppTheme\.NoActionBarLaunch"[^>]*>[\s\S]*?<\/style>/;
+          if (launchStylePattern.test(xml)) {
+            xml = xml.replace(launchStylePattern, '\n' + launchStyle);
+          } else {
+            xml = xml.replace('</resources>', launchStyle + '\n</resources>');
+          }
+          fs.writeFileSync(file, xml);
+          NODE
+          mkdir -p "$RES/values-v31"
+          cat > "$RES/values-v31/styles.xml" <<'XML'
+          <resources>
+              <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+                  <item name="android:windowBackground">@drawable/splash</item>
+                  <item name="android:colorBackground">#0755DF</item>
+                  <item name="windowSplashScreenBackground">#0755DF</item>
+                  <item name="windowSplashScreenAnimatedIcon">@drawable/facehub_launcher_foreground</item>
+                  <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+              </style>
+          </resources>
+          XML
+          echo "Generated adaptive launcher icons and non-white Android launch theme."
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace

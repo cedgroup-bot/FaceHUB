@@ -1,0 +1,105 @@
+-- Run against a disposable Supabase test database after all migrations.
+-- The transaction is rolled back; no persistent identities or Pages are created.
+begin;
+insert into auth.users (id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
+values
+ ('a1000000-0000-4000-8000-000000000001','authenticated','authenticated','page-admin-owner@example.invalid','',now(),now(),now()),
+ ('b2000000-0000-4000-8000-000000000002','authenticated','authenticated','page-admin-one@example.invalid','',now(),now(),now()),
+ ('c3000000-0000-4000-8000-000000000003','authenticated','authenticated','page-admin-two@example.invalid','',now(),now(),now()),
+ ('e5000000-0000-4000-8000-000000000005','authenticated','authenticated','page-ordinary-user@example.invalid','',now(),now(),now())
+on conflict (id) do nothing;
+insert into public.pages(id,created_by,name)
+values ('d4000000-0000-4000-8000-000000000004','a1000000-0000-4000-8000-000000000001','Admin delegation test');
+insert into public.page_members(page_id,user_id,role)
+values ('d4000000-0000-4000-8000-000000000004','a1000000-0000-4000-8000-000000000001','owner'),
+       ('d4000000-0000-4000-8000-000000000004','b2000000-0000-4000-8000-000000000002','admin');
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','b2000000-0000-4000-8000-000000000002',true);
+select public.facehub_manage_page_admin(
+ 'd4000000-0000-4000-8000-000000000004',
+ 'c3000000-0000-4000-8000-000000000003','add');
+
+do $$
+begin
+ if not exists (
+  select 1 from public.page_members
+  where page_id='d4000000-0000-4000-8000-000000000004'
+    and user_id='c3000000-0000-4000-8000-000000000003' and role='admin'
+ ) then raise exception 'Admin could not add another administrator'; end if;
+ begin
+  perform public.facehub_manage_page_admin(
+   'd4000000-0000-4000-8000-000000000004',
+   'c3000000-0000-4000-8000-000000000003','remove');
+  raise exception 'Non-owner admin unexpectedly revoked an administrator';
+ exception when insufficient_privilege then null;
+ end;
+ begin
+  perform public.facehub_manage_page_admin(
+   'd4000000-0000-4000-8000-000000000004',
+   'a1000000-0000-4000-8000-000000000001','remove');
+  raise exception 'Administrator unexpectedly removed the owner';
+ exception when insufficient_privilege then null;
+ end;
+end;
+$$;
+
+select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
+select public.facehub_manage_page_admin(
+ 'd4000000-0000-4000-8000-000000000004',
+ 'c3000000-0000-4000-8000-000000000003','remove');
+do $$
+begin
+ if exists (
+  select 1 from public.page_members
+  where page_id='d4000000-0000-4000-8000-000000000004'
+    and user_id='c3000000-0000-4000-8000-000000000003'
+ ) then raise exception 'Owner could not revoke delegated admin'; end if;
+end;
+$$;
+
+
+-- Admins can publish as the Page for free; ordinary users cannot.
+select set_config('request.jwt.claim.sub','b2000000-0000-4000-8000-000000000002',true);
+insert into public.page_posts(id,page_id,author_id,body)
+values (
+ 'f6000000-0000-4000-8000-000000000006',
+ 'd4000000-0000-4000-8000-000000000004',
+ 'b2000000-0000-4000-8000-000000000002',
+ 'Published by delegated Page admin'
+);
+
+select set_config('request.jwt.claim.sub','e5000000-0000-4000-8000-000000000005',true);
+do $$
+begin
+ begin
+  insert into public.page_posts(page_id,author_id,body)
+  values (
+   'd4000000-0000-4000-8000-000000000004',
+   'e5000000-0000-4000-8000-000000000005',
+   'Unauthorized ordinary-user Page post'
+  );
+  raise exception 'Ordinary user unexpectedly published as the Page';
+ exception when insufficient_privilege then null;
+ end;
+end;
+$$;
+
+-- The owner cannot accidentally remove the only owner membership directly.
+select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
+do $$
+declare
+ affected integer;
+begin
+ delete from public.page_members
+ where page_id='d4000000-0000-4000-8000-000000000004'
+   and user_id='a1000000-0000-4000-8000-000000000001';
+ get diagnostics affected = row_count;
+ if affected <> 0 then
+  raise exception 'Page owner must not be able to remove their own owner membership';
+ end if;
+end;
+$$;
+
+reset role;
+rollback;
