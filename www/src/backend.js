@@ -928,8 +928,28 @@ export async function setPagePostPinned(postId, pinned) {
 }
 
 export async function deletePagePost(postId) {
-  const { error } = await supabase.from('page_posts').delete().eq('id', postId);
-  if (error) throw error;
+  const id = String(postId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    throw new Error('The Page post ID is invalid.');
+  }
+
+  // Read the media path before deleting the row so storage cleanup happens
+  // only after the database confirms this caller was allowed to delete it.
+  const { data: post, error: lookupError } = await supabase.from('page_posts')
+    .select('id, media_path').eq('id', id).maybeSingle();
+  if (lookupError) throw lookupError;
+  if (!post) throw new Error('Page post not found or you do not have permission to delete it.');
+
+  const { data: deleted, error: deleteError } = await supabase.from('page_posts')
+    .delete().eq('id', id).select('id').maybeSingle();
+  if (deleteError) throw deleteError;
+  if (!deleted) throw new Error('Page post was not deleted. It may have already been removed or you may not have permission.');
+
+  if (post.media_path) {
+    const { error: storageError } = await supabase.storage.from('facehub-media').remove([post.media_path]);
+    if (storageError) console.warn('[FaceHUB] Page post deleted but media cleanup failed:', storageError.message);
+  }
+  return deleted;
 }
 
 export async function followPage(pageId) {
