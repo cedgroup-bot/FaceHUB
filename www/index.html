@@ -1677,7 +1677,7 @@
 
       document.getElementById('menu-sub-page').innerHTML = `
         ${subHeader('Page Dashboard')}
-        <div class="flex items-center gap-2 bg-white dark:bg-fh-darkCard p-3"><select class="flex-1 min-w-0 rounded-xl bg-gray-100 dark:bg-gray-800 p-2 text-xs" onchange="refreshPageDashboard(this.value)">${(pg.ownedPages||[]).map(p=>`<option value="${p.id}" ${p.id===pg.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select><button onclick="createAnotherPage()" class="px-3 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">+ Create Page</button></div>
+        <div class="flex items-center gap-2 bg-white dark:bg-fh-darkCard p-3"><select class="flex-1 min-w-0 rounded-xl bg-gray-100 dark:bg-gray-800 p-2 text-xs" onchange="refreshPageDashboard(this.value)">${(pg.ownedPages||[]).map(p=>`<option value="${p.id}" ${p.id===pg.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select><button onclick="openPublicPage('${pg.id}')" class="px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-700 text-xs font-bold">View</button><button onclick="sharePublicPage('${pg.id}','${esc(pg.name)}')" class="px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-700 text-xs font-bold"><i class="fa-solid fa-share-nodes"></i></button><button onclick="createAnotherPage()" class="px-3 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">+ Create Page</button></div>
         <div class="bg-white dark:bg-fh-darkCard">
           <div class="relative h-36 bg-gray-200 dark:bg-gray-800">
             <img src="${pg.cover || DEFAULT_COVER}" onerror="this.src='${DEFAULT_COVER}'" class="w-full h-full object-cover" />
