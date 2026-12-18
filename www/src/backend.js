@@ -645,10 +645,12 @@ export async function loadPageDashboard(pageId = null) {
   const { data: memberships, error: membershipsError } = await supabase.from('page_members').select('page_id, role').eq('user_id', user.id);
   if (membershipsError) throw membershipsError;
   const memberPageIds = (memberships || []).map(row => row.page_id);
-  const { data: ownedPages, error: listError } = memberPageIds.length
+  const memberRoleByPageId = new Map((memberships || []).map(row => [row.page_id, row.role]));
+  const { data: pageRows, error: listError } = memberPageIds.length
     ? await supabase.from('pages').select('id, name').in('id', memberPageIds).order('created_at', { ascending: true })
     : { data: [], error: null };
   if (listError) throw listError;
+  const ownedPages = (pageRows || []).map(page => ({ ...page, role: memberRoleByPageId.get(page.id) || '' }));
   const requestedPageId = pageId || (ownedPages || [])[0]?.id || '00000000-0000-0000-0000-000000000000';
   let { data: page, error } = await supabase.from('pages').select('id, created_by, name, description, theme_color, follower_count, avatar_path, cover_path, created_at')
     .eq('id', requestedPageId).maybeSingle();
