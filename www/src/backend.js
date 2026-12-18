@@ -575,45 +575,63 @@ export async function createPage(name, description = '') {
 
 export async function loadPageDashboard(pageId = null) {
   const user = await currentFaceHubUser();
-  const { data: ownedPages, error: listError } = await supabase.from('pages').select('id, name').eq('created_by', user.id).order('created_at', { ascending: true });
+  const { data: memberships, error: memberListError } = await supabase.from('page_members')
+    .select('page_id, role').eq('user_id', user.id);
+  if (memberListError) throw memberListError;
+  const membershipRows = memberships || [];
+  const managedIds = membershipRows.map(item => item.page_id).filter(Boolean);
+  const { data: managedPages, error: listError } = managedIds.length
+    ? await supabase.from('pages').select('id, name').in('id', managedIds).order('created_at', { ascending: true })
+    : { data: [], error: null };
   if (listError) throw listError;
-  let { data: page, error } = await supabase.from('pages').select('id, created_by, name, description, theme_color, follower_count, avatar_path, cover_path, created_at')
-    .eq('created_by', user.id).eq('id', pageId || (ownedPages || [])[0]?.id || '00000000-0000-0000-0000-000000000000').maybeSingle();
-  if (error) throw error;
-  if (!page) {
-    return { id: null, ownedPages: ownedPages || [], name: '', bio: '', themeColor: '#1877F2', followers: 0, reach: [], roles: [], posts: [], isFollowing: false };
+  const requestedId = pageId || managedPages?.[0]?.id || null;
+  if (!requestedId || !managedIds.includes(requestedId)) {
+    return { id: null, ownedPages: managedPages || [], name: '', bio: '', themeColor: '#1877F2', followers: 0, reach: [], roles: [], posts: [], isFollowing: false, role: '' };
   }
-  const [{ data: posts, error: postsError }, { data: membership, error: membershipError }, { data: followed, error: followedError }] = await Promise.all([
+  const membership = membershipRows.find(item => item.page_id === requestedId);
+  const { data: page, error } = await supabase.from('pages')
+    .select('id, created_by, name, description, theme_color, follower_count, avatar_path, cover_path, created_at')
+    .eq('id', requestedId).maybeSingle();
+  if (error) throw error;
+  if (!page) throw new Error('This Page no longer exists or you no longer have access.');
+  const [{ data: posts, error: postsError }, { data: followed, error: followedError }] = await Promise.all([
     supabase.from('page_posts').select('id, body, media_path, media_type, pinned, created_at')
-      .eq('page_id', page.id).order('created_at', { ascending: false }).limit(50),
-    supabase.from('page_members').select('role').eq('page_id', page.id).eq('user_id', user.id).maybeSingle(),
+      .eq('page_id', page.id).order('pinned', { ascending: false }).order('created_at', { ascending: false }).limit(50),
     supabase.from('page_followers').select('page_id').eq('page_id', page.id).eq('user_id', user.id).maybeSingle()
   ]);
   if (postsError) throw postsError;
-  if (membershipError) throw membershipError;
   if (followedError) throw followedError;
-  if (!membership) {
-    const added = await supabase.from('page_members').insert({ page_id: page.id, user_id: user.id, role: 'owner' });
-    if (added.error && added.error.code !== '23505') throw added.error;
-  }
   const mappedPosts = await Promise.all((posts || []).map(async post => ({
-    id: post.id, text: post.body, pinned: post.pinned,
-    time: new Date(post.created_at).toLocaleString(), reposts: 0, bookmarked: false,
+    id: post.id, text: post.body || '', pinned: !!post.pinned,
+    time: new Date(post.created_at).toLocaleString(), createdAt: post.created_at, reposts: 0, bookmarked: false,
     media: post.media_path ? {
       type: post.media_type, url: await signedSocialMedia(post.media_path), storagePath: post.media_path
     } : null
   })));
   return {
-    id: page.id, createdBy: page.created_by, ownedPages: ownedPages || [], name: page.name, bio: page.description, themeColor: page.theme_color,
+    id: page.id, createdBy: page.created_by, ownedPages: managedPages || [], name: page.name, bio: page.description || '', themeColor: page.theme_color || '#1877F2',
     avatar: page.avatar_path ? await signedSocialMedia(page.avatar_path) : '', cover: page.cover_path ? await signedSocialMedia(page.cover_path) : '',
     followers: page.follower_count || 0, reach: [0,0,0,0,0,0,0],
-    roles: [{ name: user.email || 'You', role: membership?.role || (channel.created_by === user.id ? 'owner' : 'subscriber') }],
-    posts: mappedPosts, isFollowing: !!followed
+    roles: [{ name: page.created_by === user.id ? (user.email || 'You') : (user.email || 'You'), role: membership?.role || 'member' }],
+    role: membership?.role || 'member', posts: mappedPosts, isFollowing: !!followed,
+    createdAt: page.created_at
   };
 }
 
-export async function createPagePost(pageId, body, file = null) {
+async function requirePageRole(pageId, allowedRoles = ['owner','admin','editor']) {
   const user = await currentFaceHubUser();
+  if (!pageId) throw new Error('Page ID is required.');
+  const { data: membership, error } = await supabase.from('page_members')
+    .select('role').eq('page_id', pageId).eq('user_id', user.id).maybeSingle();
+  if (error) throw error;
+  if (!membership || !allowedRoles.includes(membership.role)) {
+    throw new Error('You do not have permission to manage this Page.');
+  }
+  return user;
+}
+
+export async function createPagePost(pageId, body, file = null) {
+  const user = await requirePageRole(pageId, ['owner','admin','editor']);
   const media = await uploadSocialMedia(user, 'pages', pageId, file);
   const { data, error } = await supabase.from('page_posts').insert({
     page_id: pageId, author_id: user.id, body: body.trim(),
@@ -627,6 +645,7 @@ export async function createPagePost(pageId, body, file = null) {
 }
 
 export async function updatePageSettings(pageId, fields) {
+  await requirePageRole(pageId, ['owner','admin']);
   const patch = {};
   if (typeof fields.name === 'string') patch.name = fields.name.trim();
   if (typeof fields.description === 'string') patch.description = fields.description.trim();
@@ -638,7 +657,7 @@ export async function updatePageSettings(pageId, fields) {
 }
 
 export async function uploadPageBranding(pageId, file, kind = 'avatar') {
-  const user = await currentFaceHubUser();
+  const user = await requirePageRole(pageId, ['owner','admin']);
   if (!file || !file.type.startsWith('image/')) throw new Error('Choose an image file.');
   if (!['avatar','cover'].includes(kind)) throw new Error('Invalid Page image type.');
   const media = await uploadSocialMedia(user, 'page-branding', pageId, file);
@@ -650,12 +669,20 @@ export async function uploadPageBranding(pageId, file, kind = 'avatar') {
 }
 
 export async function setPagePostPinned(postId, pinned) {
-  const { error } = await supabase.from('page_posts').update({ pinned })
-    .eq('id', postId);
+  const user = await currentFaceHubUser();
+  const { data: post, error: findError } = await supabase.from('page_posts').select('page_id').eq('id', postId).maybeSingle();
+  if (findError) throw findError;
+  if (!post) throw new Error('Page post not found.');
+  await requirePageRole(post.page_id, ['owner','admin','editor']);
+  const { error } = await supabase.from('page_posts').update({ pinned }).eq('id', postId);
   if (error) throw error;
 }
 
 export async function deletePagePost(postId) {
+  const { data: post, error: findError } = await supabase.from('page_posts').select('page_id').eq('id', postId).maybeSingle();
+  if (findError) throw findError;
+  if (!post) throw new Error('Page post not found.');
+  await requirePageRole(post.page_id, ['owner','admin','editor']);
   const { error } = await supabase.from('page_posts').delete().eq('id', postId);
   if (error) throw error;
 }
