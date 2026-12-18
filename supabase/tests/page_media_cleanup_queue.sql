@@ -1,0 +1,121 @@
+begin;
+
+do $$
+begin
+  if to_regclass('public.page_media_cleanup_jobs') is null then
+    raise exception 'Apply the Page media cleanup queue migration before running this test';
+  end if;
+end;
+$$;
+
+insert into auth.users (
+  id, instance_id, aud, role, email, encrypted_password,
+  email_confirmed_at, created_at, updated_at
+) values
+  ('a1000000-0000-4000-8000-000000000011', '00000000-0000-0000-0000-000000000000',
+   'authenticated', 'authenticated', 'cleanup-owner@example.invalid', '', now(), now(), now()),
+  ('b2000000-0000-4000-8000-000000000022', '00000000-0000-0000-0000-000000000000',
+   'authenticated', 'authenticated', 'cleanup-admin@example.invalid', '', now(), now(), now())
+on conflict (id) do nothing;
+
+insert into public.pages (id, created_by, name)
+values ('c3000000-0000-4000-8000-000000000033',
+        'a1000000-0000-4000-8000-000000000011',
+        'Cleanup queue test Page')
+on conflict (id) do nothing;
+
+insert into public.page_members (page_id, user_id, role)
+values
+  ('c3000000-0000-4000-8000-000000000033',
+   'a1000000-0000-4000-8000-000000000011', 'owner'),
+  ('c3000000-0000-4000-8000-000000000033',
+   'b2000000-0000-4000-8000-000000000022', 'admin')
+on conflict (page_id, user_id) do nothing;
+
+insert into storage.objects (bucket_id, name)
+values (
+  'facehub-media',
+  'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/queued-delete.jpg'
+)
+on conflict (bucket_id, name) do nothing;
+
+insert into public.page_posts (
+  id, page_id, author_id, body, media_path, media_type
+) values (
+  'd4000000-0000-4000-8000-000000000044',
+  'c3000000-0000-4000-8000-000000000033',
+  'a1000000-0000-4000-8000-000000000011',
+  'Post whose media cleanup must be queued',
+  'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/queued-delete.jpg',
+  'image'
+)
+on conflict (id) do nothing;
+
+-- A Page admin who did not upload the media deletes the post.
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'b2000000-0000-4000-8000-000000000022', true);
+
+delete from public.page_posts
+where id = 'd4000000-0000-4000-8000-000000000044';
+
+do $$
+begin
+  begin
+    perform count(*) from public.page_media_cleanup_jobs;
+    raise exception 'Authenticated clients unexpectedly read the private cleanup queue';
+  exception when insufficient_privilege then
+    null;
+  end;
+
+  begin
+    perform public.facehub_enqueue_page_media_cleanup(
+      'c3000000-0000-4000-8000-000000000033',
+      'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/not-my-file.jpg'
+    );
+    raise exception 'Cross-account media path unexpectedly entered the cleanup queue';
+  exception when others then
+    if sqlerrm = 'Cross-account media path unexpectedly entered the cleanup queue' then
+      raise;
+    end if;
+  end;
+end;
+$$;
+
+reset role;
+
+do $$
+declare
+  queued_count integer;
+  queued_requester uuid;
+  queued_path text;
+begin
+  select count(*), min(requested_by), min(storage_path)
+    into queued_count, queued_requester, queued_path
+  from public.page_media_cleanup_jobs
+  where storage_path = 'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/queued-delete.jpg';
+
+  if queued_count <> 1 then
+    raise exception 'Expected exactly one durable cleanup job; got %', queued_count;
+  end if;
+  if queued_requester <> 'b2000000-0000-4000-8000-000000000022' then
+    raise exception 'Cleanup job must be scoped to the authenticated deleting admin';
+  end if;
+  if queued_path is null then
+    raise exception 'Cleanup job lost its storage path';
+  end if;
+end;
+$$;
+
+-- The uploader can enqueue a failed-upload orphan, but cannot enqueue another
+-- account's storage object.
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'a1000000-0000-4000-8000-000000000011', true);
+
+select public.facehub_enqueue_page_media_cleanup(
+  'c3000000-0000-4000-8000-000000000033',
+  'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/failed-insert.jpg'
+);
+
+reset role;
+
+rollback;
