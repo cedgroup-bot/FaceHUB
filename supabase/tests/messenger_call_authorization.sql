@@ -19,6 +19,39 @@ values ('e5500000-0000-4000-8000-000000000055','d4400000-0000-4000-8000-00000000
  'a1100000-0000-4000-8000-000000000011','b2200000-0000-4000-8000-000000000022','video');
 insert into public.call_signals(call_id,sender_id,signal_type,payload)
 values ('e5500000-0000-4000-8000-000000000055','a1100000-0000-4000-8000-000000000011','offer','{"type":"offer","sdp":"test"}');
+
+-- A caller cannot bypass the lifecycle by inserting a pre-accepted or terminal call.
+do $test$
+declare blocked boolean := false;
+begin
+  begin
+    insert into public.call_sessions(id,conversation_id,caller_id,callee_id,call_type,status)
+    values ('e5500000-0000-4000-8000-000000000056','d4400000-0000-4000-8000-000000000044',
+      'a1100000-0000-4000-8000-000000000011','b2200000-0000-4000-8000-000000000022','audio','accepted');
+  exception when insufficient_privilege then blocked := true;
+  end;
+  if not blocked then raise exception 'Caller inserted a call that started accepted'; end if;
+
+  blocked := false;
+  begin
+    insert into public.call_sessions(id,conversation_id,caller_id,callee_id,call_type,status,ended_at)
+    values ('e5500000-0000-4000-8000-000000000057','d4400000-0000-4000-8000-000000000044',
+      'a1100000-0000-4000-8000-000000000011','b2200000-0000-4000-8000-000000000022','audio','ended',now());
+  exception when insufficient_privilege then blocked := true;
+  end;
+  if not blocked then raise exception 'Caller inserted a call that started ended'; end if;
+
+  blocked := false;
+  begin
+    insert into public.call_sessions(id,conversation_id,caller_id,callee_id,call_type,answered_at)
+    values ('e5500000-0000-4000-8000-000000000058','d4400000-0000-4000-8000-000000000044',
+      'a1100000-0000-4000-8000-000000000011','b2200000-0000-4000-8000-000000000022','audio',now());
+  exception when insufficient_privilege then blocked := true;
+  end;
+  if not blocked then raise exception 'Caller inserted a ringing call with a forged answered_at'; end if;
+end;
+$test$;
+
 do $test$
 declare blocked boolean := false;
 begin
