@@ -667,15 +667,18 @@ export async function loadPageDashboard(pageId = null) {
   if (error) throw error;
   if (!page) throw new Error('This Page no longer exists or you no longer have access.');
   const [{ data: posts, error: postsError }, { data: followed, error: followedError }] = await Promise.all([
-    supabase.from('page_posts').select('id, body, media_path, media_type, pinned, created_at')
+    supabase.from('page_posts').select('id, body, media_path, media_type, pinned, created_at, page_post_reactions(user_id), page_post_comments(id)')
       .eq('page_id', page.id).order('pinned', { ascending: false }).order('created_at', { ascending: false }).limit(50),
     supabase.from('page_followers').select('page_id').eq('page_id', page.id).eq('user_id', user.id).maybeSingle()
   ]);
   if (postsError) throw postsError;
   if (followedError) throw followedError;
   const mappedPosts = await Promise.all((posts || []).map(async post => ({
-    id: post.id, text: post.body || '', pinned: !!post.pinned,
+    id: post.id, sourcePostId: post.id, text: post.body || '', pinned: !!post.pinned,
     time: new Date(post.created_at).toLocaleString(), createdAt: post.created_at, reposts: 0, bookmarked: false,
+    likes: (post.page_post_reactions || []).length,
+    liked: (post.page_post_reactions || []).some(row => row.user_id === user.id),
+    comments: post.page_post_comments || [], commentsCount: (post.page_post_comments || []).length,
     media: post.media_path ? {
       type: post.media_type, url: await signedSocialMedia(post.media_path), storagePath: post.media_path
     } : null
