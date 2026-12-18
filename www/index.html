@@ -2862,9 +2862,11 @@
       faceHubActiveSessionId = userId;
       const generation = ++faceHubSessionGeneration;
       Object.assign(state, createDefaultState());
+      followedPages = [];
       state.loggedIn = !!session;
       if (window.FaceHUB?.runtime) window.FaceHUB.runtime.session = session || null;
       fhLoadLocalStoriesForAccount(userId || 'anonymous');
+      renderFeed(); renderVideos(); renderStories(); renderChatsList(); renderNotifView(); syncProfileRefs();
       const login = document.getElementById('login-screen');
 
       if (!session) {
@@ -2896,7 +2898,6 @@
         }
         throw authError;
       }
-      if (login) login.classList.add('hidden');
       const user = session.user;
 
       // A profile-table/RLS problem must not undo a valid Supabase login.
@@ -2923,6 +2924,7 @@
       }
 
       if (!stillCurrent()) return;
+      if (login) login.classList.add('hidden');
       state.posts = [];
       state.videos = [];
       state.stories = [];
