@@ -38,10 +38,10 @@ begin
   where (schemaname = 'public' and tablename in
     ('stories','story_custom_audience','story_reactions','story_replies','story_views'))
     and (
-      coalesce(qual,'') ~ '(^|[^.])can_view_story\\('
-      or coalesce(qual,'') ~ '(^|[^.])is_story_owner\\('
-      or coalesce(with_check,'') ~ '(^|[^.])can_view_story\\('
-      or coalesce(with_check,'') ~ '(^|[^.])is_story_owner\\('
+      coalesce(qual,'') ~ '\mcan_view_story\s*\('
+      or coalesce(qual,'') ~ '\mis_story_owner\s*\('
+      or coalesce(with_check,'') ~ '\mcan_view_story\s*\('
+      or coalesce(with_check,'') ~ '\mis_story_owner\s*\('
     );
   if policy_count <> 0 then
     raise exception 'A Story RLS policy still references a public helper';
