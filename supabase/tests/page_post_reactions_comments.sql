@@ -120,7 +120,7 @@ end;
 $$;
 
 -- Account A may edit its own comment, but cannot change its identity fields.
-do $
+do $$
 declare
   comment_id uuid;
   changed_at timestamptz;
@@ -142,7 +142,7 @@ begin
     null;
   end;
 end;
-$;
+$$;
 
 -- Account B is initially a non-member: it may read engagement, but cannot edit or
 -- delete A's comment, nor create a comment attributed to A.
@@ -200,7 +200,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub',
   'b2000000-0000-4000-8000-000000000002', true);
 
-do $
+do $$
 declare
   comment_id uuid;
   affected integer;
