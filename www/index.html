@@ -1407,7 +1407,8 @@
       const text = inp.value.trim();
       if (!text || !commentCtx) return;
       try {
-        if (commentCtx.source === 'page-feed') await window.FaceHUB.api.addPagePostComment(commentCtx.id, text);\n        else await window.FaceHUB.api.addComment(commentCtx.id, text);
+        if (commentCtx.source === 'page-feed') await window.FaceHUB.api.addPagePostComment(commentCtx.id, text);
+        else await window.FaceHUB.api.addComment(commentCtx.id, text);
         inp.value = '';
         commentCtx.comments = commentCtx.source === 'page-feed' ? await window.FaceHUB.api.loadPagePostComments(commentCtx.id) : await window.FaceHUB.api.loadComments(commentCtx.id);
         renderCommentsList();
