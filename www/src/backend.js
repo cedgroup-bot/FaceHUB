@@ -1710,3 +1710,15 @@ export async function getFriendHubProfile(targetUserId) {
   if (error) throw error;
   return data;
 }
+
+export async function restoreFriendRequest(requestId) {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const userId = authData.user?.id;
+  if (!userId) throw new Error('Sign in to undo this action.');
+  const { error } = await supabase.from('friend_requests').update({ status: 'pending' })
+    .eq('id', requestId).eq('recipient_id', userId)
+    .in('status', ['accepted','declined'])
+    .gt('responded_at', new Date(Date.now() - 10000).toISOString());
+  if (error) throw error;
+}
