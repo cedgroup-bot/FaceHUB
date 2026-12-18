@@ -51,7 +51,7 @@ on conflict (id) do nothing;
 set local role authenticated;
 select set_config('request.jwt.claim.sub', 'b2000000-0000-4000-8000-000000000022', true);
 
-do $
+do $$
 declare
   visible_assets integer;
 begin
@@ -67,7 +67,7 @@ begin
     raise exception 'Expected another authenticated user to read Page post, avatar and cover media; got % assets', visible_assets;
   end if;
 end;
-$;
+$$;
 
 insert into public.page_post_reposts (source_post_id, user_id, caption)
 values ('e5000000-0000-4000-8000-000000000055',
