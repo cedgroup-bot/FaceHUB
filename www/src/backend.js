@@ -1572,12 +1572,14 @@ export async function startMessengerPresence(userId) {
     config: { private: true, presence: { key: userId } }
   });
   messengerPresenceChannel = channel;
+  let snapshotGeneration = 0;
 
   const publishOnlinePeople = async () => {
+    const snapshot = ++snapshotGeneration;
     if (generation !== messengerPresenceGeneration || messengerPresenceChannel !== channel) return;
     const presence = channel.presenceState();
     const ids = [...new Set(Object.values(presence).flat()
-      .map(entry => entry?.user_id).filter(id => typeof id === 'string' && id && id !== userId))];
+      .map(entry => entry?.user_id).filter(id => typeof id === 'string' && id !== userId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)))];
     if (!ids.length) {
       window.dispatchEvent(new CustomEvent('facehub:messenger-presence', { detail: [] }));
       return;
@@ -1590,7 +1592,7 @@ export async function startMessengerPresence(userId) {
       console.warn('[FaceHUB] Could not resolve online Messenger profiles:', error.message);
       return;
     }
-    if (generation !== messengerPresenceGeneration || messengerPresenceChannel !== channel) return;
+    if (generation !== messengerPresenceGeneration || messengerPresenceChannel !== channel || snapshot !== snapshotGeneration) return;
     window.dispatchEvent(new CustomEvent('facehub:messenger-presence', {
       detail: (data || []).map(profile => ({
         id: profile.id, name: profile.display_name || 'FaceHUB member',
