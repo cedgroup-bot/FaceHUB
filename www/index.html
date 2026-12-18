@@ -766,12 +766,17 @@
     const FH_STORY_KEY='facehub_stories_lite_v1';
     const FH_VIEWED_KEY='facehub_story_viewed_v1';
     const FH_ARCHIVE_KEY='facehub_story_archive_v1';
-    let fhLocalStories=JSON.parse(localStorage.getItem(FH_STORY_KEY)||'[]');
-    let fhArchivedStories=JSON.parse(localStorage.getItem(FH_ARCHIVE_KEY)||'[]');
-    let fhViewed=new Set(JSON.parse(localStorage.getItem(FH_VIEWED_KEY)||'[]'));
+    function fhAccountStorageKey(key,userId=window.FaceHUB?.runtime?.session?.user?.id||'anonymous'){return `${key}_${userId}`;}
+    let fhLocalStories=[],fhArchivedStories=[],fhViewed=new Set();
+    function fhLoadLocalStoriesForAccount(userId=window.FaceHUB?.runtime?.session?.user?.id||'anonymous'){
+      try{fhLocalStories=JSON.parse(localStorage.getItem(fhAccountStorageKey(FH_STORY_KEY,userId))||'[]');}catch(e){fhLocalStories=[];}
+      try{fhArchivedStories=JSON.parse(localStorage.getItem(fhAccountStorageKey(FH_ARCHIVE_KEY,userId))||'[]');}catch(e){fhArchivedStories=[];}
+      try{fhViewed=new Set(JSON.parse(localStorage.getItem(fhAccountStorageKey(FH_VIEWED_KEY,userId))||'[]'));}catch(e){fhViewed=new Set();}
+    }
+    fhLoadLocalStoriesForAccount();
     let storyDisplayList=[],currentStoryIdx=0,storyTimeout=null,storyPaused=false,storyStarted=0,storyRemaining=5000,storyHoldTimer=null,storyMode='text',storyVideoUrl=null;
     const fhGradients=['linear-gradient(135deg,#1877f2,#6d28d9)','linear-gradient(135deg,#ec4899,#7c3aed)','linear-gradient(135deg,#f97316,#dc2626)','linear-gradient(135deg,#059669,#0f766e)','linear-gradient(135deg,#111827,#475569)','linear-gradient(135deg,#f59e0b,#ea580c)'];
-    function fhSaveStories(){localStorage.setItem(FH_STORY_KEY,JSON.stringify(fhLocalStories));localStorage.setItem(FH_ARCHIVE_KEY,JSON.stringify(fhArchivedStories));localStorage.setItem(FH_VIEWED_KEY,JSON.stringify([...fhViewed]));}
+    function fhSaveStories(){localStorage.setItem(fhAccountStorageKey(FH_STORY_KEY),JSON.stringify(fhLocalStories));localStorage.setItem(fhAccountStorageKey(FH_ARCHIVE_KEY),JSON.stringify(fhArchivedStories));localStorage.setItem(fhAccountStorageKey(FH_VIEWED_KEY),JSON.stringify([...fhViewed]));}
     function fhExpireStories(){const now=Date.now();fhLocalStories=fhLocalStories.filter(x=>{if(x.expiresAt>now)return true;fhArchivedStories.push(x);return false;});fhSaveStories();}
     function fhMe(){return {id:window.FaceHUB?.runtime?.session?.user?.id||'local-me',author:state.profile?.name||'You',avatar:state.profile?.avatar||DEFAULT_AVATAR};}
     function renderStories(){
@@ -2819,8 +2824,10 @@
     }
 
     async function faceHubRefreshFeed() {
-      const posts = await window.FaceHUB.api.loadFeed();
       const userId = window.FaceHUB.runtime.session?.user?.id;
+      if (!userId) return;
+      const posts = await window.FaceHUB.api.loadFeed();
+      if (window.FaceHUB.runtime.session?.user?.id !== userId) return;
       state.posts = posts.map(post => ({ ...post, isOwn: post.authorId === userId }));
       state.videos = state.posts.filter(post => !post.isPagePost && post.media?.type === 'video').map(post => ({
         id: post.id, author: post.author, avatar: post.avatar, caption: post.text,
@@ -2854,8 +2861,10 @@
       sharedPagePostRequest++;
       faceHubActiveSessionId = userId;
       const generation = ++faceHubSessionGeneration;
+      Object.assign(state, createDefaultState());
       state.loggedIn = !!session;
       if (window.FaceHUB?.runtime) window.FaceHUB.runtime.session = session || null;
+      fhLoadLocalStoriesForAccount(userId || 'anonymous');
       const login = document.getElementById('login-screen');
 
       if (!session) {
@@ -2872,8 +2881,22 @@
         return;
       }
 
-      if (login) login.classList.add('hidden');
+      if (login) login.classList.remove('hidden');
       const stillCurrent = () => generation === faceHubSessionGeneration;
+      try {
+        session = await window.FaceHUB.api.confirmSession(userId);
+        if (!stillCurrent()) return;
+      } catch (authError) {
+        if (stillCurrent()) {
+          faceHubActiveSessionId = null;
+          state.loggedIn = false;
+          if (window.FaceHUB?.runtime) window.FaceHUB.runtime.session = null;
+          if (login) login.classList.remove('hidden');
+          renderFeed(); renderVideos(); renderChatsList(); syncProfileRefs(); renderNotifView();
+        }
+        throw authError;
+      }
+      if (login) login.classList.add('hidden');
       const user = session.user;
 
       // A profile-table/RLS problem must not undo a valid Supabase login.
@@ -2892,6 +2915,7 @@
         state.profile.relationship = '';
         state.profile.joined = profile.created_at ? new Date(profile.created_at).toLocaleDateString() : '';
       } catch (profileError) {
+        if (!stillCurrent()) return;
         console.error('[FaceHUB] Profile load failed after authentication:', profileError);
         state.profile.name = user.user_metadata?.display_name || user.email?.split('@')[0] || 'FaceHUB member';
         state.profile.avatar = DEFAULT_AVATAR;
@@ -2949,8 +2973,10 @@
 
 
     async function faceHubLoadConversations() {
-      const conversations = await window.FaceHUB.api.loadConversations();
       const myId = window.FaceHUB.runtime.session?.user?.id;
+      if (!myId) return;
+      const conversations = await window.FaceHUB.api.loadConversations();
+      if (window.FaceHUB.runtime.session?.user?.id !== myId) return;
       state.chats = conversations.map(conversation => {
         const others = (conversation.members || []).filter(member => member.id !== myId);
         return {
