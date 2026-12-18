@@ -396,11 +396,42 @@ export async function loadStoryEngagement(storyId) {
 }
 
 export async function loadStoryArchive() {
-  const { data, error } = await supabase.from('stories')
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  const user = userData.user;
+  if (!user) throw new Error('Sign in to view your story archive.');
+
+  const { data: stories, error } = await supabase.from('stories')
     .select('id, user_id, media_path, media_type, text_content, background, caption, created_at, expires_at, archived_at')
-    .not('archived_at', 'is', null).order('archived_at', { ascending: false });
+    .eq('user_id', user.id).not('archived_at', 'is', null)
+    .order('archived_at', { ascending: false }).limit(200);
   if (error) throw error;
-  return data || [];
+  if (!stories?.length) return [];
+
+  const { data: profile, error: profileError } = await supabase.from('profiles')
+    .select('display_name, avatar_url').eq('id', user.id).maybeSingle();
+  if (profileError) throw profileError;
+
+  return await Promise.all(stories.map(async story => {
+    let mediaUrl = null;
+    if (story.media_path) {
+      const { data: signed, error: signedError } = await supabase.storage
+        .from('facehub-media').createSignedUrl(story.media_path, 3600);
+      if (signedError) throw signedError;
+      mediaUrl = signed.signedUrl;
+    }
+    return {
+      id: story.id, userId: story.user_id,
+      author: profile?.display_name || 'You', avatar: profile?.avatar_url || '',
+      createdAt: new Date(story.created_at).getTime(),
+      expiresAt: new Date(story.expires_at).getTime(),
+      archivedAt: story.archived_at, text: story.text_content || '',
+      background: story.background || '', caption: story.caption || '',
+      media: story.media_type === 'text' ? { type: 'text' } :
+        story.media_path ? { type: story.media_type, url: mediaUrl } : null,
+      isRemote: true
+    };
+  }));
 }
 
 export async function loadNotifications(limit = 30) {
