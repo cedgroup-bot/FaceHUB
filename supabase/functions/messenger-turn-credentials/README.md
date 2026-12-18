@@ -1,11 +1,38 @@
 # Messenger TURN relay configuration
 
-The Messenger WebRTC client requests short-lived TURN credentials from the authenticated
-`messenger-turn-credentials` Edge Function for each call. The shared secret is never
-included in the Android/web client or repository.
+Messenger requests ICE servers from the authenticated
+`messenger-turn-credentials` Supabase Edge Function. Provider credentials stay
+server-side; the function returns only the ICE server configuration needed by WebRTC.
 
-Configure a Coturn-compatible TURN REST API server with the same shared secret, then set
-these Supabase Edge Function secrets:
+## Metered (preferred when configured)
+
+Create a TURN credential in the Metered dashboard first. Use the credential's
+**Get credential → Show API Key** value, not the account-wide Developers Secret Key.
+The credential API key is scoped to that one TURN credential.
+
+Set these Supabase Edge Function secrets:
+
+```sh
+supabase secrets set METERED_DOMAIN='yourappname.metered.live'
+supabase secrets set METERED_CREDENTIAL_API_KEY='<credential-scoped-api-key>'
+```
+
+The domain may be entered with or without the `https://` prefix. The function calls
+`GET /api/v1/turn/credentials?apiKey=...` from the server, validates the returned
+STUN/TURN URLs and requires username/password on every TURN server entry. The API key
+is never sent to the Android/web client or written to logs.
+
+Use a pre-created credential. Metered documents that a newly created credential can
+take up to two minutes to propagate across its relay network. Its Get Credential
+endpoint returns the ICE server array but does not include an expiry timestamp, so the
+function intentionally returns `expiresAt: null` rather than guessing. Ensure the
+Metered credential lifetime covers expected call durations and rotate it before expiry.
+The current client will not schedule Coturn-style HMAC renewal for Metered credentials.
+
+## Coturn alternative
+
+If the two Metered secrets are absent, the function uses Coturn REST credentials.
+Configure a Coturn-compatible server with the same shared secret, then set:
 
 ```sh
 supabase secrets set TURN_SHARED_SECRET='<long-random-secret-at-least-32-characters>'
@@ -13,20 +40,19 @@ supabase secrets set TURN_URLS='turn:turn.example.com:3478?transport=udp,turn:tu
 supabase secrets set STUN_URLS='stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302'
 ```
 
-The TURN server must be configured for the Coturn REST credential scheme: username is
-`<unix-expiry>:<authenticated-user-id>`, and password is the Base64-encoded HMAC-SHA1
-of that username using the shared secret. Set the TURN server's `use-auth-secret` and
-`static-auth-secret` to match. Restrict relay port ranges and expose the configured
-UDP/TCP/TLS listener ports in the firewall.
+The Coturn username is `<unix-expiry>:<authenticated-user-id>`; the password is the
+Base64-encoded HMAC-SHA1 of that username using the shared secret. Configure
+`use-auth-secret` and `static-auth-secret` on Coturn to match. Restrict relay port
+ranges and expose the configured UDP/TCP/TLS listener ports in the firewall.
 
-Deploy after setting secrets:
+## Deploy and validate
 
 ```sh
 supabase functions deploy messenger-turn-credentials
+deno test --allow-net supabase/functions/messenger-turn-credentials/turn-credentials_test.ts
 ```
 
-The function verifies the caller's Supabase access token, returns no-store responses,
-and issues credentials valid for ten minutes. If TURN is not configured or unavailable,
-the client currently falls back to STUN; calls may then fail on restrictive networks.
-Production acceptance requires configured TURN plus real-device tests on restrictive
-Wi-Fi/mobile networks, UDP-blocked networks, and TCP/TLS relay paths.
+The function verifies the caller's Supabase access token and rejects anonymous users.
+Responses use `Cache-Control: no-store`. STUN-only fallback in the client may fail on
+restrictive networks. Production acceptance still requires two-account real-device
+tests on mobile data, restrictive Wi-Fi, UDP-blocked networks, and TCP/TLS relay paths.
