@@ -1,4 +1,4 @@
-import { assertEquals, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { assertEquals, assertRejects, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { createTurnCredential, hmacSha1Base64, parseIceUrls } from "./turn-credentials.ts";
 
 Deno.test("HMAC-SHA1 matches RFC 2202 test case 1", async () => {
@@ -7,14 +7,14 @@ Deno.test("HMAC-SHA1 matches RFC 2202 test case 1", async () => {
 });
 
 Deno.test("TURN username binds expiry to authenticated user ID", async () => {
-  const result = await createTurnCredential("user-123", "a".repeat(32), 1_900_000_000);
+  const result = await createTurnCredential("user-123", "a".repeat(32), 1900000000);
   assertEquals(result.username, "1900000000:user-123");
   assertEquals(result.credential, await hmacSha1Base64(result.username, "a".repeat(32)));
 });
 
 Deno.test("TURN credential rejects invalid identity and expiry", async () => {
-  await assertThrows(() => createTurnCredential("", "secret", 1));
-  await assertThrows(() => createTurnCredential("user", "secret", 0));
+  await assertRejects(() => createTurnCredential("", "secret", 1));
+  await assertRejects(() => createTurnCredential("user", "secret", 0));
 });
 
 Deno.test("accepts UDP, TCP, TLS and IPv6 TURN endpoints", () => {
