@@ -541,7 +541,7 @@ const FACEHUB_MEDIA_TYPES = new Set([
   'video/mp4', 'video/webm', 'video/quicktime'
 ]);
 
-function uploadSocialMedia(user, scope, parentId, file) {
+async function uploadSocialMedia(user, scope, parentId, file) {
   if (!file) return { path: null, type: null };
   if (!FACEHUB_MEDIA_TYPES.has(file.type)) {
     throw new Error('Unsupported media format. Use JPG, PNG, WebP, AVIF, MP4, WebM, or MOV.');
