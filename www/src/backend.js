@@ -284,7 +284,7 @@ export async function loadStories() {
       id: story.id, userId: story.user_id, author: profile?.display_name || 'FaceHUB member',
       avatar: profile?.avatar_url || '', createdAt: new Date(story.created_at).getTime(),
       expiresAt: new Date(story.expires_at).getTime(), time: new Date(story.created_at).toLocaleString(),
-      media: { type: story.media_type || (/\\.(mp4|webm|mov)$/i.test(story.media_path || '') ? 'video' : 'image'), url: mediaUrl },
+      media: { type: story.media_type || (/\.(mp4|webm|mov)$/i.test(story.media_path || '') ? 'video' : 'image'), url: mediaUrl },
       text: story.text_content || '', background: story.background || '', caption: story.caption || '',
       captionX: story.caption_x ?? 50, captionY: story.caption_y ?? 82,
       privacy: story.visibility || 'friends', isRemote: true
