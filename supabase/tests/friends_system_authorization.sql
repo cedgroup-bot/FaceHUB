@@ -174,12 +174,25 @@ select set_config('request.jwt.claim.sub','c3300000-0000-4000-8000-000000000303'
 delete from public.blocked_users
 where blocker_id='b2200000-0000-4000-8000-000000000202'
   and blocked_id='a1100000-0000-4000-8000-000000000101';
+select set_config('request.jwt.claim.sub','b2200000-0000-4000-8000-000000000202',true);
+do $test$
+begin
+  if not exists (select 1 from public.blocked_users
+      where blocker_id='b2200000-0000-4000-8000-000000000202'
+        and blocked_id='a1100000-0000-4000-8000-000000000101') then
+    raise exception 'An unrelated account removed another user''s block';
+  end if;
+end;
+$test$;
+delete from public.blocked_users
+where blocker_id='b2200000-0000-4000-8000-000000000202'
+  and blocked_id='a1100000-0000-4000-8000-000000000101';
 do $test$
 begin
   if exists (select 1 from public.blocked_users
       where blocker_id='b2200000-0000-4000-8000-000000000202'
         and blocked_id='a1100000-0000-4000-8000-000000000101') then
-    raise exception 'An unrelated account removed another user''s block';
+    raise exception 'The blocker could not remove their own block';
   end if;
 end;
 $test$;
