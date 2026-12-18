@@ -6,6 +6,7 @@ let incomingChannel = null;
 let localStream = null;
 let remoteStream = null;
 let pendingIce = [];
+const handledIncomingCalls = new Set();
 const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
 const byId = id => document.getElementById(id);
 const notify = message => window.showToast?.(message) || console.info('[FaceHUB call]', message);
@@ -178,7 +179,8 @@ export async function finishCall(status = 'ended') {
   } finally { await cleanup(); }
 }
 async function handleIncomingCall(call, uid) {
-  if (!uid || call.callee_id !== uid || call.status !== 'ringing') return;
+  if (!uid || call.callee_id !== uid || call.status !== 'ringing' || handledIncomingCalls.has(call.id)) return;
+  handledIncomingCalls.add(call.id);
   if (active) {
     const { error: signalError } = await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
     if (signalError) { console.error('[FaceHUB] Could not signal busy incoming call:', signalError); return; }
