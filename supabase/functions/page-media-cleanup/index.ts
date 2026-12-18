@@ -42,6 +42,7 @@ Deno.serve(async (request: Request) => {
     .update({
       status: "dead",
       claimed_at: null,
+      claim_token: null,
       last_error: "Worker claim expired after the maximum number of attempts",
     })
     .eq("requested_by", user.id)
@@ -52,7 +53,7 @@ Deno.serve(async (request: Request) => {
 
   const { error: recoveryError } = await admin
     .from("page_media_cleanup_jobs")
-    .update({ status: "pending", claimed_at: null, next_attempt_at: new Date().toISOString() })
+    .update({ status: "pending", claimed_at: null, claim_token: null, next_attempt_at: new Date().toISOString() })
     .eq("requested_by", user.id)
     .eq("status", "processing")
     .lt("attempts", 5)
@@ -76,11 +77,13 @@ Deno.serve(async (request: Request) => {
 
   for (const job of jobs || []) {
     const claimedAt = new Date().toISOString();
+    const claimToken = crypto.randomUUID();
     const { data: claimed, error: claimError } = await admin
       .from("page_media_cleanup_jobs")
       .update({
         status: "processing",
         claimed_at: claimedAt,
+        claim_token: claimToken,
         attempts: Number(job.attempts || 0) + 1,
       })
       .eq("id", job.id)
@@ -104,13 +107,14 @@ Deno.serve(async (request: Request) => {
         .update({
           status: exhausted ? "dead" : "pending",
           claimed_at: null,
+          claim_token: null,
           next_attempt_at: new Date(Date.now() + delaySeconds * 1000).toISOString(),
           last_error: String(removeError.message || "Storage deletion failed").slice(0, 1000),
         })
         .eq("id", claimed.id)
         .eq("requested_by", user.id)
         .eq("status", "processing")
-        .eq("claimed_at", claimedAt)
+        .eq("claim_token", claimToken)
         .select("id")
         .maybeSingle();
       if (retryStateError) {
@@ -127,13 +131,14 @@ Deno.serve(async (request: Request) => {
       .update({
         status: "complete",
         claimed_at: null,
+        claim_token: null,
         completed_at: new Date().toISOString(),
         last_error: null,
       })
       .eq("id", claimed.id)
       .eq("requested_by", user.id)
       .eq("status", "processing")
-      .eq("claimed_at", claimedAt)
+      .eq("claim_token", claimToken)
       .select("id")
       .maybeSingle();
 
