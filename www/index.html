@@ -1893,10 +1893,27 @@
       catch (error) { showToast(error.message || 'Could not create Page'); }
     }
     async function addPageAdmin() {
-      const userId = prompt('Enter the FaceHUB account ID of the person you want to add as a Page admin:');
-      if (userId === null) return;
+      const name = prompt('Enter the exact FaceHUB display name of the person you want to add:');
+      if (name === null) return;
+      if (!name.trim()) return showToast('Enter a member display name.');
       try {
-        await window.FaceHUB.api.addPageAdmin(state.page.id, userId);
+        const matches = await window.FaceHUB.api.searchProfiles(name.trim(), 20);
+        const currentId = window.FaceHUB.runtime.session?.user?.id;
+        const candidates = matches.filter(profile => profile.id !== currentId);
+        if (!candidates.length) return showToast('No other matching FaceHUB member found.');
+        let target = candidates[0];
+        if (candidates.length > 1) {
+          const choices = candidates.map((profile, index) => `${index + 1}. ${profile.display_name || 'FaceHUB member'}`).join('\\n');
+          const answer = prompt('Several members matched. Enter the number for the correct person:\\n' + choices);
+          if (answer === null) return;
+          const selected = Number.parseInt(answer, 10);
+          if (!Number.isInteger(selected) || selected < 1 || selected > candidates.length) {
+            return showToast('Choose a valid member number.');
+          }
+          target = candidates[selected - 1];
+        }
+        if (!confirm(`Add ${target.display_name || 'this member'} as a Page admin? They will be able to publish for free.`)) return;
+        await window.FaceHUB.api.addPageAdmin(state.page.id, target.id);
         await refreshPageDashboard(state.page.id);
         showToast('Page admin added. They can now publish for free.');
       } catch (error) { showToast(error.message || 'Could not add Page admin'); }
