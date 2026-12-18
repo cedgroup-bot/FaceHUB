@@ -127,24 +127,42 @@ where requester_id='a1100000-0000-4000-8000-000000000101'
 insert into public.friend_requests(requester_id,recipient_id)
 values ('a1100000-0000-4000-8000-000000000101','b2200000-0000-4000-8000-000000000202');
 
--- The recipient can block the sender. The sender cannot bypass the block by inserting directly.
+-- Blocking removes both follow directions and every existing request atomically.
+select set_config('request.jwt.claim.sub','a1100000-0000-4000-8000-000000000101',true);
+insert into public.follows(follower_id,following_id)
+values ('a1100000-0000-4000-8000-000000000101','b2200000-0000-4000-8000-000000000202');
 select set_config('request.jwt.claim.sub','b2200000-0000-4000-8000-000000000202',true);
+insert into public.follows(follower_id,following_id)
+values ('b2200000-0000-4000-8000-000000000202','a1100000-0000-4000-8000-000000000101');
 insert into public.blocked_users(blocker_id,blocked_id)
 values ('b2200000-0000-4000-8000-000000000202','a1100000-0000-4000-8000-000000000101');
-delete from public.friend_requests
-where requester_id='a1100000-0000-4000-8000-000000000101'
-  and recipient_id='b2200000-0000-4000-8000-000000000202';
 
 select set_config('request.jwt.claim.sub','a1100000-0000-4000-8000-000000000101',true);
 do $test$
-declare blocked boolean := false;
+declare request_blocked boolean := false; follow_blocked boolean := false;
 begin
   begin
     insert into public.friend_requests(requester_id,recipient_id)
     values ('a1100000-0000-4000-8000-000000000101','b2200000-0000-4000-8000-000000000202');
-  exception when raise_exception then blocked := true;
+  exception when raise_exception then request_blocked := true;
   end;
-  if not blocked then raise exception 'Blocked user bypassed the friend request guard'; end if;
+  begin
+    insert into public.follows(follower_id,following_id)
+    values ('a1100000-0000-4000-8000-000000000101','b2200000-0000-4000-8000-000000000202');
+  exception when raise_exception then follow_blocked := true;
+  end;
+  if not request_blocked then raise exception 'Blocked user bypassed the friend request guard'; end if;
+  if not follow_blocked then raise exception 'Blocked user bypassed the follow guard'; end if;
+  if exists (select 1 from public.friend_requests
+      where (requester_id='a1100000-0000-4000-8000-000000000101' and recipient_id='b2200000-0000-4000-8000-000000000202')
+         or (requester_id='b2200000-0000-4000-8000-000000000202' and recipient_id='a1100000-0000-4000-8000-000000000101')) then
+    raise exception 'Blocking did not remove existing friend requests';
+  end if;
+  if exists (select 1 from public.follows
+      where (follower_id='a1100000-0000-4000-8000-000000000101' and following_id='b2200000-0000-4000-8000-000000000202')
+         or (follower_id='b2200000-0000-4000-8000-000000000202' and following_id='a1100000-0000-4000-8000-000000000101')) then
+    raise exception 'Blocking did not remove follows in both directions';
+  end if;
   if exists (select 1 from public.blocked_users where blocker_id='b2200000-0000-4000-8000-000000000202') then
     raise exception 'A blocked user can read another account''s blocked list';
   end if;
