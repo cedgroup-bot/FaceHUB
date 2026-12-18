@@ -73,6 +73,14 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/page_admin_management.sql
 
+      - name: Run Page media Storage RLS isolation tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/page_media_storage_access.sql
+
       - name: Stop local Supabase stack
         if: always()
         run: supabase stop --no-backup
