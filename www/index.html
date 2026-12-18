@@ -2036,7 +2036,10 @@
       Object.assign(state, createDefaultState());
       state.loggedIn = !!session;
       if (window.FaceHUB?.runtime) window.FaceHUB.runtime.session = session || null;
-      if (previousUserId && previousUserId !== userId) fhClearLocalStoriesForAccount(previousUserId);
+      if (previousUserId && previousUserId !== userId) {
+        try { localStorage.removeItem(STORAGE_KEY); } catch(e) {}
+        fhClearLocalStoriesForAccount(previousUserId);
+      }
       fhLoadLocalStoriesForAccount(userId || 'anonymous');
       const login = document.getElementById('login-screen');
 
