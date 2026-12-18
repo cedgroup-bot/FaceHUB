@@ -562,11 +562,16 @@ async function signedSocialMedia(path) {
   return data.signedUrl;
 }
 
-export async function createPage(name, description = '') {
+export async function createPage(name, description = '', options = {}) {
   const user = await currentFaceHubUser();
   const cleanName = String(name || '').trim();
   if (cleanName.length < 2 || cleanName.length > 100) throw new Error('Page name must be 2–100 characters.');
-  const { data: page, error } = await supabase.from('pages').insert({ created_by: user.id, name: cleanName, description: String(description || '').trim() }).select('id').single();
+  const category = String(options.category || 'Community').trim();
+  const ctaType = ['Follow','Message','Learn More','Shop Now','Call Now'].includes(options.ctaType) ? options.ctaType : 'Follow';
+  const ctaLabel = String(options.ctaLabel || '').trim().slice(0, 40);
+  const ctaUrl = String(options.ctaUrl || '').trim().slice(0, 500);
+  if (ctaUrl && !/^https:\/\//i.test(ctaUrl) && !/^tel:/i.test(ctaUrl) && !/^mailto:/i.test(ctaUrl)) throw new Error('CTA link must start with https://, tel:, or mailto:.');
+  const { data: page, error } = await supabase.from('pages').insert({ created_by: user.id, name: cleanName, description: String(description || '').trim(), category, cta_type: ctaType, cta_label: ctaLabel, cta_url: ctaUrl }).select('id').single();
   if (error) throw error;
   const member = await supabase.from('page_members').insert({ page_id: page.id, user_id: user.id, role: 'owner' });
   if (member.error) { await supabase.from('pages').delete().eq('id', page.id); throw member.error; }
@@ -590,7 +595,7 @@ export async function loadPageDashboard(pageId = null) {
   }
   const membership = membershipRows.find(item => item.page_id === requestedId);
   const { data: page, error } = await supabase.from('pages')
-    .select('id, created_by, name, description, theme_color, follower_count, avatar_path, cover_path, created_at')
+    .select('id, created_by, name, description, category, cta_type, cta_label, cta_url, theme_color, follower_count, avatar_path, cover_path, created_at')
     .eq('id', requestedId).maybeSingle();
   if (error) throw error;
   if (!page) throw new Error('This Page no longer exists or you no longer have access.');
@@ -609,7 +614,7 @@ export async function loadPageDashboard(pageId = null) {
     } : null
   })));
   return {
-    id: page.id, createdBy: page.created_by, ownedPages: managedPages || [], name: page.name, bio: page.description || '', themeColor: page.theme_color || '#1877F2',
+    id: page.id, createdBy: page.created_by, ownedPages: managedPages || [], name: page.name, bio: page.description || '', category: page.category || 'Community', ctaType: page.cta_type || 'Follow', ctaLabel: page.cta_label || '', ctaUrl: page.cta_url || '', themeColor: page.theme_color || '#1877F2',
     avatar: page.avatar_path ? await signedSocialMedia(page.avatar_path) : '', cover: page.cover_path ? await signedSocialMedia(page.cover_path) : '',
     followers: page.follower_count || 0, reach: [0,0,0,0,0,0,0],
     roles: [{ name: page.created_by === user.id ? (user.email || 'You') : (user.email || 'You'), role: membership?.role || 'member' }],
@@ -650,6 +655,14 @@ export async function updatePageSettings(pageId, fields) {
   if (typeof fields.name === 'string') patch.name = fields.name.trim();
   if (typeof fields.description === 'string') patch.description = fields.description.trim();
   if (typeof fields.themeColor === 'string' && /^#[0-9a-f]{6}$/i.test(fields.themeColor)) patch.theme_color = fields.themeColor;
+  if (typeof fields.category === 'string') patch.category = fields.category.trim().slice(0,60);
+  if (['Follow','Message','Learn More','Shop Now','Call Now'].includes(fields.ctaType)) patch.cta_type = fields.ctaType;
+  if (typeof fields.ctaLabel === 'string') patch.cta_label = fields.ctaLabel.trim().slice(0,40);
+  if (typeof fields.ctaUrl === 'string') {
+    const value = fields.ctaUrl.trim().slice(0,500);
+    if (value && !/^https:\/\//i.test(value) && !/^tel:/i.test(value) && !/^mailto:/i.test(value)) throw new Error('CTA link must start with https://, tel:, or mailto:.');
+    patch.cta_url = value;
+  }
   const { data, error } = await supabase.from('pages').update(patch)
     .eq('id', pageId).select('id, name, description, theme_color, follower_count').single();
   if (error) throw error;
