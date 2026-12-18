@@ -1619,3 +1619,191 @@ export async function startMessengerPresence(userId) {
     }
   });
 }
+
+
+export async function loadFriendsHubData() {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const userId = authData.user?.id;
+  if (!userId) throw new Error('Sign in to view Friends.');
+  const [requestsResult, blockedResult, followingResult, profilesResult] = await Promise.all([
+    supabase.from('friend_requests')
+      .select('id, requester_id, recipient_id, status, created_at, updated_at, responded_at')
+      .or('requester_id.eq.' + userId + ',recipient_id.eq.' + userId)
+      .order('created_at', { ascending: false }),
+    supabase.from('blocked_users').select('blocked_id, created_at')
+      .eq('blocker_id', userId).order('created_at', { ascending: false }),
+    supabase.from('follows').select('following_id').eq('follower_id', userId),
+    supabase.from('profiles').select('id, display_name, bio, avatar_url, cover_url, location, work, education, hometown, created_at')
+      .neq('id', userId).order('display_name', { ascending: true }).limit(200)
+  ]);
+  if (requestsResult.error) throw requestsResult.error;
+  if (blockedResult.error) throw blockedResult.error;
+  if (followingResult.error) throw followingResult.error;
+  if (profilesResult.error) throw profilesResult.error;
+  const requests = requestsResult.data || [];
+  const blocks = blockedResult.data || [];
+  const profileIds = [...new Set([
+    ...(profilesResult.data || []).map(p => p.id),
+    ...requests.map(r => r.requester_id === userId ? r.recipient_id : r.requester_id),
+    ...blocks.map(b => b.blocked_id)
+  ])];
+  const { data: fullProfiles, error: fullProfilesError } = profileIds.length
+    ? await supabase.from('profiles')
+        .select('id, display_name, bio, avatar_url, cover_url, location, work, education, hometown, created_at')
+        .in('id', profileIds)
+    : { data: [], error: null };
+  if (fullProfilesError) throw fullProfilesError;
+  const profileById = new Map((fullProfiles || []).map(p => [p.id, p]));
+  const mutualChunks = [];
+  for (let i = 0; i < profileIds.length; i += 200) mutualChunks.push(profileIds.slice(i, i + 200));
+  const mutualResults = await Promise.all(mutualChunks.map(p_target_ids =>
+    supabase.rpc('get_friend_mutual_counts', { p_target_ids })
+  ));
+  const mutualRows = [];
+  for (const result of mutualResults) {
+    if (result.error) throw result.error;
+    mutualRows.push(...(result.data || []));
+  }
+  const mutualById = new Map(mutualRows.map(row => [row.target_user_id, Number(row.mutual_count || 0)]));
+  const enrich = profile => profile ? { ...profile, mutualCount: mutualById.get(profile.id) || 0 } : null;
+  const following = new Set((followingResult.data || []).map(row => row.following_id));
+  const blockedIds = new Set(blocks.map(row => row.blocked_id));
+  const visibleProfiles = (profilesResult.data || []).filter(p => !blockedIds.has(p.id));
+  const accepted = requests.filter(r => r.status === 'accepted');
+  const incoming = requests.filter(r => r.status === 'pending' && r.recipient_id === userId);
+  const outgoing = requests.filter(r => r.status === 'pending' && r.requester_id === userId);
+  const friendIds = new Set(accepted.map(r => r.requester_id === userId ? r.recipient_id : r.requester_id));
+  const pendingIds = new Set([...incoming, ...outgoing].map(r => r.requester_id === userId ? r.recipient_id : r.requester_id));
+  const friends = accepted.map(r => {
+    const id = r.requester_id === userId ? r.recipient_id : r.requester_id;
+    return { ...enrich(profileById.get(id)), requestId: r.id, addedAt: r.responded_at || r.updated_at || r.created_at, following: following.has(id) };
+  }).filter(p => p.id);
+  const mapRequest = r => {
+    const id = r.requester_id === userId ? r.recipient_id : r.requester_id;
+    return { ...enrich(profileById.get(id)), requestId: r.id, createdAt: r.created_at };
+  };
+  const suggestions = visibleProfiles.filter(p => !friendIds.has(p.id) && !pendingIds.has(p.id)).map(enrich);
+  return {
+    userId, friends, incoming: incoming.map(mapRequest), outgoing: outgoing.map(mapRequest),
+    suggestions, blocked: blocks.map(b => ({ ...enrich(profileById.get(b.blocked_id)), blockedAt: b.created_at })).filter(p => p.id),
+    followingIds: [...following]
+  };
+}
+
+export async function sendFriendRequest(targetUserId) {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const userId = authData.user?.id;
+  if (!userId || !targetUserId || targetUserId === userId) throw new Error('Choose another FaceHUB member.');
+  const { data: blocks, error: blocksError } = await supabase.from('blocked_users')
+    .select('blocker_id, blocked_id')
+    .or('and(blocker_id.eq.' + userId + ',blocked_id.eq.' + targetUserId + '),and(blocker_id.eq.' + targetUserId + ',blocked_id.eq.' + userId + ')');
+  if (blocksError) throw blocksError;
+  if (blocks?.length) throw new Error('This person is unavailable.');
+  const { data: related, error } = await supabase.from('friend_requests')
+    .select('id, requester_id, recipient_id, status')
+    .or('requester_id.eq.' + userId + ',recipient_id.eq.' + userId);
+  if (error) throw error;
+  const existing = (related || []).find(r =>
+    ['pending','accepted'].includes(r.status) &&
+    ((r.requester_id === userId && r.recipient_id === targetUserId) ||
+     (r.requester_id === targetUserId && r.recipient_id === userId)));
+  if (existing?.status === 'accepted') throw new Error('You are already friends.');
+  if (existing?.status === 'pending') {
+    if (existing.recipient_id === userId) {
+      throw new Error('This person already sent you a request. Open Requests to confirm it.');
+    }
+    throw new Error('A request is already pending.');
+  }
+  const { error: insertError } = await supabase.from('friend_requests')
+    .insert({ requester_id: userId, recipient_id: targetUserId });
+  if (insertError) {
+    if (insertError.code === '23505') throw new Error('A request already exists for this person.');
+    throw insertError;
+  }
+  return { accepted: false };
+}
+
+export async function respondFriendRequest(requestId, action) {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user) throw new Error('Sign in to manage requests.');
+  const status = action === 'confirm' ? 'accepted' : action === 'delete' ? 'declined' : null;
+  if (!status) throw new Error('Invalid friend request action.');
+  const { data, error } = await supabase.from('friend_requests').update({ status })
+    .eq('id', requestId).eq('recipient_id', authData.user.id).eq('status', 'pending')
+    .select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('This friend request is no longer pending.');
+}
+
+export async function cancelFriendRequest(requestId) {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user) throw new Error('Sign in to manage sent requests.');
+  const { data, error } = await supabase.from('friend_requests').update({ status: 'cancelled' })
+    .eq('id', requestId).eq('requester_id', authData.user.id).eq('status', 'pending')
+    .select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('This sent request is no longer pending.');
+}
+
+export async function unfriendUser(targetUserId) {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const userId = authData.user?.id;
+  if (!userId) throw new Error('Sign in to manage friends.');
+  const { error } = await supabase.from('friend_requests').delete()
+    .eq('status', 'accepted')
+    .or('and(requester_id.eq.' + userId + ',recipient_id.eq.' + targetUserId + '),and(requester_id.eq.' + targetUserId + ',recipient_id.eq.' + userId + ')');
+  if (error) throw error;
+}
+
+export async function blockFriendUser(targetUserId) {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const userId = authData.user?.id;
+  if (!userId || !targetUserId || targetUserId === userId) throw new Error('Choose another FaceHUB member.');
+  const { error: blockError } = await supabase.from('blocked_users')
+    .insert({ blocker_id: userId, blocked_id: targetUserId });
+  if (blockError && blockError.code !== '23505') throw blockError;
+  const cleanup = await supabase.from('friend_requests').delete()
+    .or('and(requester_id.eq.' + userId + ',recipient_id.eq.' + targetUserId + '),and(requester_id.eq.' + targetUserId + ',recipient_id.eq.' + userId + ')');
+  if (cleanup.error) throw cleanup.error;
+  const unfollow = await supabase.from('follows').delete()
+    .eq('follower_id', userId).eq('following_id', targetUserId);
+  if (unfollow.error) throw unfollow.error;
+}
+
+export async function unblockFriendUser(targetUserId) {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const userId = authData.user?.id;
+  if (!userId) throw new Error('Sign in to manage blocked users.');
+  const { error } = await supabase.from('blocked_users').delete()
+    .eq('blocker_id', userId).eq('blocked_id', targetUserId);
+  if (error) throw error;
+}
+
+export async function getFriendHubProfile(targetUserId) {
+  const { data, error } = await supabase.from('profiles')
+    .select('id, display_name, bio, avatar_url, cover_url, location, work, education, hometown, created_at')
+    .eq('id', targetUserId).single();
+  if (error) throw error;
+  return data;
+}
+
+export async function restoreFriendRequest(requestId) {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const userId = authData.user?.id;
+  if (!userId) throw new Error('Sign in to undo this action.');
+  const { data, error } = await supabase.from('friend_requests').update({ status: 'pending' })
+    .eq('id', requestId).eq('recipient_id', userId)
+    .in('status', ['accepted','declined'])
+    .gt('responded_at', new Date(Date.now() - 10000).toISOString())
+    .select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('The undo window has expired.');
+}
