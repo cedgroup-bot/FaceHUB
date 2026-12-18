@@ -59,7 +59,7 @@ $$;
 
 -- The owner cannot accidentally remove the only owner membership directly.
 select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
-do $
+do $$
 declare
  affected integer;
 begin
@@ -71,7 +71,7 @@ begin
   raise exception 'Page owner must not be able to remove their own owner membership';
  end if;
 end;
-$;
+$$;
 
 reset role;
 rollback;
