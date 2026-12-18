@@ -72,6 +72,7 @@ Deno.serve(async (request: Request) => {
 
   let completed = 0;
   let failed = 0;
+  let bookkeepingFailures = 0;
 
   for (const job of jobs || []) {
     const claimedAt = new Date().toISOString();
@@ -99,7 +100,7 @@ Deno.serve(async (request: Request) => {
       const attempts = Number(job.attempts || 0) + 1;
       const exhausted = attempts >= 5;
       const delaySeconds = Math.min(3600, 30 * (2 ** Math.max(0, attempts - 1)));
-      await admin
+      const { error: retryStateError } = await admin
         .from("page_media_cleanup_jobs")
         .update({
           status: exhausted ? "dead" : "pending",
@@ -109,6 +110,10 @@ Deno.serve(async (request: Request) => {
         })
         .eq("id", claimed.id)
         .eq("requested_by", user.id);
+      if (retryStateError) {
+        // Leave the claim intact; stale-claim recovery will safely retry it.
+        bookkeepingFailures += 1;
+      }
       continue;
     }
 
@@ -124,8 +129,9 @@ Deno.serve(async (request: Request) => {
       .eq("requested_by", user.id);
 
     if (completeError) {
-      // The storage removal is idempotent; a later retry can safely complete this row.
+      // The storage removal is idempotent; stale-claim recovery can safely retry this row.
       failed += 1;
+      bookkeepingFailures += 1;
     } else {
       completed += 1;
     }
@@ -150,6 +156,7 @@ Deno.serve(async (request: Request) => {
   return jsonResponse({
     completed,
     failed: failed + (dead || 0),
+    bookkeeping_failures: bookkeepingFailures,
     dead: dead || 0,
     checked: (jobs || []).length,
     remaining: remaining || 0,
