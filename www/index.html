@@ -831,7 +831,7 @@
     function renderCurrentStory(){clearTimeout(storyTimeout);const x=fhCurrentStory();if(!x)return closeStoryViewer();const m=x.media||{};document.getElementById('story-viewer-avatar').src=x.avatar||DEFAULT_AVATAR;document.getElementById('story-viewer-name').textContent=x.author||'FaceHUB member';document.getElementById('story-viewer-time').textContent=x.createdAt?new Date(x.createdAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):x.time||'';
       const owner=x.userId===fhMe().id;document.getElementById('story-owner-actions').classList.toggle('hidden',!owner);document.getElementById('story-reply-actions').classList.toggle('hidden',owner);document.getElementById('story-viewer-count').textContent=(x.views||[]).length;
       const media=document.getElementById('story-viewer-media');if(m.type==='text'){media.innerHTML='<div class="w-full h-full flex items-center justify-center p-8 text-center text-white text-3xl font-extrabold" style="background:'+ (x.background||fhGradients[0])+'">'+esc(x.text||'')+'</div>';storyRemaining=5000;}
-      else if(m.type==='video'){media.innerHTML='<video id="fh-story-video" src="'+m.url+'" class="max-w-full max-h-full" playsinline autoplay></video>';const v=document.getElementById('fh-story-video');v.onended=nextStory;v.ontimeupdate=()=>{if(v.currentTime>=20)nextStory();};document.getElementById('story-mute-btn').classList.remove('hidden');storyRemaining=20000;}
+      else if(m.type==='video'){media.innerHTML='<video id="fh-story-video" src="'+m.url+'" class="max-w-full max-h-full" playsinline autoplay></video>';const v=document.getElementById('fh-story-video');v.onended=nextStory;v.ontimeupdate=()=>{if(v.currentTime>=20)nextStory();};const soundBtn=document.getElementById('story-mute-btn');soundBtn.classList.remove('hidden');v.muted=true;document.getElementById('story-mute-icon').className='fa-solid fa-volume-xmark';soundBtn.title='Tap to turn video sound on';v.play().catch(()=>{});storyRemaining=20000;}
       else{media.innerHTML='<div class="relative w-full h-full flex items-center justify-center"><img src="'+m.url+'" class="max-w-full max-h-full object-contain"><div class="absolute bottom-10 left-5 right-5 text-center text-white text-xl font-bold drop-shadow">'+esc(x.caption||'')+'</div></div>';storyRemaining=5000;document.getElementById('story-mute-btn').classList.add('hidden');}
       const p=document.getElementById('story-progress-list');p.innerHTML=storyDisplayList.filter(y=>(y.userId||y.author)===(x.userId||x.author)).map((y,i)=>'<div class="fh-progress"><i style="width:'+(fhViewed.has(y.id)?'100%':'0%')+'"></i></div>').join('');
       fhViewed.add(x.id);fhSaveStories();renderStories();storyStarted=Date.now();if(m.type!=='video')storyTimeout=setTimeout(nextStory,storyRemaining);
@@ -858,12 +858,29 @@
     }
     function storyPointerCancel(){clearTimeout(storyHoldTimer);}
     function toggleStoryPause(){storyPaused=!storyPaused;const v=document.getElementById('fh-story-video');if(v){storyPaused?v.pause():v.play().catch(()=>{});}else if(storyPaused)clearTimeout(storyTimeout);else storyTimeout=setTimeout(nextStory,storyRemaining);document.getElementById('story-pause-icon').className=storyPaused?'fa-solid fa-play':'fa-solid fa-pause';}
-    function toggleStoryMute(){const v=document.getElementById('fh-story-video');if(!v)return;v.muted=!v.muted;document.getElementById('story-mute-icon').className=v.muted?'fa-solid fa-volume-xmark':'fa-solid fa-volume-high';}
+    function toggleStoryMute(){const v=document.getElementById('fh-story-video');if(!v)return;v.muted=!v.muted;if(!v.muted)v.play().catch(()=>{});document.getElementById('story-mute-icon').className=v.muted?'fa-solid fa-volume-xmark':'fa-solid fa-volume-high';document.getElementById('story-mute-btn').title=v.muted?'Tap to turn video sound on':'Tap to mute video';}
     function reactToStory(emoji){const x=fhCurrentStory();x.reactions=x.reactions||[];x.reactions.push({emoji,from:fhMe().author,at:Date.now()});fhSaveStories();const b=document.createElement('span');b.className='fh-burst';b.textContent=emoji;document.getElementById('story-viewer-media').appendChild(b);setTimeout(()=>b.remove(),900);}
     function sendStoryReply(){const input=document.getElementById('story-reply-input'),msg=input.value.trim();if(!msg)return;const x=fhCurrentStory();x.replies=x.replies||[];x.replies.push({text:msg,from:fhMe().author,at:Date.now()});fhSaveStories();if(typeof state.chats!=='undefined'){state.chats.unshift({id:'story-'+Date.now(),name:x.author,avatar:x.avatar,unread:1,messages:[{text:msg,from:'me',time:Date.now()}]});try{renderChatsList();}catch(_){}}input.value='';showToast('Reply saved to your chats on this device.');}
     function showStoryViewers(){const x=fhCurrentStory();document.getElementById('story-viewers-list').innerHTML=(x.views||[]).length?(x.views||[]).map(v=>'<div>'+esc(v.name||v)+'</div>').join(''):'<p class="text-gray-500">No viewers yet.</p>';document.getElementById('story-viewers-sheet').classList.remove('hidden');}
     function storyOverflow(){document.getElementById('story-overflow-sheet').classList.remove('hidden');}
-    function deleteCurrentStory(){const x=fhCurrentStory();fhLocalStories=fhLocalStories.filter(y=>y.id!==x.id);fhSaveStories();document.getElementById('story-overflow-sheet').classList.add('hidden');closeStoryViewer();renderStories();}
+    async function deleteCurrentStory(){
+      const x=fhCurrentStory();if(!x)return;
+      if(!confirm('Delete this story? This cannot be undone.'))return;
+      const btn=document.querySelector('#story-overflow-sheet button[onclick="deleteCurrentStory()"]');
+      if(btn){btn.disabled=true;btn.textContent='Deleting...';}
+      try{
+        if(String(x.id).startsWith('local-')){
+          fhLocalStories=fhLocalStories.filter(y=>y.id!==x.id);fhSaveStories();
+        }else{
+          if(!window.FaceHUB?.api?.deleteStory)throw new Error('Story deletion service is unavailable. Update the app and try again.');
+          await window.FaceHUB.api.deleteStory(x.id);
+          state.stories=await window.FaceHUB.api.loadStories();
+        }
+        document.getElementById('story-overflow-sheet').classList.add('hidden');
+        closeStoryViewer();renderStories();showToast('Your story was deleted.');
+      }catch(e){console.error('[FaceHUB] Story deletion failed:',e);showToast(e?.message||'Could not delete story.');}
+      finally{if(btn){btn.disabled=false;btn.textContent='Delete story';}}
+    }
     function archiveCurrentStory(){const x=fhCurrentStory();fhLocalStories=fhLocalStories.filter(y=>y.id!==x.id);fhArchivedStories.unshift(x);fhSaveStories();document.getElementById('story-overflow-sheet').classList.add('hidden');closeStoryViewer();renderStories();showToast('Saved to archive.');}
     async function addStory(event){const file=event.target.files?.[0];if(!file)return;if(file.type.startsWith('image/')){openStoryCreator();setStoryMode('photo');document.getElementById('story-photo-file').files=event.target.files;}else if(file.type.startsWith('video/')){openStoryCreator();setStoryMode('video');document.getElementById('story-video-file').files=event.target.files;}else showToast('Choose a photo or video.');}
         function handleComposerMedia(event) {
