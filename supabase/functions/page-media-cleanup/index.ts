@@ -111,5 +111,12 @@ Deno.serve(async (request: Request) => {
     }
   }
 
-  return jsonResponse({ completed, failed, checked: (jobs || []).length });
+  const { count: remaining, error: remainingError } = await admin
+    .from("page_media_cleanup_jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("requested_by", user.id)
+    .in("status", ["pending", "processing"]);
+  if (remainingError) return jsonResponse({ error: "Could not count remaining cleanup jobs" }, 500);
+
+  return jsonResponse({ completed, failed, checked: (jobs || []).length, remaining: remaining || 0 });
 });
