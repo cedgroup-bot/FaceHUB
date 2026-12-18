@@ -109,7 +109,11 @@ Deno.serve(async (request: Request) => {
           last_error: String(removeError.message || "Storage deletion failed").slice(0, 1000),
         })
         .eq("id", claimed.id)
-        .eq("requested_by", user.id);
+        .eq("requested_by", user.id)
+        .eq("status", "processing")
+        .eq("claimed_at", claimedAt)
+        .select("id")
+        .maybeSingle();
       if (retryStateError) {
         // Leave the claim intact; stale-claim recovery will safely retry it.
         bookkeepingFailures += 1;
@@ -126,13 +130,19 @@ Deno.serve(async (request: Request) => {
         last_error: null,
       })
       .eq("id", claimed.id)
-      .eq("requested_by", user.id);
+      .eq("requested_by", user.id)
+      .eq("status", "processing")
+      .eq("claimed_at", claimedAt)
+      .select("id")
+      .maybeSingle();
 
     if (completeError) {
       // The storage removal is idempotent; stale-claim recovery can safely retry this row.
       failed += 1;
       bookkeepingFailures += 1;
-    } else {
+    } else if (completeError === null) {
+      // A newer worker may have reclaimed this row; a stale worker must not
+      // overwrite its state or report its work as completed.
       completed += 1;
     }
   }
