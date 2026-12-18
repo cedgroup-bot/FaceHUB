@@ -1,4 +1,4 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.120.1';
+import { createClient } from '@supabase/supabase-js';
 
 const config = window.FACEHUB_CONFIG || {};
 if (!config.supabaseUrl || !config.supabasePublishableKey) {
