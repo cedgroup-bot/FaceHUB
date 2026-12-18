@@ -94,6 +94,12 @@ drop policy if exists stories_read_visible on public.stories;
 create policy stories_read_visible on public.stories for select to authenticated
   using (private.can_view_story(id));
 
+drop policy if exists stories_update_self on public.stories;
+create policy stories_update_self on public.stories for update to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+
 drop policy if exists story_audience_read_owner on public.story_custom_audience;
 drop policy if exists story_audience_insert_owner on public.story_custom_audience;
 drop policy if exists story_audience_delete_owner on public.story_custom_audience;
@@ -157,6 +163,9 @@ using (
     )
   )
 );
+
+grant select, insert, update, delete on public.story_custom_audience, public.story_reactions, public.story_replies, public.story_views to authenticated;
+grant update on public.stories to authenticated;
 
 drop function if exists public.can_view_story(uuid);
 drop function if exists public.is_story_owner(uuid);
