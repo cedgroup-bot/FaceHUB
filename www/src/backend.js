@@ -143,6 +143,8 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       : { data: [], error: null };
     if (summariesError) throw summariesError;
     const summaryById = new Map((summaries || []).map(row => [row.post_id, row]));
+    const repostCounts = await loadPagePostRepostCounts(ids);
+  const repostCounts = await loadPagePostRepostCounts(postIds);
     pagePosts = await Promise.all((pageRows || []).map(async row => ({
       id: row.id, createdAt: row.created_at, isPagePost: true, pageId: row.page_id, pageName: row.pages.name,
       author: row.pages.name, avatar: row.pages.avatar_path ? await signedSocialMedia(row.pages.avatar_path) : '',
@@ -152,6 +154,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       likes: Number(summaryById.get(row.id)?.reaction_count || 0),
       liked: summaryById.get(row.id)?.my_reaction === 'like',
       commentCount: Number(summaryById.get(row.id)?.comment_count || 0),
+      reposts: repostCounts.get(row.id) || 0,
       bookmarked: false, isOwn: false
     })));
   }
@@ -593,6 +596,16 @@ export async function createPage(name, description = '') {
   return page.id;
 }
 
+async function loadPagePostRepostCounts(postIds) {
+  if (!postIds?.length) return new Map();
+  const { data, error } = await supabase.from('page_post_reposts')
+    .select('source_post_id').in('source_post_id', postIds);
+  if (error) throw error;
+  const counts = new Map();
+  for (const row of data || []) counts.set(row.source_post_id, (counts.get(row.source_post_id) || 0) + 1);
+  return counts;
+}
+
 async function loadPageRepostCards(pageId) {
   const { data: reposts, error: repostError } = await supabase.from('page_post_reposts')
     .select('id, source_post_id, user_id, caption, created_at')
@@ -667,12 +680,13 @@ export async function loadPageDashboard(pageId = null) {
     : { data: [], error: null };
   if (engagementError) throw engagementError;
   const engagementByPostId = new Map((engagementRows || []).map(row => [row.post_id, row]));
+  const repostCounts = await loadPagePostRepostCounts(postIds);
   const mappedPosts = await Promise.all((posts || []).map(async post => ({
     id: post.id, text: post.body, pinned: post.pinned,
     reactionCount: Number(engagementByPostId.get(post.id)?.reaction_count || 0),
     myReaction: engagementByPostId.get(post.id)?.my_reaction || null,
     commentCount: Number(engagementByPostId.get(post.id)?.comment_count || 0),
-    time: new Date(post.created_at).toLocaleString(), reposts: 0, bookmarked: false,
+    time: new Date(post.created_at).toLocaleString(), reposts: repostCounts.get(post.id) || 0, bookmarked: false,
     media: post.media_path ? {
       type: post.media_type, url: await signedSocialMedia(post.media_path), storagePath: post.media_path
     } : null
@@ -769,6 +783,7 @@ export async function loadPublicPageById(pageId) {
     reactionCount: Number(summaryById.get(post.id)?.reaction_count || 0),
     commentCount: Number(summaryById.get(post.id)?.comment_count || 0),
     myReaction: summaryById.get(post.id)?.my_reaction || null,
+    reposts: repostCounts.get(post.id) || 0,
     media: post.media_path ? { type: post.media_type, url: await signedSocialMedia(post.media_path), storagePath: post.media_path } : null
   })));
   const targetPageReposts = await loadPageRepostCards(page.id);
