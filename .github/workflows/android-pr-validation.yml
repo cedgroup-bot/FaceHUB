@@ -37,6 +37,8 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Bundle FaceHUB web app
+        run: npm run build
       - name: Generate Android project
         run: npx cap add android
 
