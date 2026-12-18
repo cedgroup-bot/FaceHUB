@@ -6,14 +6,14 @@ language sql
 stable
 security definer
 set search_path = public, pg_temp
-as $
+as $facehub$
   select exists (
     select 1 from public.page_members pm
     where pm.page_id = p_page_id
       and pm.user_id = auth.uid()
       and pm.role in ('owner','admin')
   );
-$;
+$facehub$;
 
 revoke all on function public.facehub_is_page_admin(uuid) from public;
 grant execute on function public.facehub_is_page_admin(uuid) to authenticated;
