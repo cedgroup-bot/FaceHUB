@@ -36,10 +36,16 @@ jobs:
         with:
           version: v2.stable
 
-      - name: Check FaceHUB JavaScript syntax
+      - name: Set up Deno for Edge Function validation
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Check FaceHUB JavaScript and Edge Function syntax
         run: |
           node --check www/src/backend.js
           node --check www/src/main.js
+          deno check supabase/functions/page-media-cleanup/index.ts
 
       - name: Verify CLI and Docker
         run: |
