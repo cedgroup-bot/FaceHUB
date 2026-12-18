@@ -16,7 +16,7 @@ major_version = 17
 enabled = false
 
 [storage]
-enabled = false
+enabled = true
 
 [auth]
 enabled = true
