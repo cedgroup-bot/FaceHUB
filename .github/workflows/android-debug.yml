@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -207,23 +207,3 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
-      - name: Increment patch version for the next update
-        if: success()
-        shell: bash
-        run: |
-          node <<'NODE'
-          const fs = require('fs');
-          const file = 'package.json';
-          const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
-          const parts = pkg.version.split('.').map(Number);
-          if (parts.length !== 3 || parts.some(Number.isNaN)) throw new Error('Expected semver MAJOR.MINOR.PATCH');
-          parts[2] += 1;
-          pkg.version = parts.join('.');
-          fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
-          console.log('Next source version: ' + pkg.version);
-          NODE
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json
-          git commit -m "chore: prepare next FaceHUB patch version [skip ci]"
-          git push
