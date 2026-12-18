@@ -90,6 +90,7 @@ revoke all on function private.can_view_story(uuid) from public, anon, authentic
 grant execute on function private.is_story_owner(uuid) to authenticated;
 grant execute on function private.can_view_story(uuid) to authenticated;
 
+drop policy if exists stories_read_followed on public.stories;
 drop policy if exists stories_read_visible on public.stories;
 create policy stories_read_visible on public.stories for select to authenticated
   using (private.can_view_story(id));
