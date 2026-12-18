@@ -119,6 +119,19 @@ begin
 end;
 $test$;
 
+-- Admins may edit content but cannot spoof the author or move a post.
+do $test$
+begin
+ begin
+  update public.page_posts
+  set author_id='e5000000-0000-4000-8000-000000000005'
+  where id='f6000000-0000-4000-8000-000000000006';
+  raise exception 'Page admin unexpectedly changed the original post author';
+ exception when insufficient_privilege then null;
+ end;
+end;
+$test$;
+
 select set_config('request.jwt.claim.sub','e5000000-0000-4000-8000-000000000005',true);
 do $test$
 declare
