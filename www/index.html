@@ -61,7 +61,16 @@
     video::-webkit-media-controls-loading-panel { display:none !important; }
     video { background:#000; }
 
-  </style>
+      #password-recovery-screen { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(15,23,42,.78); }
+    #password-recovery-screen.hidden { display: none !important; }
+    .password-recovery-card { box-sizing: border-box; width: 100%; max-width: 380px; padding: 22px; border-radius: 18px; background: #fff; color: #111827; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+    .password-recovery-card h2 { margin: 0 0 8px; font-size: 20px; font-weight: 800; }
+    .password-recovery-card p { margin: 8px 0; font-size: 13px; color: #475569; }
+    .password-recovery-card input { box-sizing: border-box; display: block; width: 100%; margin-top: 12px; padding: 12px; border: 1px solid #cbd5e1; border-radius: 10px; color: #111827; font-size: 16px; }
+    .password-recovery-card button { width: 100%; min-height: 44px; margin-top: 12px; border: 0; border-radius: 10px; background: #1877f2; color: #fff; font-weight: 700; }
+    #recovery-error { color: #b91c1c; }
+    #recovery-success { color: #047857; }
+</style>
 </head>
 <body class="bg-gray-200 dark:bg-black text-gray-900 dark:text-gray-100 flex items-center justify-center font-sans">
 
@@ -530,6 +539,19 @@
     <div class="splash-loader"></div>
     <div class="splash-loading-text">Loading your experience…</div>
   </div>
+
+  <section id="password-recovery-screen" class="hidden" role="dialog" aria-modal="true" aria-labelledby="password-recovery-title">
+    <div class="password-recovery-card">
+      <h2 id="password-recovery-title">Choose a new password</h2>
+      <p>Enter and confirm your new FaceHUB password.</p>
+      <input id="recovery-password-input" type="password" autocomplete="new-password" minlength="8" placeholder="New password (at least 8 characters)">
+      <input id="recovery-confirm-input" type="password" autocomplete="new-password" minlength="8" placeholder="Confirm new password">
+      <p id="recovery-error" class="hidden" role="alert"></p>
+      <p id="recovery-success" class="hidden" role="status"></p>
+      <button id="recovery-submit-btn" type="button" onclick="submitNewPassword()">Save new password</button>
+      <button type="button" onclick="closePasswordRecovery()">Cancel</button>
+    </div>
+  </section>
 
   <script src="./config.js"></script>
   <script>
@@ -2880,6 +2902,52 @@
         errorEl.classList.remove('hidden');
       } finally { button.disabled = false; button.textContent = 'Forgot password?'; }
     }
+
+    function closePasswordRecovery() {
+      document.getElementById('password-recovery-screen')?.classList.add('hidden');
+    }
+
+    async function submitNewPassword() {
+      const password = document.getElementById('recovery-password-input').value;
+      const confirmation = document.getElementById('recovery-confirm-input').value;
+      const errorEl = document.getElementById('recovery-error');
+      const successEl = document.getElementById('recovery-success');
+      const button = document.getElementById('recovery-submit-btn');
+      errorEl.textContent = '';
+      errorEl.classList.add('hidden');
+      successEl.textContent = '';
+      successEl.classList.add('hidden');
+      if (password.length < 8) {
+        errorEl.textContent = 'Use at least 8 characters for your new password.';
+        errorEl.classList.remove('hidden');
+        return;
+      }
+      if (password !== confirmation) {
+        errorEl.textContent = 'The passwords do not match.';
+        errorEl.classList.remove('hidden');
+        return;
+      }
+      button.disabled = true;
+      button.textContent = 'Saving...';
+      try {
+        await window.FaceHUB.api.updatePassword(password);
+        successEl.textContent = 'Your password has been updated.';
+        successEl.classList.remove('hidden');
+        document.getElementById('recovery-password-input').value = '';
+        document.getElementById('recovery-confirm-input').value = '';
+        setTimeout(closePasswordRecovery, 1600);
+      } catch (error) {
+        errorEl.textContent = error.message || 'Could not update your password. Request a new reset link.';
+        errorEl.classList.remove('hidden');
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Save new password';
+      }
+    }
+
+    window.addEventListener('facehub:password-recovery', () => {
+      document.getElementById('password-recovery-screen')?.classList.remove('hidden');
+    });
 
     function toggleAuthMode() {
       authMode = authMode === 'signin' ? 'signup' : 'signin';

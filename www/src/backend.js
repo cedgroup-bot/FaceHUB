@@ -54,6 +54,14 @@ export async function sendPasswordReset(email) {
   return true;
 }
 
+export async function updatePassword(password) {
+  const cleanPassword = String(password || '');
+  if (cleanPassword.length < 8) throw new Error('Use at least 8 characters for your new password.');
+  const { error } = await supabase.auth.updateUser({ password: cleanPassword });
+  if (error) throw error;
+  return true;
+}
+
 export async function signIn({ email, password }) {
   const { data, error } = await supabase.auth.signInWithPassword({
     email: email.trim().toLowerCase(), password
