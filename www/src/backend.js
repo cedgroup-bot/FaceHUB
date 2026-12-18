@@ -5,6 +5,9 @@ if (!config.supabaseUrl || !config.supabasePublishableKey) {
   throw new Error('FaceHUB Supabase configuration is missing.');
 }
 
+// Canonical deployed FaceHUB URL used by email confirmation and password recovery.
+const AUTH_REDIRECT_URL = 'https://cedgroup-bot.github.io/FaceHUB/';
+
 export const supabase = createClient(config.supabaseUrl, config.supabasePublishableKey, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -48,7 +51,7 @@ export async function signUp({ email, password, displayName }) {
     password,
     options: {
         data: { display_name: displayName.trim() },
-        emailRedirectTo: 'https://cedgroup-bot.github.io/FaceHUB/'
+        emailRedirectTo: AUTH_REDIRECT_URL
       }
   });
   if (error) throw error;
@@ -60,7 +63,7 @@ export async function sendPasswordReset(email) {
   const normalizedEmail = String(email || '').trim().toLowerCase();
   if (!normalizedEmail) throw new Error('Enter your email address first.');
   const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
-    redirectTo: 'https://cedgroup-bot.github.io/FaceHUB/'
+    redirectTo: AUTH_REDIRECT_URL
   });
   if (error) throw error;
   return true;
