@@ -14,9 +14,18 @@ insert into public.friend_requests(requester_id,recipient_id)
 values ('a1100000-0000-4000-8000-000000000101','b2200000-0000-4000-8000-000000000202');
 
 -- The sender cannot accept their own request or change its participants.
-update public.friend_requests set status='accepted'
-where requester_id='a1100000-0000-4000-8000-000000000101'
-  and recipient_id='b2200000-0000-4000-8000-000000000202';
+do $test$
+declare blocked boolean := false;
+begin
+  begin
+    update public.friend_requests set status='accepted'
+    where requester_id='a1100000-0000-4000-8000-000000000101'
+      and recipient_id='b2200000-0000-4000-8000-000000000202';
+  exception when raise_exception or insufficient_privilege then blocked := true;
+  end;
+  if not blocked then raise exception 'Requester unexpectedly accepted their own request'; end if;
+end;
+$test$;
 do $test$
 begin
   if (select status from public.friend_requests
