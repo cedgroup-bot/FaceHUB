@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feat/page-post-deep-links]
+    branches: [feat/page-post-deep-links, feat/page-post-sharing-reposts]
   workflow_dispatch:
 
 permissions:
