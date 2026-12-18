@@ -65,17 +65,17 @@ begin
   if new.requester_id <> old.requester_id or new.recipient_id <> old.recipient_id then
     raise exception 'Friend request participants cannot be changed';
   end if;
-  if old.status <> 'pending' then
-    raise exception 'Only pending friend requests can be changed';
-  end if;
   if (select auth.uid()) = old.recipient_id then
-    if old.status = 'pending' and new.status not in ('accepted','declined') then
-      raise exception 'Recipients may only accept or decline requests';
-    end if;
-    if old.status in ('accepted','declined') and not (
-      new.status = 'pending' and old.responded_at > now() - interval '10 seconds'
-    ) then
-      raise exception 'This request can no longer be restored';
+    if old.status = 'pending' then
+      if new.status not in ('accepted','declined') then
+        raise exception 'Recipients may only accept or decline requests';
+      end if;
+    elsif old.status in ('accepted','declined') then
+      if not (new.status = 'pending' and old.responded_at > now() - interval '10 seconds') then
+        raise exception 'This request can no longer be restored';
+      end if;
+    else
+      raise exception 'This request can no longer be changed';
     end if;
   elsif (select auth.uid()) = old.requester_id then
     if old.status <> 'pending' or new.status <> 'cancelled' then
