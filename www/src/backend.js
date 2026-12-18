@@ -1586,11 +1586,17 @@ export async function loadFriendsHubData() {
     : { data: [], error: null };
   if (fullProfilesError) throw fullProfilesError;
   const profileById = new Map((fullProfiles || []).map(p => [p.id, p]));
-  const { data: mutualRows, error: mutualError } = profileIds.length
-    ? await supabase.rpc('get_friend_mutual_counts', { p_target_ids: profileIds })
-    : { data: [], error: null };
-  if (mutualError) throw mutualError;
-  const mutualById = new Map((mutualRows || []).map(row => [row.target_user_id, Number(row.mutual_count || 0)]));
+  const mutualChunks = [];
+  for (let i = 0; i < profileIds.length; i += 200) mutualChunks.push(profileIds.slice(i, i + 200));
+  const mutualResults = await Promise.all(mutualChunks.map(p_target_ids =>
+    supabase.rpc('get_friend_mutual_counts', { p_target_ids })
+  ));
+  const mutualRows = [];
+  for (const result of mutualResults) {
+    if (result.error) throw result.error;
+    mutualRows.push(...(result.data || []));
+  }
+  const mutualById = new Map(mutualRows.map(row => [row.target_user_id, Number(row.mutual_count || 0)]));
   const enrich = profile => profile ? { ...profile, mutualCount: mutualById.get(profile.id) || 0 } : null;
   const following = new Set((followingResult.data || []).map(row => row.following_id));
   const blockedIds = new Set(blocks.map(row => row.blocked_id));
