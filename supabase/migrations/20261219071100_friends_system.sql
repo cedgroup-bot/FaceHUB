@@ -32,6 +32,56 @@ create table if not exists public.blocked_users (
 );
 create index if not exists blocked_users_blocked_id on public.blocked_users(blocked_id);
 
+-- Blocking is an atomic relationship boundary: remove existing requests and
+-- follows in both directions, and prevent either side from following again.
+create or replace function public.facehub_cleanup_blocked_relationships()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $blocked_cleanup$
+begin
+  delete from public.friend_requests
+  where (requester_id = new.blocker_id and recipient_id = new.blocked_id)
+     or (requester_id = new.blocked_id and recipient_id = new.blocker_id);
+
+  delete from public.follows
+  where (follower_id = new.blocker_id and following_id = new.blocked_id)
+     or (follower_id = new.blocked_id and following_id = new.blocker_id);
+  return new;
+end;
+$blocked_cleanup$;
+
+revoke all on function public.facehub_cleanup_blocked_relationships() from public, anon, authenticated;
+drop trigger if exists facehub_cleanup_blocked_relationships on public.blocked_users;
+create trigger facehub_cleanup_blocked_relationships
+after insert on public.blocked_users
+for each row execute function public.facehub_cleanup_blocked_relationships();
+
+create or replace function public.facehub_guard_follow_blocked()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $follow_guard$
+begin
+  if exists (
+    select 1 from public.blocked_users b
+    where (b.blocker_id = new.follower_id and b.blocked_id = new.following_id)
+       or (b.blocker_id = new.following_id and b.blocked_id = new.follower_id)
+  ) then
+    raise exception 'This person is unavailable';
+  end if;
+  return new;
+end;
+$follow_guard$;
+
+revoke all on function public.facehub_guard_follow_blocked() from public, anon, authenticated;
+drop trigger if exists facehub_guard_follow_blocked on public.follows;
+create trigger facehub_guard_follow_blocked
+before insert on public.follows
+for each row execute function public.facehub_guard_follow_blocked();
+
 create or replace function public.facehub_guard_friend_request_insert()
 returns trigger
 language plpgsql
