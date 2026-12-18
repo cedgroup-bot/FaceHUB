@@ -626,6 +626,26 @@ export async function searchPublicPages(searchText, limit = 20) {
   }));
 }
 
+export async function loadFollowedPages(limit = 50) {
+  const user = await currentFaceHubUser();
+  const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 100);
+  const { data: follows, error: followsError } = await supabase.from('page_followers')
+    .select('page_id, created_at').eq('user_id', user.id)
+    .order('created_at', { ascending: false }).limit(safeLimit);
+  if (followsError) throw followsError;
+  const ids = (follows || []).map(row => row.page_id);
+  if (!ids.length) return [];
+  const { data: pages, error: pagesError } = await supabase.from('pages')
+    .select('id, name, description, theme_color, follower_count').in('id', ids);
+  if (pagesError) throw pagesError;
+  const byId = new Map((pages || []).map(page => [page.id, page]));
+  return ids.map(id => byId.get(id)).filter(Boolean).map(page => ({
+    id: page.id, name: page.name, description: page.description || '',
+    themeColor: page.theme_color || '#1877F2',
+    followers: Number(page.follower_count || 0), isFollowing: true
+  }));
+}
+
 export async function loadPublicPageById(pageId) {
   const id = String(pageId || '').trim();
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
