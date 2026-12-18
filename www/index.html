@@ -1034,7 +1034,7 @@
           ${quoteBlock}
           ${p.isPageRepost ? `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500">
             <button onclick="openSharedPagePost('${p.sourcePostId}')" class="flex-1 py-1.5 font-semibold text-fh-blue"><i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Open original Page post</button>
-            <span class="text-[10px]">${p.repostOf.author}</span>
+            <span class="text-[10px]">${esc(p.repostOf.author)}</span>
           </div>` : `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500 dark:text-gray-400">
             <button onclick="toggleLikePost('${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5 ${p.liked ? 'text-fh-blue' : ''}">
               <i class="${p.liked ? 'fa-solid' : 'fa-regular'} fa-thumbs-up"></i><span>${p.likes}</span>
