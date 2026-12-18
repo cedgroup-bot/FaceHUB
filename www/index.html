@@ -198,6 +198,8 @@
               </div>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
+              <button onclick="startMessengerCall('audio')" title="Voice call" class="w-8 h-8 rounded-full hover:bg-blue-50 dark:hover:bg-blue-900/20 text-fh-blue flex items-center justify-center"><i class="fa-solid fa-phone text-xs"></i></button>
+              <button onclick="startMessengerCall('video')" title="Video call" class="w-8 h-8 rounded-full hover:bg-blue-50 dark:hover:bg-blue-900/20 text-fh-blue flex items-center justify-center"><i class="fa-solid fa-video text-xs"></i></button>
               <button onclick="clearActiveChat()" title="Clear chat" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>
             </div>
           </div>
@@ -1599,6 +1601,16 @@
       prev.classList.add('hidden');
       prev.innerHTML = '';
       document.getElementById('chat-media-input').value = '';
+    }
+
+    async function startMessengerCall(type) {
+      const chat = state.chats.find(c => c.id === activeChatId);
+      if (!chat) return showToast('Open a conversation before calling.');
+      const currentId = window.FaceHUB?.runtime?.session?.user?.id;
+      const other = (chat.members || []).find(member => member.id !== currentId);
+      if (!other) return showToast('This call currently supports one-to-one conversations only.');
+      try { await window.FaceHUB.calls.startCall(activeChatId, other.id, type); }
+      catch (error) { showToast(error.message || 'Could not start call.'); }
     }
 
     async function sendChatMessage() {
