@@ -1709,6 +1709,9 @@
     // ---- PERMANENT PAGE POST LINKS ----
     let pendingSharedPagePostId = null;
     let currentSharedPagePost = null;
+    // Ignore stale deep-link requests when users open multiple shared posts quickly
+    // or switch accounts while a post lookup is still in flight.
+    let sharedPagePostRequest = 0;
 
     function pagePostDeepLink(id) {
       return 'facehub://page-post/' + encodeURIComponent(id);
@@ -1748,8 +1751,14 @@
         pendingSharedPagePostId = id;
         return;
       }
+      const requestId = ++sharedPagePostRequest;
+      const sessionUserId = window.FaceHUB.runtime.session.user?.id || null;
       try {
         const post = await window.FaceHUB.api.loadPagePostById(id);
+        // A slower earlier lookup must never replace the post the user opened later,
+        // and a response from a previous account must not render after account switch.
+        if (requestId !== sharedPagePostRequest ||
+            sessionUserId !== (window.FaceHUB.runtime.session?.user?.id || null)) return;
         currentSharedPagePost = post;
         if (activeTab !== 'menu') switchTab('menu');
         document.getElementById('menu-home').classList.add('hidden');
@@ -1775,6 +1784,8 @@
             </div>
           </article>`;
       } catch (error) {
+        if (requestId !== sharedPagePostRequest ||
+            sessionUserId !== (window.FaceHUB.runtime.session?.user?.id || null)) return;
         if (activeTab !== 'menu') switchTab('menu');
         document.getElementById('menu-home').classList.add('hidden');
         ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel'].forEach(key => document.getElementById(key).classList.add('hidden'));
@@ -2171,6 +2182,8 @@
     async function faceHubHandleSession(session) {
       const userId = session?.user?.id || null;
       if (faceHubActiveSessionId === userId) return;
+      // Invalidate any Page-post lookup started under the previous auth session.
+      sharedPagePostRequest++;
       faceHubActiveSessionId = userId;
       const generation = ++faceHubSessionGeneration;
       state.loggedIn = !!session;
