@@ -169,8 +169,10 @@ export function watchIncomingCalls() {
       try {
         if (accept) await answerCall(call.id, call.call_type);
         else {
-          await supabase.from('call_sessions').update({ status: 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid);
-          await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
+          const { error: signalError } = await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
+          if (signalError) throw signalError;
+          const { error: updateError } = await supabase.from('call_sessions').update({ status: 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid);
+          if (updateError) throw updateError;
         }
       } catch (error) { notify(error.message || 'Could not answer call.'); }
     }).subscribe();
