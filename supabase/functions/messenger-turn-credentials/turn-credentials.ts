@@ -60,11 +60,11 @@ export function parseIceUrls(raw: string, label: string): string[] {
  * The credential API key is restricted to that TURN credential; it is still
  * kept server-side so clients only receive the ICE servers they need.
  */
-export async function fetchMeteredIceServers(
+export interface IceServerConfig {\n  urls: string | string[];\n  username?: string;\n  credential?: string;\n}\n\nexport async function fetchMeteredIceServers(
   domain: string,
   apiKey: string,
   fetcher: typeof fetch = fetch,
-): Promise<RTCIceServer[]> {
+): Promise<IceServerConfig[]> {
   if (!apiKey.trim()) throw new Error("Metered credential API key is missing");
   const normalizedDomain = domain.trim().replace(/^https:\/\//i, "").replace(/\/$/, "");
   if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.metered\.live$/i.test(normalizedDomain)) {
@@ -84,7 +84,7 @@ export async function fetchMeteredIceServers(
     throw new Error("Metered returned an empty ICE server configuration");
   }
 
-  const servers: RTCIceServer[] = [];
+  const servers: IceServerConfig[] = [];
   for (const entry of payload) {
     if (!entry || typeof entry !== "object") throw new Error("Metered returned an invalid ICE server");
     const server = entry as Record<string, unknown>;
@@ -109,7 +109,7 @@ export async function fetchMeteredIceServers(
   }
   if (!servers.some(server => {
     const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
-    return urls.some(url => typeof url === "string" && /^(turn|turns):/i.test(url));
+    return urls.some((url: string) => /^(turn|turns):/i.test(url));
   })) {
     throw new Error("Metered returned no TURN relay servers");
   }
