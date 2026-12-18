@@ -157,8 +157,8 @@ export async function answerCall(callId, type) {
   if (updateError) throw updateError;
   active = { id: call.id, userId: user.id, role: 'callee', type: type || call.call_type };
   showCall('Joining…');
-  await attachSignalListener();
   await createPeerConnection();
+  await attachSignalListener();
 }
 export async function finishCall(status = 'ended') {
   if (!active) return;
