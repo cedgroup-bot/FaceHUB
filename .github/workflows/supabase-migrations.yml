@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "supabase/**"
+      - "www/**"
       - ".github/workflows/supabase-migrations.yml"
   push:
     branches: [feat/page-post-reactions-comments]
@@ -33,6 +34,11 @@ jobs:
         uses: supabase/setup-cli@v3
         with:
           version: v2.stable
+
+      - name: Check FaceHUB JavaScript syntax
+        run: |
+          node --check www/src/backend.js
+          node --check www/src/main.js
 
       - name: Verify CLI and Docker
         run: |
