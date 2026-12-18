@@ -999,6 +999,7 @@
           <div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500">
             <button onclick="togglePageReactionPicker('${p.id}')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(p.id)}" class="flex-1 py-1.5 font-semibold ${p.liked ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${(PAGE_REACTIONS.find(r => r.type === p.myReaction)?.label) || (p.liked ? 'Liked' : 'Like')} (${p.likes})</button>
             <button onclick="openPublicPage('${p.pageId}')" class="flex-1 py-1.5 font-semibold"><i class="fa-regular fa-comment mr-1"></i>Comment (${p.commentCount})</button>
+            <button onclick="openRepostModal('feed','${p.id}')" class="flex-1 py-1.5 font-semibold"><i class="fa-solid fa-retweet mr-1"></i>Repost (${p.reposts||0})</button>
             <button onclick="openPublicPage('${p.pageId}')" class="flex-1 py-1.5 font-semibold"><i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Visit</button>
           </div>
           ${pageReactionPickerOpen.has(p.id) ? `<div class="flex items-center justify-around gap-1 pt-1 border-t border-gray-100 dark:border-fh-darkBorder" role="group" aria-label="Choose a reaction">${PAGE_REACTIONS.map(reaction => `<button type="button" onclick="toggleFeedPagePostLike('${p.id}','${reaction.type}')" title="${reaction.label}" aria-label="${reaction.label}" class="flex flex-col items-center gap-0.5 px-1.5 py-1 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 ${p.myReaction === reaction.type ? 'bg-blue-50 dark:bg-blue-900/30' : ''}" ${pageReactionPending.has(p.id) ? 'disabled' : ''}><span class="text-xl">${reaction.emoji}</span><span class="text-[9px]">${reaction.label}</span></button>`).join('')}</div>` : ''}
@@ -1281,7 +1282,7 @@
       repostCtx = { source, id, item };
       document.getElementById('repost-caption').value = '';
       const targetSelect = document.getElementById('repost-target');
-      const canChoosePage = source === 'page';
+      const canChoosePage = source === 'page' || !!item.isPagePost;
       targetSelect.innerHTML = '<option value="">Your personal Feed</option>' +
         (canChoosePage ? (state.page.ownedPages || []).map(page =>
           '<option value="' + esc(page.id) + '">' + esc(page.name) + '</option>'
@@ -1300,7 +1301,7 @@
       if (!repostCtx) return;
       const { source, id, item } = repostCtx;
       const quote = withQuote ? document.getElementById('repost-caption').value.trim() : '';
-      if (source === 'page') {
+      if (source === 'page' || (source === 'feed' && item.isPagePost)) {
         const targetPageId = document.getElementById('repost-target').value || null;
         try {
           await window.FaceHUB.api.createPagePostRepost(id, quote, targetPageId);
@@ -2054,6 +2055,7 @@
                   <div class="flex items-center gap-3">
                     <button id="page-reaction-${post.id}" onclick="togglePublicPagePostReaction('${post.id}')" ${pageReactionPending.has(post.id) ? 'disabled' : ''} class="font-semibold ${post.myReaction ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${post.myReaction ? 'Liked' : 'Like'} (${post.reactionCount})</button>
                     <button onclick="togglePublicPagePostComments('${post.id}')" class="font-semibold"><i class="fa-regular fa-comment mr-1"></i>Comment (${post.commentCount})</button>
+                    <button onclick="openRepostModal('page','${post.id}')" class="font-semibold"><i class="fa-solid fa-retweet mr-1"></i>Repost (${post.reposts||0})</button>
                   </div>
                   <button onclick="sharePagePost('${post.id}')" class="font-semibold text-fh-blue">Share</button>
                 </div>
