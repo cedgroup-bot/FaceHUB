@@ -770,7 +770,20 @@
     let fhViewed=new Set(JSON.parse(localStorage.getItem(FH_VIEWED_KEY)||'[]'));
     let storyDisplayList=[],currentStoryIdx=0,storyTimeout=null,storyPaused=false,storyStarted=0,storyRemaining=5000,storyHoldTimer=null,storyMode='text',storyVideoUrl=null;
     const fhGradients=['linear-gradient(135deg,#1877f2,#6d28d9)','linear-gradient(135deg,#ec4899,#7c3aed)','linear-gradient(135deg,#f97316,#dc2626)','linear-gradient(135deg,#059669,#0f766e)','linear-gradient(135deg,#111827,#475569)','linear-gradient(135deg,#f59e0b,#ea580c)'];
-    function fhSaveStories(){localStorage.setItem(FH_STORY_KEY,JSON.stringify(fhLocalStories));localStorage.setItem(FH_ARCHIVE_KEY,JSON.stringify(fhArchivedStories));localStorage.setItem(FH_VIEWED_KEY,JSON.stringify([...fhViewed]));}
+    function fhSaveStories(){
+      const persistable=items=>items.map(item=>{
+        const copy={...item};
+        if(copy.media?.type==='video'&&typeof copy.media.url==='string'&&copy.media.url.startsWith('blob:')){
+          copy.media={type:'video',url:''};copy.videoLocalOnly=true;
+        }
+        return copy;
+      });
+      try{
+        localStorage.setItem(FH_STORY_KEY,JSON.stringify(persistable(fhLocalStories)));
+        localStorage.setItem(FH_ARCHIVE_KEY,JSON.stringify(persistable(fhArchivedStories)));
+        localStorage.setItem(FH_VIEWED_KEY,JSON.stringify([...fhViewed]));
+      }catch(error){console.warn('[FaceHUB] Story storage limit reached:',error);showToast('Device story storage is full. Remove older saved stories to continue.');}
+    }
     function fhExpireStories(){const now=Date.now();fhLocalStories=fhLocalStories.filter(x=>{if(x.expiresAt>now)return true;fhArchivedStories.push(x);return false;});fhSaveStories();}
     function fhMe(){return {id:window.FaceHUB?.runtime?.session?.user?.id||'local-me',author:state.profile?.name||'You',avatar:state.profile?.avatar||DEFAULT_AVATAR};}
     function renderStories(){
