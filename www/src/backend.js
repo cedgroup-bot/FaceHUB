@@ -303,9 +303,12 @@ export async function createStory({ file = null, caption = '', captionX = 50, ca
     throw new Error('Choose a valid photo or video for your story.');
   }
   if (file && file.size > 50 * 1024 * 1024) throw new Error('Story media must be 50 MB or smaller.');
-  if (type === 'text' && !String(text).trim()) throw new Error('Write something first.');
+  const storyText = String(text || '').trim();
+  if (type === 'text' && !storyText) throw new Error('Write something first.');
+  if (storyText.length > 240) throw new Error('Story text must be 240 characters or fewer.');
   if (!['public','friends','custom'].includes(privacy)) throw new Error('Choose a valid audience.');
-  if (privacy === 'custom' && !customAudience.length) throw new Error('Choose at least one person for your custom audience.');
+  const audienceIds = [...new Set((Array.isArray(customAudience) ? customAudience : []).filter(id => id && id !== user.id))];
+  if (privacy === 'custom' && !audienceIds.length) throw new Error('Choose at least one other person for your custom audience.');
   let path = null;
   if (file) {
     const safeName = String(file.name || 'story-media').replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -317,7 +320,7 @@ export async function createStory({ file = null, caption = '', captionX = 50, ca
   }
   const { data, error } = await supabase.from('stories').insert({
     user_id: user.id, media_path: path, media_type: type,
-    text_content: String(text || '').trim(), background: String(background || ''),
+    text_content: storyText, background: String(background || ''),
     caption: String(caption || '').trim(),
     caption_x: Math.max(0, Math.min(100, Number(captionX) || 0)),
     caption_y: Math.max(0, Math.min(100, Number(captionY) || 0)), visibility: privacy,
@@ -328,7 +331,7 @@ export async function createStory({ file = null, caption = '', captionX = 50, ca
     throw error;
   }
   if (privacy === 'custom') {
-    const rows = [...new Set(customAudience)].filter(id => id && id !== user.id).map(user_id => ({ story_id: data.id, user_id }));
+    const rows = audienceIds.map(user_id => ({ story_id: data.id, user_id }));
     const result = await supabase.from('story_custom_audience').insert(rows);
     if (result.error) {
       await supabase.from('stories').delete().eq('id', data.id);
