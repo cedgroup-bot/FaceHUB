@@ -675,7 +675,15 @@
       probe.playsInline = true;
       probe.preload = 'auto';
       let finished = false;
-      const cleanup = () => { probe.removeAttribute('src'); probe.load(); };
+      let timeoutId = null;
+      const cleanup = () => {
+        if (timeoutId !== null) {
+          window.clearTimeout(timeoutId);
+          timeoutId = null;
+        }
+        probe.removeAttribute('src');
+        probe.load();
+      };
       const finish = poster => {
         if (finished) return;
         finished = true;
@@ -701,7 +709,7 @@
           finish(canvas.toDataURL('image/jpeg', 0.78));
         } catch (error) { finish(null); }
       };
-      window.setTimeout(() => finish(null), 9000);
+      timeoutId = window.setTimeout(() => finish(null), 9000);
       probe.src = player.currentSrc || player.src;
       probe.load();
     }
