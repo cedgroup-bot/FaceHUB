@@ -182,7 +182,7 @@
           </div>
           <div class="px-3.5 pt-3 pb-2 border-b border-gray-100 dark:border-fh-darkBorder">
             <div class="flex items-center justify-between mb-2">
-              <p class="text-xs font-bold text-gray-700 dark:text-gray-200">People</p>
+              <p id="messenger-people-heading" class="text-xs font-bold text-gray-700 dark:text-gray-200">Active now</p>
               <span id="messenger-people-count" class="text-[10px] text-gray-400"></span>
             </div>
             <div id="messenger-people-strip" class="flex items-start gap-4 overflow-x-auto no-scrollbar pb-1" aria-label="People you message"></div>
@@ -1506,34 +1506,63 @@
 
     // ==================== MESSENGER ====================
     let activeChatId = null;
+    let messengerOnlineUsers = [];
     let pendingChatMedia = null;
     let pendingChatFile = null;
 
     function renderMessengerPeople() {
       const strip = document.getElementById('messenger-people-strip');
       const count = document.getElementById('messenger-people-count');
+      const heading = document.getElementById('messenger-people-heading');
       if (!strip) return;
-      const people = [];
-      const seen = new Set();
-      for (const chat of state.chats) {
-        const key = String(chat.id);
-        if (!key || seen.has(key)) continue;
-        seen.add(key);
-        people.push(chat);
-      }
-      if (count) count.textContent = people.length ? String(people.length) : '';
-      strip.innerHTML = people.length ? people.map(chat => `
-        <button type="button" onclick="openChatThread('${esc(chat.id)}')" class="flex flex-col items-center gap-1 w-14 shrink-0 text-center" aria-label="Open chat with ${esc(chat.name)}">
+      const online = messengerOnlineUsers;
+      const people = online.length ? online : state.chats.map(chat => ({
+        id: chat.userId, name: chat.name, avatar: chat.avatar, recent: true
+      })).filter(person => person.id);
+      if (heading) heading.textContent = online.length ? 'Active now' : 'Recent people';
+      if (count) count.textContent = online.length ? `${online.length} online` : '';
+      strip.innerHTML = people.length ? people.map(person => `
+        <button type="button" onclick="openMessengerPerson('${esc(person.id)}')" class="flex flex-col items-center gap-1 w-14 shrink-0 text-center" aria-label="Open chat with ${esc(person.name)}">
           <span class="relative block">
-            <img src="${esc(chat.avatar || DEFAULT_AVATAR)}" alt="" loading="lazy" class="w-14 h-14 rounded-full object-cover border border-gray-200 dark:border-gray-700" />
+            <img src="${esc(person.avatar || DEFAULT_AVATAR)}" alt="" loading="lazy" class="w-14 h-14 rounded-full object-cover border border-gray-200 dark:border-gray-700" />
+            ${person.recent ? '' : '<span class="absolute right-0 bottom-0 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 border-white dark:border-fh-darkCard"></span>'}
           </span>
-          <span class="w-14 text-[10px] font-medium text-gray-700 dark:text-gray-200 truncate">${esc(chat.name)}</span>
+          <span class="w-14 text-[10px] font-medium text-gray-700 dark:text-gray-200 truncate">${esc(person.name)}</span>
         </button>`).join('') : `
           <button type="button" onclick="openNewChatModal()" class="flex flex-col items-center gap-1 w-14 shrink-0 text-center">
             <span class="w-14 h-14 rounded-full border-2 border-dashed border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/20 text-fh-blue flex items-center justify-center"><i class="fa-solid fa-plus"></i></span>
             <span class="text-[10px] font-medium text-fh-blue">New chat</span>
           </button>`;
     }
+
+    async function openMessengerPerson(userId) {
+      if (!userId) return;
+      const existing = state.chats.find(chat => chat.userId === userId);
+      if (existing) return openChatThread(existing.id);
+      try {
+        const conversation = await window.FaceHUB.api.createConversation([userId]);
+        await faceHubLoadConversations();
+        await openChatThread(conversation.id);
+      } catch (error) {
+        showToast(error.message || 'Could not start conversation');
+      }
+    }
+
+    function updateActiveChatPresence() {
+      const chat = state.chats.find(item => item.id === activeChatId);
+      const status = document.getElementById('chat-header-status');
+      if (!status || !chat) return;
+      const online = messengerOnlineUsers.some(person => person.id === chat.userId);
+      status.textContent = online ? 'Active now' : 'Offline';
+      status.classList.toggle('text-emerald-500', online);
+      status.classList.toggle('text-gray-400', !online);
+    }
+
+    window.addEventListener('facehub:messenger-presence', event => {
+      messengerOnlineUsers = Array.isArray(event.detail) ? event.detail : [];
+      renderMessengerPeople();
+      updateActiveChatPresence();
+    });
 
     function renderChatsList() {
       const box = document.getElementById('chats-list');
@@ -1569,6 +1598,7 @@
       if (!chat) return;
       document.getElementById('chat-header-avatar').src = chat.avatar || DEFAULT_AVATAR;
       document.getElementById('chat-header-name').textContent = chat.name;
+      updateActiveChatPresence();
       document.getElementById('messenger-thread-view').classList.remove('hidden');
       try {
         const messages = await window.FaceHUB.api.loadMessages(id);
@@ -3147,6 +3177,9 @@
       const login = document.getElementById('login-screen');
 
       if (!session) {
+        window.FaceHUB?.api?.stopMessengerPresence?.().catch(error => console.warn('[FaceHUB] Presence shutdown failed:', error));
+        messengerOnlineUsers = [];
+        renderMessengerPeople();
         if (login) login.classList.remove('hidden');
         state.posts = [];
         state.videos = [];
@@ -3165,6 +3198,7 @@
       try {
         session = await window.FaceHUB.api.confirmSession(userId);
         if (!stillCurrent()) return;
+        await window.FaceHUB.api.startMessengerPresence(userId);
       } catch (authError) {
         if (stillCurrent()) {
           faceHubActiveSessionId = null;
@@ -3262,6 +3296,7 @@
           id: conversation.id,
           name: conversation.title || others.map(member => member.display_name).join(', ') || 'Conversation',
           avatar: others[0]?.avatar_url || DEFAULT_AVATAR,
+          userId: others[0]?.id || null,
           unread: 0, autoReply: false, messages: []
         };
       });
