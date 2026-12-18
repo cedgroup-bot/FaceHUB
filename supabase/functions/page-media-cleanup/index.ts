@@ -37,11 +37,25 @@ Deno.serve(async (request: Request) => {
 
   // Recover claims abandoned by a crashed invocation after five minutes.
   const staleBefore = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-  const { error: recoveryError } = await admin
+  const { error: exhaustedRecoveryError } = await admin
     .from("page_media_cleanup_jobs")
-    .update({ status: "pending", claimed_at: null })
+    .update({
+      status: "dead",
+      claimed_at: null,
+      last_error: "Worker claim expired after the maximum number of attempts",
+    })
     .eq("requested_by", user.id)
     .eq("status", "processing")
+    .gte("attempts", 5)
+    .lt("claimed_at", staleBefore);
+  if (exhaustedRecoveryError) return jsonResponse({ error: "Could not close exhausted cleanup jobs" }, 500);
+
+  const { error: recoveryError } = await admin
+    .from("page_media_cleanup_jobs")
+    .update({ status: "pending", claimed_at: null, next_attempt_at: new Date().toISOString() })
+    .eq("requested_by", user.id)
+    .eq("status", "processing")
+    .lt("attempts", 5)
     .lt("claimed_at", staleBefore);
   if (recoveryError) return jsonResponse({ error: "Could not recover pending cleanup jobs" }, 500);
 
@@ -50,7 +64,9 @@ Deno.serve(async (request: Request) => {
     .select("id, storage_path, attempts")
     .eq("requested_by", user.id)
     .eq("status", "pending")
-    .order("created_at", { ascending: true })
+    .lte("next_attempt_at", new Date().toISOString())
+    .lt("attempts", 5)
+    .order("next_attempt_at", { ascending: true })
     .limit(10);
   if (listError) return jsonResponse({ error: "Could not load cleanup jobs" }, 500);
 
@@ -80,11 +96,15 @@ Deno.serve(async (request: Request) => {
 
     if (removeError) {
       failed += 1;
+      const attempts = Number(job.attempts || 0) + 1;
+      const exhausted = attempts >= 5;
+      const delaySeconds = Math.min(3600, 30 * (2 ** Math.max(0, attempts - 1)));
       await admin
         .from("page_media_cleanup_jobs")
         .update({
-          status: "pending",
+          status: exhausted ? "dead" : "pending",
           claimed_at: null,
+          next_attempt_at: new Date(Date.now() + delaySeconds * 1000).toISOString(),
           last_error: String(removeError.message || "Storage deletion failed").slice(0, 1000),
         })
         .eq("id", claimed.id)
