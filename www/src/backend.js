@@ -593,6 +593,40 @@ export async function createPage(name, description = '') {
   return page.id;
 }
 
+async function loadPageRepostCards(pageId) {
+  const { data: reposts, error: repostError } = await supabase.from('page_post_reposts')
+    .select('id, source_post_id, user_id, caption, created_at')
+    .eq('target_page_id', pageId).order('created_at', { ascending: false }).limit(50);
+  if (repostError) throw repostError;
+  if (!reposts?.length) return [];
+  const sourceIds = [...new Set(reposts.map(row => row.source_post_id))];
+  const userIds = [...new Set(reposts.map(row => row.user_id))];
+  const [{ data: sources, error: sourcesError }, { data: profiles, error: profilesError }] = await Promise.all([
+    supabase.from('page_posts')
+      .select('id, body, media_path, media_type, page:pages!inner(id, name)')
+      .in('id', sourceIds),
+    supabase.from('profiles').select('id, display_name, avatar_url').in('id', userIds)
+  ]);
+  if (sourcesError) throw sourcesError;
+  if (profilesError) throw profilesError;
+  const sourceById = new Map((sources || []).map(row => [row.id, row]));
+  const profileById = new Map((profiles || []).map(row => [row.id, row]));
+  return await Promise.all(reposts.map(async row => {
+    const source = sourceById.get(row.source_post_id);
+    if (!source) return null;
+    return {
+      id: row.id, isRepost: true, originalPostId: source.id,
+      reposterName: profileById.get(row.user_id)?.display_name || 'FaceHUB member',
+      text: row.caption || '', originalPageName: source.page.name,
+      originalText: source.body || '', time: new Date(row.created_at).toLocaleString(),
+      media: source.media_path
+        ? { type: source.media_type, url: await signedSocialMedia(source.media_path), storagePath: source.media_path }
+        : null,
+      reposts: 0, bookmarked: false
+    };
+  })).then(rows => rows.filter(Boolean));
+}
+
 export async function loadPageDashboard(pageId = null) {
   const user = await currentFaceHubUser();
   const { data: memberships, error: membershipsError } = await supabase.from('page_members').select('page_id, role').eq('user_id', user.id);
@@ -643,6 +677,7 @@ export async function loadPageDashboard(pageId = null) {
       type: post.media_type, url: await signedSocialMedia(post.media_path), storagePath: post.media_path
     } : null
   })));
+  const targetPageReposts = await loadPageRepostCards(page.id);
   return {
     id: page.id, createdBy: page.created_by, ownedPages: ownedPages || [], name: page.name, bio: page.description, themeColor: page.theme_color,
     avatar: page.avatar_path ? await signedSocialMedia(page.avatar_path) : '', cover: page.cover_path ? await signedSocialMedia(page.cover_path) : '',
@@ -653,7 +688,7 @@ export async function loadPageDashboard(pageId = null) {
       name: member.user_id === user.id ? (user.email || 'You') : (profileById.get(member.user_id) || 'FaceHUB member'),
       role: member.role
     })),
-    posts: mappedPosts, isFollowing: !!followed
+    posts: [...mappedPosts, ...targetPageReposts], isFollowing: !!followed
   };
 }
 
@@ -736,12 +771,13 @@ export async function loadPublicPageById(pageId) {
     myReaction: summaryById.get(post.id)?.my_reaction || null,
     media: post.media_path ? { type: post.media_type, url: await signedSocialMedia(post.media_path), storagePath: post.media_path } : null
   })));
+  const targetPageReposts = await loadPageRepostCards(page.id);
   return {
     id: page.id, name: page.name, bio: page.description || '',
     themeColor: page.theme_color || '#1877F2', followers: Number(page.follower_count || 0),
     avatar: page.avatar_path ? await signedSocialMedia(page.avatar_path) : '',
     cover: page.cover_path ? await signedSocialMedia(page.cover_path) : '',
-    isFollowing: !!followed, posts: mappedPosts
+    isFollowing: !!followed, posts: [...mappedPosts, ...targetPageReposts]
   };
 }
 
