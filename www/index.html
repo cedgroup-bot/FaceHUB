@@ -915,10 +915,23 @@
       if(button){button.disabled=true;button.textContent='Sharing...';}
       try{
         const privacy=document.getElementById('story-privacy').value.toLowerCase();
+        if(!window.FaceHUB?.api)throw Error('FaceHUB services are still starting. Please try again.');
+        if(privacy==='custom')throw Error('Custom audiences are not available yet. Choose Public or Friends.');
         if(storyMode==='text'){
           const text=document.getElementById('story-text-input').value.trim();
           if(!text)throw Error('Write something first.');
-          throw Error('Text stories are not connected to cloud publishing yet. Photo and video stories can be shared.');
+          if(text.length>240)throw Error('Text stories are limited to 240 characters.');
+          if(!window.FaceHUB.api.createTextStory)throw Error('Text Story publishing is not available. Please refresh FaceHUB.');
+          await window.FaceHUB.api.createTextStory({
+            text,
+            background:document.getElementById('story-gradient').value,
+            visibility:privacy
+          });
+          state.stories=await window.FaceHUB.api.loadStories();
+          renderStories();
+          closeStoryCreator();
+          showToast('Your text story was shared successfully.');
+          return;
         }
         let file,caption='';
         if(storyMode==='photo'){

@@ -463,6 +463,40 @@ export async function createStory(file, caption = '', options = {}) {
   return { media_path: path };
 }
 
+
+export async function createTextStory({ text, background, visibility = 'friends' } = {}) {
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  const user = userData.user;
+  if (!user) throw new Error('Sign in before posting a story.');
+
+  const content = String(text || '').trim();
+  if (!content || content.length > 240) throw new Error('Text stories must contain 1–240 characters.');
+  const allowedBackgrounds = [
+    'linear-gradient(135deg,#1877f2,#6d28d9)',
+    'linear-gradient(135deg,#ec4899,#7c3aed)',
+    'linear-gradient(135deg,#f97316,#dc2626)',
+    'linear-gradient(135deg,#059669,#0f766e)',
+    'linear-gradient(135deg,#111827,#475569)',
+    'linear-gradient(135deg,#f59e0b,#ea580c)'
+  ];
+  const safeBackground = allowedBackgrounds.includes(background) ? background : allowedBackgrounds[0];
+  const safeVisibility = ['public', 'friends'].includes(String(visibility).toLowerCase())
+    ? String(visibility).toLowerCase() : 'friends';
+
+  const { error } = await supabase.from('stories').insert({
+    user_id: user.id,
+    media_path: null,
+    media_type: 'text',
+    text_content: content,
+    background: safeBackground,
+    visibility: safeVisibility,
+    expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+  });
+  if (error) throw new Error(`Text Story could not be saved: ${error.message}`);
+  return true;
+}
+
 export async function reactToStory(storyId, emoji) {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
