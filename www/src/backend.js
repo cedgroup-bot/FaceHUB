@@ -1586,6 +1586,12 @@ export async function loadFriendsHubData() {
     : { data: [], error: null };
   if (fullProfilesError) throw fullProfilesError;
   const profileById = new Map((fullProfiles || []).map(p => [p.id, p]));
+  const { data: mutualRows, error: mutualError } = profileIds.length
+    ? await supabase.rpc('get_friend_mutual_counts', { p_target_ids: profileIds })
+    : { data: [], error: null };
+  if (mutualError) throw mutualError;
+  const mutualById = new Map((mutualRows || []).map(row => [row.target_user_id, Number(row.mutual_count || 0)]));
+  const enrich = profile => profile ? { ...profile, mutualCount: mutualById.get(profile.id) || 0 } : null;
   const following = new Set((followingResult.data || []).map(row => row.following_id));
   const blockedIds = new Set(blocks.map(row => row.blocked_id));
   const visibleProfiles = (profilesResult.data || []).filter(p => !blockedIds.has(p.id));
@@ -1596,16 +1602,16 @@ export async function loadFriendsHubData() {
   const pendingIds = new Set([...incoming, ...outgoing].map(r => r.requester_id === userId ? r.recipient_id : r.requester_id));
   const friends = accepted.map(r => {
     const id = r.requester_id === userId ? r.recipient_id : r.requester_id;
-    return { ...profileById.get(id), requestId: r.id, addedAt: r.responded_at || r.updated_at || r.created_at, following: following.has(id) };
+    return { ...enrich(profileById.get(id)), requestId: r.id, addedAt: r.responded_at || r.updated_at || r.created_at, following: following.has(id) };
   }).filter(p => p.id);
   const mapRequest = r => {
     const id = r.requester_id === userId ? r.recipient_id : r.requester_id;
-    return { ...profileById.get(id), requestId: r.id, createdAt: r.created_at };
+    return { ...enrich(profileById.get(id)), requestId: r.id, createdAt: r.created_at };
   };
-  const suggestions = visibleProfiles.filter(p => !friendIds.has(p.id) && !pendingIds.has(p.id));
+  const suggestions = visibleProfiles.filter(p => !friendIds.has(p.id) && !pendingIds.has(p.id)).map(enrich);
   return {
     userId, friends, incoming: incoming.map(mapRequest), outgoing: outgoing.map(mapRequest),
-    suggestions, blocked: blocks.map(b => ({ ...profileById.get(b.blocked_id), blockedAt: b.created_at })).filter(p => p.id),
+    suggestions, blocked: blocks.map(b => ({ ...enrich(profileById.get(b.blocked_id)), blockedAt: b.created_at })).filter(p => p.id),
     followingIds: [...following]
   };
 }
