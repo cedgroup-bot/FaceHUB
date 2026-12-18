@@ -9,10 +9,13 @@ values
  ('e5000000-0000-4000-8000-000000000005','authenticated','authenticated','page-ordinary-user@example.invalid','',now(),now(),now())
 on conflict (id) do nothing;
 insert into public.pages(id,created_by,name)
-values ('d4000000-0000-4000-8000-000000000004','a1000000-0000-4000-8000-000000000001','Admin delegation test');
+values ('d4000000-0000-4000-8000-000000000004','a1000000-0000-4000-8000-000000000001','Admin delegation test'),
+       ('d7000000-0000-4000-8000-000000000007','a1000000-0000-4000-8000-000000000001','Second Page identity test');
 insert into public.page_members(page_id,user_id,role)
 values ('d4000000-0000-4000-8000-000000000004','a1000000-0000-4000-8000-000000000001','owner'),
-       ('d4000000-0000-4000-8000-000000000004','b2000000-0000-4000-8000-000000000002','admin');
+       ('d4000000-0000-4000-8000-000000000004','b2000000-0000-4000-8000-000000000002','admin'),
+       ('d7000000-0000-4000-8000-000000000007','a1000000-0000-4000-8000-000000000001','owner'),
+       ('d7000000-0000-4000-8000-000000000007','b2000000-0000-4000-8000-000000000002','admin');
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','b2000000-0000-4000-8000-000000000002',true);
@@ -115,6 +118,26 @@ begin
  get diagnostics affected = row_count;
  if affected <> 1 then
   raise exception 'Delegated Page admin could not edit Page post (rows: %)', affected;
+ end if;
+end;
+$test$;
+
+-- Even an admin of both Pages cannot move a published post to another Page.
+do $test$
+declare
+ actual_page_id uuid;
+begin
+ begin
+  update public.page_posts
+  set page_id='d7000000-0000-4000-8000-000000000007'
+  where id='f6000000-0000-4000-8000-000000000006';
+  raise exception 'Page admin unexpectedly moved a post to another Page';
+ exception when insufficient_privilege then null;
+ end;
+ select page_id into actual_page_id from public.page_posts
+ where id='f6000000-0000-4000-8000-000000000006';
+ if actual_page_id <> 'd4000000-0000-4000-8000-000000000004'::uuid then
+  raise exception 'Page post identity changed after attempted move';
  end if;
 end;
 $test$;
