@@ -876,6 +876,15 @@ export async function createPagePost(pageId, body, file = null) {
   if (!uuidPattern.test(id)) throw new Error('Choose a valid destination Page.');
   const cleanBody = typeof body === 'string' ? body.trim() : '';
   if (!cleanBody && !file) throw new Error('Write something or attach a photo or video before publishing.');
+  if (file) {
+    const allowedTypes = new Set(['image/jpeg','image/png','image/webp','image/avif','video/mp4','video/webm','video/quicktime']);
+    if (!allowedTypes.has(file.type)) {
+      throw new Error('Unsupported media format. Use JPG, PNG, WebP, AVIF, MP4, WebM, or MOV.');
+    }
+    if (!Number.isFinite(file.size) || file.size <= 0 || file.size > 100 * 1024 * 1024) {
+      throw new Error('Page media must be larger than 0 bytes and no larger than 100 MB.');
+    }
+  }
 
   const media = await uploadSocialMedia(user, 'pages', id, file);
   const { data, error } = await supabase.from('page_posts').insert({
