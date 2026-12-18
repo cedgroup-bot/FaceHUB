@@ -34,6 +34,28 @@ jobs:
         run: npm run build
       - name: Add Android platform
         run: npx cap add android
+      - name: Declare Android microphone and camera permissions for Messenger calls
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('fs');
+          const file = 'android/app/src/main/AndroidManifest.xml';
+          let xml = fs.readFileSync(file, 'utf8');
+          for (const permission of [
+            'android.permission.RECORD_AUDIO',
+            'android.permission.CAMERA',
+            'android.permission.MODIFY_AUDIO_SETTINGS'
+          ]) {
+            if (!xml.includes('android:name="' + permission + '"')) {
+              xml = xml.replace(/<manifest\\b[^>]*>/, match =>
+                match + '\\n    <uses-permission android:name="' + permission + '" />');
+            }
+          }
+          if (!xml.includes('<manifest')) throw new Error('Invalid Android manifest');
+          fs.writeFileSync(file, xml);
+          console.log('Declared microphone, camera, and audio-routing permissions.');
+          NODE
       - name: Register FaceHUB Page post deep links
         shell: bash
         run: |
