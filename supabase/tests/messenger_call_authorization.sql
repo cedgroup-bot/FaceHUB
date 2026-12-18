@@ -36,6 +36,39 @@ begin
  if (select count(*) from public.call_signals) <> 1 then raise exception 'Caller cannot read own call signals'; end if;
 end;
 $test$;
+do $test$
+declare blocked boolean := false;
+begin
+  begin
+    update public.call_sessions set status='accepted', answered_at=now()
+    where id='e5500000-0000-4000-8000-000000000055';
+  exception when insufficient_privilege then blocked := true;
+  end;
+  if not blocked then raise exception 'Caller was able to accept own call'; end if;
+end;
+$test$;
+do $test$
+declare blocked boolean := false;
+begin
+  begin
+    update public.call_sessions set callee_id='c3300000-0000-4000-8000-000000000033'
+    where id='e5500000-0000-4000-8000-000000000055';
+  exception when insufficient_privilege then blocked := true;
+  end;
+  if not blocked then raise exception 'Caller was able to mutate call identity'; end if;
+end;
+$test$;
+do $test$
+declare blocked boolean := false;
+begin
+  begin
+    update public.call_sessions set answered_at=now()
+    where id='e5500000-0000-4000-8000-000000000055';
+  exception when insufficient_privilege then blocked := true;
+  end;
+  if not blocked then raise exception 'Caller was able to forge call acceptance timestamp'; end if;
+end;
+$test$;
 select set_config('request.jwt.claim.sub','b2200000-0000-4000-8000-000000000022',true);
 do $test$
 begin
@@ -59,6 +92,18 @@ where id='e5500000-0000-4000-8000-000000000055' and callee_id='b2200000-0000-400
 insert into public.call_signals(call_id,sender_id,signal_type,payload)
 values ('e5500000-0000-4000-8000-000000000055','b2200000-0000-4000-8000-000000000022','answer','{"type":"answer","sdp":"test"}');
 select set_config('request.jwt.claim.sub','c3300000-0000-4000-8000-000000000033',true);
+do $test$
+declare blocked boolean := false;
+begin
+  begin
+    insert into public.call_sessions(id,conversation_id,caller_id,callee_id,call_type)
+    values ('f6600000-0000-4000-8000-000000000066','d4400000-0000-4000-8000-000000000044',
+      'c3300000-0000-4000-8000-000000000033','a1100000-0000-4000-8000-000000000011','audio');
+  exception when insufficient_privilege then blocked := true;
+  end;
+  if not blocked then raise exception 'Outsider was able to create a call in a conversation they do not belong to'; end if;
+end;
+$test$;
 do $test$
 declare blocked boolean := false;
 begin
