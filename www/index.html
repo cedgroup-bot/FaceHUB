@@ -1719,6 +1719,7 @@
       if (!post) return showToast('Page post not found');
       const pageName = currentSharedPagePost?.id === id ? currentSharedPagePost.page.name : state.page.name;
       const url = pagePostDeepLink(id);
+      const shareText = (post.text || 'View this Page post') + '\n' + (pageName || 'FaceHUB') + '\n' + url;
       const shareData = { title: pageName || 'FaceHUB Page', text: (post.text || 'View this Page post') + '\n' + (pageName || 'FaceHUB'), url };
       try {
         if (navigator.share) {
@@ -1730,10 +1731,10 @@
         if (error && error.name === 'AbortError') return;
       }
       try {
-        if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(url);
+        if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(shareText);
         else {
           const field = document.createElement('textarea');
-          field.value = url; field.style.position = 'fixed'; field.style.opacity = '0';
+          field.value = shareText; field.style.position = 'fixed'; field.style.opacity = '0';
           document.body.appendChild(field); field.select();
           if (!document.execCommand('copy')) throw new Error('Copy unavailable');
           field.remove();
