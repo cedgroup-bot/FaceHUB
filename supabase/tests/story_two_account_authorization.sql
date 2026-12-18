@@ -12,8 +12,9 @@ insert into public.stories(id,user_id,media_path,expires_at,visibility) values
 ('d4440000-0000-4000-8000-000000000004','a1110000-0000-4000-8000-000000000001',null,now()+interval '1 hour','public'),
 ('e5550000-0000-4000-8000-000000000005','a1110000-0000-4000-8000-000000000001',null,now()+interval '1 hour','friends'),
 ('f6660000-0000-4000-8000-000000000006','a1110000-0000-4000-8000-000000000001',null,now()+interval '1 hour','custom'),
-('g7770000-0000-4000-8000-000000000007','a1110000-0000-4000-8000-000000000001',null,now()+interval '1 hour','public'),
-('h8880000-0000-4000-8000-000000000008','a1110000-0000-4000-8000-000000000001',null,now()-interval '1 minute','public');
+('77770000-0000-4000-8000-000000000007','a1110000-0000-4000-8000-000000000001',null,now()+interval '1 hour','public'),
+('88880000-0000-4000-8000-000000000008','a1110000-0000-4000-8000-000000000001',null,now()-interval '1 minute','public');
+update public.stories set archived_at=now() where id='77770000-0000-4000-8000-000000000007';
 insert into public.story_custom_audience(story_id,user_id) values
 ('f6660000-0000-4000-8000-000000000006','b2220000-0000-4000-8000-000000000002');
 insert into public.story_reactions(story_id,user_id,emoji) values
@@ -29,8 +30,8 @@ do $test$ begin
  if not exists(select 1 from public.stories where id='e5550000-0000-4000-8000-000000000005') then raise exception 'Mutual friend cannot view Friends Story'; end if;
  if not exists(select 1 from public.stories where id='f6660000-0000-4000-8000-000000000006') then raise exception 'Custom audience member cannot view custom Story'; end if;
  if exists(select 1 from public.story_custom_audience where story_id='f6660000-0000-4000-8000-000000000006') then raise exception 'Custom audience leaked to non-owner'; end if;
- if exists(select 1 from public.stories where id='g7770000-0000-4000-8000-000000000007') then raise exception 'Mutual friend can view archived Story'; end if;
- if exists(select 1 from public.stories where id='h8880000-0000-4000-8000-000000000008') then raise exception 'Mutual friend can view expired Story'; end if;
+ if exists(select 1 from public.stories where id='77770000-0000-4000-8000-000000000007') then raise exception 'Mutual friend can view archived Story'; end if;
+ if exists(select 1 from public.stories where id='88880000-0000-4000-8000-000000000008') then raise exception 'Mutual friend can view expired Story'; end if;
 end $test$;
 update public.stories set archived_at=now() where id='e5550000-0000-4000-8000-000000000005';
 do $test$ begin
@@ -51,8 +52,8 @@ select set_config('request.jwt.claim.sub','c3330000-0000-4000-8000-000000000003'
 do $test$ declare denied boolean:=false; begin
  if exists(select 1 from public.stories where id='e5550000-0000-4000-8000-000000000005') then raise exception 'Outsider can read Friends Story'; end if;
  if not exists(select 1 from public.stories where id='d4440000-0000-4000-8000-000000000004') then raise exception 'Public Story hidden from outsider'; end if;
- if exists(select 1 from public.stories where id='g7770000-0000-4000-8000-000000000007') then raise exception 'Outsider can view archived public Story'; end if;
- if exists(select 1 from public.stories where id='h8880000-0000-4000-8000-000000000008') then raise exception 'Outsider can view expired public Story'; end if;
+ if exists(select 1 from public.stories where id='77770000-0000-4000-8000-000000000007') then raise exception 'Outsider can view archived public Story'; end if;
+ if exists(select 1 from public.stories where id='88880000-0000-4000-8000-000000000008') then raise exception 'Outsider can view expired public Story'; end if;
  if exists(select 1 from public.story_reactions where story_id='e5550000-0000-4000-8000-000000000005') then raise exception 'Outsider can read inaccessible Story reactions'; end if;
  if exists(select 1 from public.story_replies where story_id='e5550000-0000-4000-8000-000000000005') then raise exception 'Outsider can read replies'; end if;
  if exists(select 1 from public.story_views where story_id='e5550000-0000-4000-8000-000000000005') then raise exception 'Outsider can read viewer records'; end if;
