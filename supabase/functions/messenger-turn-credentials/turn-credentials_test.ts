@@ -3,7 +3,7 @@ import { createTurnCredential, hmacSha1Base64, parseIceUrls } from "./turn-crede
 
 Deno.test("HMAC-SHA1 matches RFC 2202 test case 1", async () => {
   const secret = String.fromCharCode(...Array(20).fill(0x0b));
-  assertEquals(await hmacSha1Base64("Hi There", secret), "thcxhlUFcmTijLiw+7N4jvFGvgA=");
+  assertEquals(await hmacSha1Base64("Hi There", secret), "thcxhlUFcmTii8C2+zeMjvFGvgA=");
 });
 
 Deno.test("TURN username binds expiry to authenticated user ID", async () => {
