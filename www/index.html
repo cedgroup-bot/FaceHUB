@@ -1507,6 +1507,7 @@
     // ==================== MESSENGER ====================
     let activeChatId = null;
     let messengerOnlineUsers = [];
+    const pendingMessengerOpens = new Set();
     let pendingChatMedia = null;
     let pendingChatFile = null;
 
@@ -1536,15 +1537,18 @@
     }
 
     async function openMessengerPerson(userId) {
-      if (!userId) return;
+      if (!userId || pendingMessengerOpens.has(userId)) return;
       const existing = state.chats.find(chat => chat.userId === userId);
       if (existing) return openChatThread(existing.id);
+      pendingMessengerOpens.add(userId);
       try {
         const conversation = await window.FaceHUB.api.createConversation([userId]);
         await faceHubLoadConversations();
         await openChatThread(conversation.id);
       } catch (error) {
         showToast(error.message || 'Could not start conversation');
+      } finally {
+        pendingMessengerOpens.delete(userId);
       }
     }
 
