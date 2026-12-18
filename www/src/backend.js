@@ -144,7 +144,6 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     if (summariesError) throw summariesError;
     const summaryById = new Map((summaries || []).map(row => [row.post_id, row]));
     const repostCounts = await loadPagePostRepostCounts(ids);
-  const repostCounts = await loadPagePostRepostCounts(postIds);
     pagePosts = await Promise.all((pageRows || []).map(async row => ({
       id: row.id, createdAt: row.created_at, isPagePost: true, pageId: row.page_id, pageName: row.pages.name,
       author: row.pages.name, avatar: row.pages.avatar_path ? await signedSocialMedia(row.pages.avatar_path) : '',
@@ -778,6 +777,7 @@ export async function loadPublicPageById(pageId) {
     : { data: [], error: null };
   if (summaryError) throw summaryError;
   const summaryById = new Map((summaries || []).map(row => [row.post_id, row]));
+  const repostCounts = await loadPagePostRepostCounts(postIds);
   const mappedPosts = await Promise.all((posts || []).map(async post => ({
     id: post.id, text: post.body || '', pinned: !!post.pinned,
     time: new Date(post.created_at).toLocaleString(),
@@ -875,8 +875,9 @@ export async function deletePagePostRepost(repostId) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
     throw new Error('The repost ID is invalid.');
   }
-  const { error } = await supabase.from('page_post_reposts').delete().eq('id', id);
+  const { data, error } = await supabase.from('page_post_reposts').delete().eq('id', id).select('id').maybeSingle();
   if (error) throw error;
+  if (!data) throw new Error('Repost not found or you do not have permission to remove it.');
 }
 
 export async function updatePageSettings(pageId, fields) {
