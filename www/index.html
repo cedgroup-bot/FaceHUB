@@ -1768,7 +1768,7 @@
       if (sub !== 'friends') closeFriendsOverlays();
       if (activeTab !== 'menu') switchTab('menu');
       document.getElementById('menu-home').classList.add('hidden');
-      ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends'].forEach(id => document.getElementById(id).classList.add('hidden'));
       document.getElementById(`menu-sub-${sub}`).classList.remove('hidden');
       if (sub === 'profile') { if (opt) profileTab = opt; renderProfileView(); }
       if (sub === 'notif') renderNotifView();
@@ -2293,7 +2293,7 @@
         currentPublicPage = page;
         if (activeTab !== 'menu') switchTab('menu');
         document.getElementById('menu-home').classList.add('hidden');
-        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel'].forEach(key => document.getElementById(key).classList.add('hidden'));
+        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends'].forEach(key => document.getElementById(key).classList.add('hidden'));
         const view = document.getElementById('menu-sub-page');
         view.classList.remove('hidden');
         renderPublicPageView();
@@ -2519,7 +2519,7 @@
         currentSharedPagePost = post;
         if (activeTab !== 'menu') switchTab('menu');
         document.getElementById('menu-home').classList.add('hidden');
-        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel'].forEach(key => document.getElementById(key).classList.add('hidden'));
+        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends'].forEach(key => document.getElementById(key).classList.add('hidden'));
         const view = document.getElementById('menu-sub-page');
         view.classList.remove('hidden');
         const media = post.media ? renderMediaWithDataSaver(post.id, post.media) : '';
@@ -2545,7 +2545,7 @@
             sessionUserId !== (window.FaceHUB.runtime.session?.user?.id || null)) return;
         if (activeTab !== 'menu') switchTab('menu');
         document.getElementById('menu-home').classList.add('hidden');
-        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel'].forEach(key => document.getElementById(key).classList.add('hidden'));
+        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends'].forEach(key => document.getElementById(key).classList.add('hidden'));
         const view = document.getElementById('menu-sub-page'); view.classList.remove('hidden');
         view.innerHTML = `
           <div class="p-3 border-b border-gray-200 dark:border-fh-darkBorder"><button onclick="openMenuSub('page')" class="text-fh-blue text-xs font-bold"><i class="fa-solid fa-arrow-left mr-2"></i>Back to Pages</button></div>
