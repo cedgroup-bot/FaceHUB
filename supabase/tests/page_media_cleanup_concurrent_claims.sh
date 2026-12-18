@@ -3,7 +3,7 @@ set -euo pipefail
 
 : "${DATABASE_URL:?DATABASE_URL is required}"
 
-job_id="$(psql "$DATABASE_URL" -X -A -t -v ON_ERROR_STOP=1 -c "
+job_id="$(psql "$DATABASE_URL" -X -q -A -t -v ON_ERROR_STOP=1 -c "
   insert into public.page_media_cleanup_jobs
     (page_id, storage_path, requested_by, status, attempts, next_attempt_at)
   values (
@@ -31,7 +31,7 @@ returning claim_token;"
 
 # Session A takes the row lock and holds it briefly. Session B then races
 # for the same pending row and must re-check the predicate after A commits.
-psql "$DATABASE_URL" -X -A -t -v ON_ERROR_STOP=1   -c "begin; $claim_sql select pg_sleep(2); commit;" >"$tmp_dir/a.out" &
+psql "$DATABASE_URL" -X -q -A -t -v ON_ERROR_STOP=1   -c "begin; $claim_sql select pg_sleep(2); commit;" >"$tmp_dir/a.out" &
 pid_a=$!
 sleep 0.2
 psql "$DATABASE_URL" -X -A -t -v ON_ERROR_STOP=1   -c "$claim_sql" >"$tmp_dir/b.out" &
