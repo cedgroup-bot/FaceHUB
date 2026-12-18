@@ -1411,6 +1411,8 @@
     let pendingPageFile = null;
     const pageEngagementOpen = new Set();
     const pageEngagementCache = new Map();
+    const pageReactionPending = new Set();
+    const pageCommentPending = new Set();
     let pendingChannelMedia = null;
     let pendingChannelFile = null;
 
@@ -1840,14 +1842,18 @@
 
     async function togglePagePostReaction(postId) {
       const post = state.page.posts.find(item => item.id === postId);
-      if (!post) return;
+      if (!post || pageReactionPending.has(postId)) return;
+      pageReactionPending.add(postId);
       try {
         await window.FaceHUB.api.setPagePostReaction(postId, 'like');
         const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
         post.myReaction = engagement.myReaction;
         post.reactionCount = engagement.reactionCount;
-        renderPageView();
       } catch (error) { showToast(error.message || 'Could not update reaction'); }
+      finally {
+        pageReactionPending.delete(postId);
+        renderPageView();
+      }
     }
 
     async function togglePagePostComments(postId) {
@@ -1872,18 +1878,24 @@
     }
 
     async function submitPagePostComment(postId) {
+      if (pageCommentPending.has(postId)) return;
       const input = document.getElementById('page-comment-' + postId);
       const body = input?.value?.trim();
       if (!body) return showToast('Write a comment first');
+      if (body.length > 3000) return showToast('Comments must be 3,000 characters or fewer');
+      pageCommentPending.add(postId);
       try {
         await window.FaceHUB.api.addPagePostComment(postId, body);
         const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
         pageEngagementCache.set(postId, engagement);
         const post = state.page.posts.find(item => item.id === postId);
         if (post) post.commentCount = engagement.commentCount;
-        renderPageView();
         showToast('Comment added');
       } catch (error) { showToast(error.message || 'Could not add comment'); }
+      finally {
+        pageCommentPending.delete(postId);
+        renderPageView();
+      }
     }
 
     async function removePagePostComment(commentId, postId) {
