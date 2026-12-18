@@ -52,6 +52,12 @@ export async function signOut() {
   if (error) throw error;
 }
 
+export async function retryPageMediaCleanup() {
+  const { data, error } = await supabase.functions.invoke('page-media-cleanup', { body: {} });
+  if (error) throw error;
+  return data || { completed: 0, failed: 0, checked: 0 };
+}
+
 export async function ensureProfile(user, fallbackName = '') {
   if (!user?.id) throw new Error('A signed-in account is required.');
   const existing = await getProfile(user.id);
@@ -857,9 +863,25 @@ export async function createPagePost(pageId, body, file = null) {
     if (media.path) {
       const { error: cleanupError } = await supabase.storage.from('facehub-media').remove([media.path]);
       if (cleanupError) {
-        throw new Error(
-          `Page post publishing failed: ${error.message}. The uploaded media could not be removed automatically (${cleanupError.message}). Keep this error for cleanup support.`
-        );
+        const { error: queueError } = await supabase.rpc('facehub_enqueue_page_media_cleanup', {
+          p_page_id: id,
+          p_storage_path: media.path
+        });
+        if (queueError) {
+          throw new Error(
+            `Page post publishing failed: ${error.message}. Media cleanup also failed (${cleanupError.message}) and could not be queued (${queueError.message}).`
+          );
+        }
+        try {
+          const cleanup = await retryPageMediaCleanup();
+          if (cleanup.failed > 0) {
+            throw new Error('The cleanup worker could not remove every queued file.');
+          }
+        } catch (workerError) {
+          throw new Error(
+            `Page post publishing failed: ${error.message}. Media cleanup is safely queued for retry (${cleanupError.message}). Worker status: ${workerError.message}`
+          );
+        }
       }
     }
     throw error;
@@ -960,10 +982,14 @@ export async function deletePagePost(postId) {
   if (!deleted) throw new Error('Page post was not deleted. It may have already been removed or you may not have permission.');
 
   if (post.media_path) {
-    const { error: storageError } = await supabase.storage.from('facehub-media').remove([post.media_path]);
-    if (storageError) {
+    try {
+      const cleanup = await retryPageMediaCleanup();
+      if (cleanup.failed > 0) {
+        throw new Error('One or more queued media files could not be removed yet.');
+      }
+    } catch (cleanupError) {
       throw new Error(
-        `Page post was deleted, but its media could not be removed (${storageError.message}). The file may remain in storage and needs cleanup support.`
+        `Page post was deleted. Its media cleanup has been durably queued and will retry on a later app session (${cleanupError.message}).`
       );
     }
   }
