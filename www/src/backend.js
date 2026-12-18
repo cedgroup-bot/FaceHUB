@@ -599,6 +599,47 @@ export async function loadPageDashboard(pageId = null) {
   };
 }
 
+export async function loadPublicPageById(pageId) {
+  const id = String(pageId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    throw new Error('This Page link is invalid.');
+  }
+  const user = await currentFaceHubUser();
+  const { data: page, error: pageError } = await supabase.from('pages')
+    .select('id, name, description, theme_color, follower_count, avatar_path, cover_path')
+    .eq('id', id).maybeSingle();
+  if (pageError) throw pageError;
+  if (!page) throw new Error('This Page is unavailable.');
+  const [{ data: posts, error: postsError }, { data: followed, error: followError }] = await Promise.all([
+    supabase.from('page_posts').select('id, body, media_path, media_type, pinned, created_at')
+      .eq('page_id', id).order('created_at', { ascending: false }).limit(50),
+    supabase.from('page_followers').select('page_id').eq('page_id', id).eq('user_id', user.id).maybeSingle()
+  ]);
+  if (postsError) throw postsError;
+  if (followError) throw followError;
+  const postIds = (posts || []).map(post => post.id);
+  const { data: summaries, error: summaryError } = postIds.length
+    ? await supabase.rpc('get_page_post_engagement_summary', { p_post_ids: postIds })
+    : { data: [], error: null };
+  if (summaryError) throw summaryError;
+  const summaryById = new Map((summaries || []).map(row => [row.post_id, row]));
+  const mappedPosts = await Promise.all((posts || []).map(async post => ({
+    id: post.id, text: post.body || '', pinned: !!post.pinned,
+    time: new Date(post.created_at).toLocaleString(),
+    reactionCount: Number(summaryById.get(post.id)?.reaction_count || 0),
+    commentCount: Number(summaryById.get(post.id)?.comment_count || 0),
+    myReaction: summaryById.get(post.id)?.my_reaction || null,
+    media: post.media_path ? { type: post.media_type, url: await signedSocialMedia(post.media_path), storagePath: post.media_path } : null
+  })));
+  return {
+    id: page.id, name: page.name, bio: page.description || '',
+    themeColor: page.theme_color || '#1877F2', followers: Number(page.follower_count || 0),
+    avatar: page.avatar_path ? await signedSocialMedia(page.avatar_path) : '',
+    cover: page.cover_path ? await signedSocialMedia(page.cover_path) : '',
+    isFollowing: !!followed, posts: mappedPosts
+  };
+}
+
 export async function loadPagePostById(postId) {
   const id = String(postId || '').trim();
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
