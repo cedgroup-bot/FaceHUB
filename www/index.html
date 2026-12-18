@@ -3041,9 +3041,32 @@
           });
         },wait);
       }
+      function revealLoginFallback(message){
+        if(finished)return;
+        finished=true;
+        var login=document.getElementById("login-screen");
+        if(login)login.classList.remove("hidden");
+        var error=document.getElementById("login-error");
+        if(error){
+          error.textContent=message||"FaceHUB is taking too long to start. Check your connection and tap Retry.";
+          error.classList.remove("hidden");
+        }
+        splash.classList.add("splash-hidden");
+        window.setTimeout(function(){splash.remove();},450);
+      }
       window.addEventListener("facehub:app-first-render",revealApp,{once:true});
-      window.addEventListener("facehub:backend-error",revealApp,{once:true});
-      window.setTimeout(revealApp,15000);
+      window.addEventListener("facehub:backend-error",function(){revealApp();},{once:true});
+      // A rejected module import or uncaught startup exception previously left
+      // the branded splash covering an otherwise usable login screen.
+      window.addEventListener("error",function(event){
+        if(!finished)revealLoginFallback("FaceHUB could not finish starting. Check your connection and restart the app.");
+      },{once:true});
+      window.addEventListener("unhandledrejection",function(){
+        if(!finished)revealLoginFallback("FaceHUB services did not finish loading. Check your connection and try again.");
+      },{once:true});
+      window.setTimeout(function(){
+        if(!finished)revealLoginFallback("FaceHUB startup timed out. Check your connection, then tap Retry.");
+      },8000);
     })();
   </script>
 </body>
