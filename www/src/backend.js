@@ -1605,8 +1605,8 @@ export async function startMessengerPresence(userId) {
   channel.subscribe(async status => {
     if (generation !== messengerPresenceGeneration || messengerPresenceChannel !== channel) return;
     if (status === 'SUBSCRIBED') {
-      const { error } = await channel.track({ user_id: userId, online_at: new Date().toISOString() });
-      if (error) console.warn('[FaceHUB] Messenger presence tracking failed:', error.message);
+      const trackStatus = await channel.track({ user_id: userId, online_at: new Date().toISOString() });
+      if (trackStatus !== 'ok') console.warn('[FaceHUB] Messenger presence tracking returned:', trackStatus);
       await publishOnlinePeople();
     } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
       console.warn('[FaceHUB] Messenger presence channel status:', status);
