@@ -937,7 +937,45 @@
       list.innerHTML = filtered.map(p => renderPostCardHTML(p, 'feed')).join('');
     }
 
+    async function toggleFeedPagePostLike(postId) {
+      const post = state.posts.find(item => item.id === postId && item.isPagePost);
+      if (!post || pageReactionPending.has(postId)) return;
+      pageReactionPending.add(postId);
+      const wasLiked = post.liked;
+      post.liked = !wasLiked;
+      post.likes = Math.max(0, post.likes + (wasLiked ? -1 : 1));
+      renderFeed();
+      try {
+        await window.FaceHUB.api.setPagePostReaction(postId, 'like');
+        const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
+        post.liked = engagement.myReaction === 'like';
+        post.likes = engagement.reactionCount;
+      } catch (error) {
+        post.liked = wasLiked;
+        post.likes = Math.max(0, post.likes + (wasLiked ? 1 : -1));
+        showToast(error.message || 'Could not react to Page post');
+      } finally {
+        pageReactionPending.delete(postId);
+        renderFeed();
+      }
+    }
+
     function renderPostCardHTML(p, scope) {
+      if (p.isPagePost) return `
+        <article class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm fade-in space-y-2.5">
+          <div class="flex items-center gap-2.5">
+            ${p.avatar ? `<img src="${esc(p.avatar)}" alt="" class="w-10 h-10 rounded-full object-cover">` : `<div class="w-10 h-10 rounded-full flex items-center justify-center text-white" style="background:${esc(p.themeColor)}"><i class="fa-solid fa-flag"></i></div>`}
+            <div class="min-w-0 flex-1"><p class="text-sm font-bold">${esc(p.pageName)}</p><p class="text-[11px] text-gray-500">${esc(p.time)} · Page</p></div>
+            <button onclick="openPublicPage('${p.pageId}')" class="text-fh-blue text-[11px] font-bold">View Page</button>
+          </div>
+          ${p.text ? `<p class="text-sm whitespace-pre-line">${esc(p.text)}</p>` : ''}
+          ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
+          <div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500">
+            <button onclick="toggleFeedPagePostLike('${p.id}')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} class="flex-1 py-1.5 font-semibold ${p.liked ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${p.liked ? 'Liked' : 'Like'} (${p.likes})</button>
+            <button onclick="openPublicPage('${p.pageId}')" class="flex-1 py-1.5 font-semibold"><i class="fa-regular fa-comment mr-1"></i>Comment (${p.commentCount})</button>
+            <button onclick="openPublicPage('${p.pageId}')" class="flex-1 py-1.5 font-semibold"><i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Visit</button>
+          </div>
+        </article>`;
       const quoteBlock = p.repostOf ? `
         <div class="mt-2 p-2.5 rounded-xl border border-gray-200 dark:border-fh-darkBorder bg-gray-50 dark:bg-fh-darkBg space-y-1.5">
           <p class="text-[11px] font-bold text-gray-600 dark:text-gray-300"><i class="fa-solid fa-retweet text-emerald-500 mr-1"></i>Reposted from ${esc(p.repostOf.author)}</p>
