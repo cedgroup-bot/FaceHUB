@@ -597,12 +597,11 @@ export async function createPage(name, description = '') {
 
 async function loadPagePostRepostCounts(postIds) {
   if (!postIds?.length) return new Map();
-  const { data, error } = await supabase.from('page_post_reposts')
-    .select('source_post_id').in('source_post_id', postIds);
+  const { data, error } = await supabase.rpc('get_page_post_repost_counts', {
+    p_post_ids: postIds
+  });
   if (error) throw error;
-  const counts = new Map();
-  for (const row of data || []) counts.set(row.source_post_id, (counts.get(row.source_post_id) || 0) + 1);
-  return counts;
+  return new Map((data || []).map(row => [row.post_id, Number(row.repost_count || 0)]));
 }
 
 async function loadPageRepostCards(pageId) {
