@@ -23,6 +23,13 @@ begin
 end;
 $test$;
 
+insert into public.channel_members(channel_id,user_id,role)
+values
+ ('e5500000-0000-4000-8000-000000000005','a1100000-0000-4000-8000-000000000001','owner'),
+ ('f6600000-0000-4000-8000-000000000006','a1100000-0000-4000-8000-000000000001','owner'),
+ ('e5500000-0000-4000-8000-000000000005','b2200000-0000-4000-8000-000000000002','admin');
+
+set local role authenticated;
 select set_config('request.jwt.claim.sub','b2200000-0000-4000-8000-000000000002',true);
 update public.channels set sign_messages=false where id='e5500000-0000-4000-8000-000000000005';
 do $test$
@@ -34,13 +41,6 @@ end;
 $test$;
 update public.channels set sign_messages=true where id='e5500000-0000-4000-8000-000000000005';
 
-insert into public.channel_members(channel_id,user_id,role)
-values
- ('e5500000-0000-4000-8000-000000000005','a1100000-0000-4000-8000-000000000001','owner'),
- ('f6600000-0000-4000-8000-000000000006','a1100000-0000-4000-8000-000000000001','owner'),
- ('e5500000-0000-4000-8000-000000000005','b2200000-0000-4000-8000-000000000002','admin');
-
-set local role authenticated;
 select set_config('request.jwt.claim.sub','c3300000-0000-4000-8000-000000000003',true);
 
 -- A subscriber can join a public channel as themselves.
