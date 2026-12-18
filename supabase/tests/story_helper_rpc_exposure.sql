@@ -37,14 +37,12 @@ begin
   from pg_policies
   where (schemaname = 'public' and tablename in
     ('stories','story_custom_audience','story_reactions','story_replies','story_views'))
-    and (coalesce(qual,'') like '%can_view_story%'
-      or coalesce(qual,'') like '%is_story_owner%'
-      or coalesce(with_check,'') like '%can_view_story%'
-      or coalesce(with_check,'') like '%is_story_owner%')
-    and (coalesce(qual,'') not like '%private.can_view_story%'
-      or coalesce(qual,'') not like '%private.is_story_owner%'
-      or coalesce(with_check,'') not like '%private.can_view_story%'
-      or coalesce(with_check,'') not like '%private.is_story_owner%');
+    and (
+      coalesce(qual,'') ~ '(^|[^.])can_view_story\\('
+      or coalesce(qual,'') ~ '(^|[^.])is_story_owner\\('
+      or coalesce(with_check,'') ~ '(^|[^.])can_view_story\\('
+      or coalesce(with_check,'') ~ '(^|[^.])is_story_owner\\('
+    );
   if policy_count <> 0 then
     raise exception 'A Story RLS policy still references a public helper';
   end if;
