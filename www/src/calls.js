@@ -40,7 +40,16 @@ function ensureCallUi() {
     byId('fh-call-camera').innerHTML = track?.enabled ? '<i class="fa-solid fa-video"></i>' : '<i class="fa-solid fa-video-slash"></i>';
   };
 }
-function showCall(state) { ensureCallUi(); byId('fh-call-state').textContent = state; byId('fh-call-overlay').classList.remove('hidden'); }
+function showCall(state) {
+  ensureCallUi();
+  byId('fh-call-state').textContent = state;
+  const videoMode = active?.type === 'video';
+  byId('fh-call-remote').classList.toggle('hidden', !videoMode);
+  byId('fh-call-local').classList.toggle('hidden', !videoMode);
+  byId('fh-call-audio').classList.toggle('hidden', videoMode);
+  byId('fh-call-camera').classList.toggle('hidden', !videoMode);
+  byId('fh-call-overlay').classList.remove('hidden');
+}
 function hideCall() { byId('fh-call-overlay')?.classList.add('hidden'); }
 async function publish(type, payload = {}) {
   if (!active) return;
@@ -168,24 +177,41 @@ export async function finishCall(status = 'ended') {
     await supabase.from('call_sessions').update({ status, ended_at: new Date().toISOString() }).eq('id', call.id);
   } finally { await cleanup(); }
 }
+async function handleIncomingCall(call, uid) {
+  if (!uid || call.callee_id !== uid || call.status !== 'ringing') return;
+  if (active) {
+    const { error } = await supabase.from('call_sessions').update({ status: 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
+    if (error) console.error('[FaceHUB] Could not decline busy incoming call:', error);
+    else await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
+    return;
+  }
+  const caller = (window.FaceHUB?.state?.chats || []).find(chat => chat.id === call.conversation_id)?.name || 'FaceHUB member';
+  const accept = window.confirm((caller || 'Someone') + ' is calling you. Answer ' + (call.call_type === 'video' ? 'video' : 'voice') + ' call?');
+  try {
+    if (accept) await answerCall(call.id, call.call_type);
+    else {
+      const { error: signalError } = await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
+      if (signalError) throw signalError;
+      const { error: updateError } = await supabase.from('call_sessions').update({ status: 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
+      if (updateError) throw updateError;
+    }
+  } catch (error) { notify(error.message || 'Could not answer call.'); }
+}
 export function watchIncomingCalls() {
   if (incomingChannel) supabase.removeChannel(incomingChannel);
-  incomingChannel = supabase.channel('fh-incoming-calls-' + (window.FaceHUB?.runtime?.session?.user?.id || 'none'))
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'call_sessions' }, async ({ new: call }) => {
-      const uid = window.FaceHUB?.runtime?.session?.user?.id;
-      if (!uid || call.callee_id !== uid || active) return;
-      const caller = (window.FaceHUB?.state?.chats || []).find(chat => chat.id === call.conversation_id)?.name || 'FaceHUB member';
-      const accept = window.confirm((caller || 'Someone') + ' is calling you. Answer ' + (call.call_type === 'video' ? 'video' : 'voice') + ' call?');
-      try {
-        if (accept) await answerCall(call.id, call.call_type);
-        else {
-          const { error: signalError } = await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
-          if (signalError) throw signalError;
-          const { error: updateError } = await supabase.from('call_sessions').update({ status: 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid);
-          if (updateError) throw updateError;
-        }
-      } catch (error) { notify(error.message || 'Could not answer call.'); }
-    }).subscribe();
+  const uid = window.FaceHUB?.runtime?.session?.user?.id;
+  if (!uid) return;
+  incomingChannel = supabase.channel('fh-incoming-calls-' + uid)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'call_sessions' }, ({ new: call }) => {
+      handleIncomingCall(call, uid).catch(error => console.error('[FaceHUB] Incoming call handling failed:', error));
+    }).subscribe(async status => {
+      if (status !== 'SUBSCRIBED') return;
+      // Recover calls that arrived while this app's WebView was reconnecting.
+      const { data, error } = await supabase.from('call_sessions').select('*')
+        .eq('callee_id', uid).eq('status', 'ringing').order('created_at', { ascending: true });
+      if (error) { console.error('[FaceHUB] Could not recover pending calls:', error); return; }
+      for (const call of data || []) await handleIncomingCall(call, uid);
+    });
 }
 export function stopWatchingIncomingCalls() { if (incomingChannel) supabase.removeChannel(incomingChannel); incomingChannel = null; }
 window.FaceHUB = window.FaceHUB || {};
