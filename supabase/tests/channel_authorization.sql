@@ -42,6 +42,15 @@ $test$;
 update public.channels set sign_messages=true where id='e5500000-0000-4000-8000-000000000005';
 
 select set_config('request.jwt.claim.sub','c3300000-0000-4000-8000-000000000003',true);
+-- Subscribers must not be able to change Channel signing settings.
+update public.channels set sign_messages=false where id='e5500000-0000-4000-8000-000000000005';
+do $test$
+begin
+  if (select sign_messages from public.channels where id='e5500000-0000-4000-8000-000000000005') is distinct from true then
+    raise exception 'Subscriber unexpectedly changed Channel signing settings';
+  end if;
+end;
+$test$;
 
 -- A subscriber can join a public channel as themselves.
 insert into public.channel_members(channel_id,user_id,role)
