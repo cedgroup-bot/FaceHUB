@@ -121,7 +121,7 @@ Deno.serve(async (request: Request) => {
       continue;
     }
 
-    const { error: completeError } = await admin
+    const { data: completedJob, error: completeError } = await admin
       .from("page_media_cleanup_jobs")
       .update({
         status: "complete",
@@ -140,7 +140,7 @@ Deno.serve(async (request: Request) => {
       // The storage removal is idempotent; stale-claim recovery can safely retry this row.
       failed += 1;
       bookkeepingFailures += 1;
-    } else if (completeError === null) {
+    } else if (completedJob) {
       // A newer worker may have reclaimed this row; a stale worker must not
       // overwrite its state or report its work as completed.
       completed += 1;
