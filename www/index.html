@@ -2036,7 +2036,11 @@
           <div class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-4 shadow-sm space-y-3">
             <h3 class="font-bold text-sm">Edit Page Info &amp; Roles</h3>
             <input id="pg-edit-name" value="${esc(pg.name)}" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
-            <input id="pg-edit-bio" value="${esc(pg.bio)}" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
+            <input id="pg-edit-bio" value="${esc(pg.bio)}" maxlength="1000" placeholder="Page description" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
+            <label class="block text-xs font-semibold">Category<input id="pg-edit-category" value="${esc(pg.category || 'Community')}" maxlength="60" class="mt-1 w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" /></label>
+            <label class="block text-xs font-semibold">Primary action<select id="pg-edit-cta" class="mt-1 w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs">${['Follow','Message','Learn More','Shop Now','Call Now'].map(value => `<option value="${value}" ${(pg.ctaType || 'Follow') === value ? 'selected' : ''}>${value}</option>`).join('')}</select></label>
+            <label class="block text-xs font-semibold">Action button label<input id="pg-edit-cta-label" value="${esc(pg.ctaLabel || '')}" maxlength="40" placeholder="Optional custom label" class="mt-1 w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" /></label>
+            <label class="block text-xs font-semibold">Action link<input id="pg-edit-cta-url" value="${esc(pg.ctaUrl || '')}" maxlength="500" placeholder="https://example.com, tel: or mailto:" class="mt-1 w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" /></label>
             <div class="flex items-center gap-2 text-xs">
               <span>Theme Color:</span>
               <input id="pg-edit-color" type="color" value="${pg.themeColor}" class="w-8 h-8 rounded cursor-pointer border-0" />
@@ -2675,9 +2679,15 @@
         const page = await window.FaceHUB.api.updatePageSettings(state.page.id, {
           name: document.getElementById('pg-edit-name').value.trim() || state.page.name,
           description: document.getElementById('pg-edit-bio').value.trim(),
+          category: document.getElementById('pg-edit-category').value.trim(),
+          ctaType: document.getElementById('pg-edit-cta').value,
+          ctaLabel: document.getElementById('pg-edit-cta-label').value.trim(),
+          ctaUrl: document.getElementById('pg-edit-cta-url').value.trim(),
           themeColor: document.getElementById('pg-edit-color').value
         });
         state.page.name = page.name; state.page.bio = page.description;
+        state.page.category = page.category; state.page.ctaType = page.cta_type;
+        state.page.ctaLabel = page.cta_label; state.page.ctaUrl = page.cta_url;
         state.page.themeColor = page.theme_color; renderPageView();
         showToast('Page settings saved online');
       } catch (error) { showToast(error.message || 'Could not save Page settings'); }
