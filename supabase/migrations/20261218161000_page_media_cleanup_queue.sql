@@ -13,6 +13,7 @@ create table if not exists public.page_media_cleanup_jobs (
   last_error text,
   created_at timestamptz not null default now(),
   claimed_at timestamptz,
+  claim_token uuid,
   completed_at timestamptz
 );
 
