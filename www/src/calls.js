@@ -7,7 +7,31 @@ let localStream = null;
 let remoteStream = null;
 let pendingIce = [];
 const handledIncomingCalls = new Set();
-const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
+const stunIceServers = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' }
+];
+
+async function loadRtcConfiguration() {
+  const { data, error } = await supabase.functions.invoke('messenger-turn-credentials');
+  if (error) {
+    // Keep calls usable where STUN works, but clearly report that relay fallback is unavailable.
+    console.warn('[FaceHUB] TURN credentials unavailable; this call may fail on restrictive networks:', error.message);
+    return { iceServers: stunIceServers };
+  }
+  const turnServers = Array.isArray(data?.iceServers)
+    ? data.iceServers.filter(server =>
+        server && server.urls &&
+        (typeof server.urls === 'string' || Array.isArray(server.urls)) &&
+        server.username && server.credential
+      )
+    : [];
+  if (!turnServers.length) {
+    console.warn('[FaceHUB] TURN service returned no relay servers; using STUN only.');
+    return { iceServers: stunIceServers };
+  }
+  return { iceServers: [...stunIceServers, ...turnServers], iceCandidatePoolSize: 4 };
+}
 const byId = id => document.getElementById(id);
 const notify = message => window.showToast?.(message) || console.info('[FaceHUB call]', message);
 
@@ -113,7 +137,7 @@ async function attachSignalListener() {
   for (const signal of existing || []) await handleSignal(signal);
 }
 async function createPeerConnection() {
-  const pc = new RTCPeerConnection(rtcConfig);
+  const pc = new RTCPeerConnection(await loadRtcConfiguration());
   active.pc = pc;
   remoteStream = new MediaStream();
   byId('fh-call-remote').srcObject = remoteStream;
