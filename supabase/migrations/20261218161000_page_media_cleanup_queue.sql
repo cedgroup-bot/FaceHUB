@@ -7,8 +7,9 @@ create table if not exists public.page_media_cleanup_jobs (
   storage_path text not null unique,
   requested_by uuid not null,
   status text not null default 'pending'
-    check (status in ('pending', 'processing', 'complete')),
+    check (status in ('pending', 'processing', 'complete', 'dead')),
   attempts integer not null default 0 check (attempts >= 0),
+  next_attempt_at timestamptz not null default now(),
   last_error text,
   created_at timestamptz not null default now(),
   claimed_at timestamptz,
@@ -86,6 +87,10 @@ begin
     set status = case
       when page_media_cleanup_jobs.status = 'complete' then 'complete'
       else 'pending'
+    end,
+    next_attempt_at = case
+      when page_media_cleanup_jobs.status = 'complete' then page_media_cleanup_jobs.next_attempt_at
+      else now()
     end
   returning id into job_id;
 
