@@ -10,7 +10,7 @@ declare
   identity_key text;
   duplicate_exists boolean;
 begin
-  identity_key := lower(regexp_replace(btrim(new.name), '\\s+', ' ', 'g'));
+  identity_key := lower(regexp_replace(btrim(new.name), '\s+', ' ', 'g'));
 
   perform pg_advisory_xact_lock(
     hashtextextended(tg_table_name || ':' || new.created_by::text || ':' || identity_key, 0)
@@ -21,14 +21,14 @@ begin
       select 1
       from public.pages p
       where p.created_by = new.created_by
-        and lower(regexp_replace(btrim(p.name), '\\s+', ' ', 'g')) = identity_key
+        and lower(regexp_replace(btrim(p.name), '\s+', ' ', 'g')) = identity_key
     ) into duplicate_exists;
   elsif tg_table_name = 'channels' then
     select exists (
       select 1
       from public.channels c
       where c.created_by = new.created_by
-        and lower(regexp_replace(btrim(c.name), '\\s+', ' ', 'g')) = identity_key
+        and lower(regexp_replace(btrim(c.name), '\s+', ' ', 'g')) = identity_key
     ) into duplicate_exists;
   else
     raise exception 'Unsupported social identity table: %', tg_table_name;
