@@ -2,13 +2,13 @@ name: FaceHUB Supabase Migration Tests
 
 on:
   pull_request:
-    branches: [main, feat/messenger-turn-relay]
+    branches: [main, feat/messenger-turn-relay, feat/friends-system]
     paths:
       - "supabase/**"
       - "www/**"
       - ".github/workflows/supabase-migrations.yml"
   push:
-    branches: [feat/page-post-reactions-comments, feat/page-post-sharing-reposts]
+    branches: [feat/page-post-reactions-comments, feat/page-post-sharing-reposts, feat/friends-system]
     paths:
       - "supabase/**"
       - "www/**"
