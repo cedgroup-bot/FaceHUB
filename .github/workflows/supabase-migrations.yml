@@ -95,6 +95,14 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/page_media_cleanup_queue.sql
 
+      - name: Run account-scoped profile About persistence tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/profile_about_persistence.sql
+
       - name: Run real concurrent Page media cleanup claim race
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
