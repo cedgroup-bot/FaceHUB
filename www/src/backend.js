@@ -663,28 +663,35 @@ export async function uploadPageBranding(pageId, file, kind = 'avatar') {
   const media = await uploadSocialMedia(user, 'page-branding', pageId, file);
   const field = kind === 'cover' ? 'cover_path' : 'avatar_path';
   const { error } = await supabase.from('pages').update({ [field]: media.path })
-    .eq('id', pageId).eq('created_by', user.id).select('id').single();
+    .eq('id', pageId).select('id').single();
   if (error) { await supabase.storage.from('facehub-media').remove([media.path]); throw error; }
   return await signedSocialMedia(media.path);
 }
 
 export async function setPagePostPinned(postId, pinned) {
-  const user = await currentFaceHubUser();
   const { data: post, error: findError } = await supabase.from('page_posts').select('page_id').eq('id', postId).maybeSingle();
   if (findError) throw findError;
   if (!post) throw new Error('Page post not found.');
   await requirePageRole(post.page_id, ['owner','admin','editor']);
-  const { error } = await supabase.from('page_posts').update({ pinned }).eq('id', postId);
+  if (pinned) {
+    const { error: clearError } = await supabase.from('page_posts').update({ pinned: false }).eq('page_id', post.page_id);
+    if (clearError) throw clearError;
+  }
+  const { error } = await supabase.from('page_posts').update({ pinned: !!pinned }).eq('id', postId).eq('page_id', post.page_id);
   if (error) throw error;
 }
 
 export async function deletePagePost(postId) {
-  const { data: post, error: findError } = await supabase.from('page_posts').select('page_id').eq('id', postId).maybeSingle();
+  const { data: post, error: findError } = await supabase.from('page_posts').select('id, page_id, media_path').eq('id', postId).maybeSingle();
   if (findError) throw findError;
   if (!post) throw new Error('Page post not found.');
   await requirePageRole(post.page_id, ['owner','admin','editor']);
-  const { error } = await supabase.from('page_posts').delete().eq('id', postId);
+  const { error } = await supabase.from('page_posts').delete().eq('id', postId).eq('page_id', post.page_id);
   if (error) throw error;
+  if (post.media_path) {
+    const { error: storageError } = await supabase.storage.from('facehub-media').remove([post.media_path]);
+    if (storageError) console.warn('[FaceHUB] Page post deleted but media cleanup failed:', storageError.message);
+  }
 }
 
 export async function followPage(pageId) {
