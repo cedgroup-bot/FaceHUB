@@ -55,6 +55,11 @@
     .fh-burst{position:absolute;font-size:34px;animation:fhBurst .85s ease-out forwards;pointer-events:none}
     @keyframes fhBurst{to{transform:translateY(-110px) scale(1.5);opacity:0}}
     .fh-story-gradient{background:linear-gradient(135deg,#1877f2,#6d28d9)}
+    /* Preserve native seeking while hiding distracting WebView timestamp/loading chrome. */
+    video::-webkit-media-controls-time-remaining-display,
+    video::-webkit-media-controls-current-time-display,
+    video::-webkit-media-controls-loading-panel { display:none !important; }
+    video { background:#000; }
 
   </style>
 </head>
@@ -704,6 +709,7 @@
     let globalQuery = '';
 
     function switchTab(tab) {
+      if (tab !== activeTab) pauseAllVideos();
       activeTab = tab;
       document.querySelectorAll('.tab-view').forEach(s => s.classList.add('hidden'));
       document.getElementById(`tab-${tab}`).classList.remove('hidden');
@@ -713,7 +719,6 @@
         btn.classList.toggle('text-gray-500', !isCurrent);
         btn.classList.toggle('dark:text-gray-400', !isCurrent);
       });
-      if (tab !== 'videos') pauseAllVideos();
       if (tab === 'feed') { syncProfileRefs(); renderStories(); renderFeed(); }
       if (tab === 'videos') renderVideos();
       if (tab === 'messenger') renderChatsList();
@@ -737,10 +742,26 @@
     }
 
     function pauseAllVideos() {
-      document.querySelectorAll('#video-feed-container video').forEach(v => {
-        try { v.pause(); } catch (e) {}
+      // Stop inline Feed, Page, profile, Story, and full-screen Video Feed playback.
+      document.querySelectorAll('video').forEach(v => {
+        try { v.pause(); v.muted = true; } catch (e) {}
+      });
+      videoMuted = true;
+      document.querySelectorAll('.fh-video-mute-icon').forEach(icon => {
+        icon.className = 'fh-video-mute-icon fa-solid fa-volume-xmark text-sm';
+      });
+      document.querySelectorAll('.fh-video-mute-btn').forEach(button => {
+        button.setAttribute('aria-label', 'Turn video sound on');
+        button.title = 'Turn sound on';
       });
     }
+
+    // Android WebView can keep media audio alive when the app is backgrounded.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) pauseAllVideos();
+    });
+    window.addEventListener('pagehide', pauseAllVideos);
+    window.addEventListener('blur', pauseAllVideos);
 
     // ==================== FEED & STORIES ====================
     let pendingFeedMedia = null;
@@ -1125,7 +1146,7 @@
       }
       cont.innerHTML = filtered.map(v => `
         <div class="snap-item relative w-full h-full bg-black flex items-center justify-center overflow-hidden">
-          <video data-vid="${v.id}" src="${v.url}" ${videoMuted ? 'muted' : ''} loop playsinline ${dataSaverMode ? 'controls' : ''} class="w-full h-full object-cover"></video>
+          <video data-vid="${v.id}" src="${v.url}" ${videoMuted ? 'muted' : ''} loop playsinline controls preload="metadata" class="w-full h-full object-cover"></video>
           <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30"></div>
           <!-- Bottom Info -->
           <div class="absolute bottom-16 left-3 right-16 text-white space-y-1.5 z-10">
@@ -1158,8 +1179,8 @@
               <div class="w-10 h-10 rounded-full bg-black/45 backdrop-blur flex items-center justify-center"><i class="fa-solid fa-share text-base"></i></div>
               <span class="text-[10px] font-bold">${v.shares || 0}</span>
             </button>
-            <button onclick="toggleVideoMute()" class="w-10 h-10 rounded-full bg-black/45 backdrop-blur flex items-center justify-center">
-              <i class="fa-solid ${videoMuted ? 'fa-volume-xmark' : 'fa-volume-high'} text-sm"></i>
+            <button type="button" onclick="toggleVideoMute()" aria-label="${videoMuted ? 'Turn video sound on' : 'Mute video'}" title="${videoMuted ? 'Turn sound on' : 'Mute sound'}" class="fh-video-mute-btn w-10 h-10 rounded-full bg-black/45 backdrop-blur flex items-center justify-center">
+              <i class="fh-video-mute-icon fa-solid ${videoMuted ? 'fa-volume-xmark' : 'fa-volume-high'} text-sm"></i>
             </button>
           </div>
         </div>`).join('');
@@ -1180,8 +1201,24 @@
 
     function toggleVideoMute() {
       videoMuted = !videoMuted;
-      document.querySelectorAll('#video-feed-container video').forEach(v => v.muted = videoMuted);
-      renderVideos();
+      document.querySelectorAll('video').forEach(v => {
+        v.muted = videoMuted;
+        if (!videoMuted && activeTab === 'videos') {
+          // Keep play() within the user's tap gesture for Android WebView audio policy.
+          const rect = v.getBoundingClientRect();
+          if (rect.bottom > 0 && rect.top < window.innerHeight) {
+            const attempt = v.play();
+            if (attempt && typeof attempt.catch === 'function') attempt.catch(() => {});
+          }
+        }
+      });
+      document.querySelectorAll('.fh-video-mute-icon').forEach(icon => {
+        icon.className = 'fh-video-mute-icon fa-solid ' + (videoMuted ? 'fa-volume-xmark' : 'fa-volume-high') + ' text-sm';
+      });
+      document.querySelectorAll('.fh-video-mute-btn').forEach(button => {
+        button.setAttribute('aria-label', videoMuted ? 'Turn video sound on' : 'Mute video');
+        button.title = videoMuted ? 'Turn sound on' : 'Mute sound';
+      });
     }
 
     async function toggleLikeVideo(id) {
