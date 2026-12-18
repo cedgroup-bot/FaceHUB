@@ -108,7 +108,7 @@ begin
   if v_user_id is null then
     raise exception 'Authentication required' using errcode = '28000';
   end if;
-  if p_reaction not in ('like','love','care','haha','wow','sad','angry') then
+  if p_reaction is null or p_reaction not in ('like','love','care','haha','wow','sad','angry') then
     raise exception 'Unsupported reaction' using errcode = '22023';
   end if;
 
@@ -160,5 +160,55 @@ revoke all on function public.set_page_post_reaction(uuid,text) from public, ano
 revoke all on function public.add_page_post_comment(uuid,text) from public, anon;
 grant execute on function public.set_page_post_reaction(uuid,text) to authenticated;
 grant execute on function public.add_page_post_comment(uuid,text) to authenticated;
+
+
+-- Keep comment edit timestamps accurate and calculate dashboard engagement in SQL.
+create or replace function public.set_page_post_comment_updated_at()
+returns trigger
+language plpgsql
+security invoker
+set search_path = pg_catalog, public
+as $
+begin
+  new.updated_at := now();
+  return new;
+end;
+$;
+
+drop trigger if exists page_post_comments_set_updated_at on public.page_post_comments;
+create trigger page_post_comments_set_updated_at
+before update on public.page_post_comments
+for each row execute function public.set_page_post_comment_updated_at();
+
+create or replace function public.get_page_post_engagement_summary(p_post_ids uuid[])
+returns table (
+  post_id uuid,
+  reaction_count bigint,
+  comment_count bigint,
+  my_reaction text
+)
+language plpgsql
+security invoker
+set search_path = pg_catalog, public
+as $
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required' using errcode = '28000';
+  end if;
+
+  return query
+  select
+    p.id,
+    (select count(*) from public.page_post_reactions r where r.post_id = p.id),
+    (select count(*) from public.page_post_comments c where c.post_id = p.id),
+    (select r.reaction from public.page_post_reactions r
+      where r.post_id = p.id and r.user_id = auth.uid())
+  from unnest(coalesce(p_post_ids, '{}'::uuid[])) requested(post_id)
+  join public.page_posts p on p.id = requested.post_id;
+end;
+$;
+
+revoke all on function public.get_page_post_engagement_summary(uuid[]) from public, anon;
+grant execute on function public.get_page_post_engagement_summary(uuid[]) to authenticated;
 
 commit;
