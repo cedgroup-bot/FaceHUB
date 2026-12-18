@@ -1625,8 +1625,9 @@ export async function sendFriendRequest(targetUserId) {
     .or('requester_id.eq.' + userId + ',recipient_id.eq.' + userId);
   if (error) throw error;
   const existing = (related || []).find(r =>
-    (r.requester_id === userId && r.recipient_id === targetUserId) ||
-    (r.requester_id === targetUserId && r.recipient_id === userId));
+    ['pending','accepted'].includes(r.status) &&
+    ((r.requester_id === userId && r.recipient_id === targetUserId) ||
+     (r.requester_id === targetUserId && r.recipient_id === userId)));
   if (existing?.status === 'accepted') throw new Error('You are already friends.');
   if (existing?.status === 'pending') {
     if (existing.recipient_id === userId) {
