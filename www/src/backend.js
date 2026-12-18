@@ -9,6 +9,18 @@ export const supabase = createClient(config.supabaseUrl, config.supabasePublisha
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
 
+// Coalesce overlapping create taps/retries from the same signed-in account.
+// The lock is released after completion so a later intentional creation remains possible.
+const inFlightSocialCreations = new Map();
+function runSocialCreationOnce(key, operation) {
+  if (inFlightSocialCreations.has(key)) return inFlightSocialCreations.get(key);
+  const pending = Promise.resolve().then(operation).finally(() => {
+    if (inFlightSocialCreations.get(key) === pending) inFlightSocialCreations.delete(key);
+  });
+  inFlightSocialCreations.set(key, pending);
+  return pending;
+}
+
 export async function getSession() {
   const { data, error } = await supabase.auth.getSession();
   if (error) throw error;
@@ -663,16 +675,18 @@ export async function createPage(name, description = '', options = {}) {
   if (ctaUrl && !/^(https:\/\/|tel:|mailto:)/i.test(ctaUrl)) {
     throw new Error('CTA link must start with https://, tel:, or mailto:.');
   }
-  const { data: page, error } = await supabase.from('pages').insert({
-    created_by: user.id, name: cleanName, description: String(description || '').trim(),
-    category, cta_type: ctaType, cta_label: ctaLabel, cta_url: ctaUrl
-  }).select('id').single();
-  if (error) throw error;
-  const member = await supabase.from('page_members').insert({ page_id: page.id, user_id: user.id, role: 'owner' });
-  if (member.error) { await supabase.from('pages').delete().eq('id', page.id); throw member.error; }
-  return page.id;
+  const requestKey = 'page:' + user.id + ':' + JSON.stringify([cleanName, String(description || '').trim(), category, ctaType, ctaLabel, ctaUrl]);
+  return runSocialCreationOnce(requestKey, async () => {
+    const { data: page, error } = await supabase.from('pages').insert({
+      created_by: user.id, name: cleanName, description: String(description || '').trim(),
+      category, cta_type: ctaType, cta_label: ctaLabel, cta_url: ctaUrl
+    }).select('id').single();
+    if (error) throw error;
+    const member = await supabase.from('page_members').insert({ page_id: page.id, user_id: user.id, role: 'owner' });
+    if (member.error) { await supabase.from('pages').delete().eq('id', page.id); throw member.error; }
+    return page.id;
+  });
 }
-
 async function loadPagePostRepostCounts(postIds) {
   if (!postIds?.length) return new Map();
   const { data, error } = await supabase.rpc('get_page_post_repost_counts', {
@@ -1142,16 +1156,22 @@ export async function createChannel(name, description = '', isPublic = true) {
   const user = await currentFaceHubUser();
   const cleanName = String(name || '').trim();
   if (cleanName.length < 2 || cleanName.length > 100) throw new Error('Channel name must be 2–100 characters.');
-  const { data: channel, error } = await supabase.from('channels').insert({ created_by: user.id, name: cleanName, description: String(description || '').trim(), is_public: !!isPublic }).select('id').single();
-  if (error) throw error;
-  const handle = `fh_${channel.id.replace(/-/g, '').slice(0, 12)}`;
-  const updated = await supabase.from('channels').update({ handle }).eq('id', channel.id);
-  if (updated.error) { await supabase.from('channels').delete().eq('id', channel.id); throw updated.error; }
-  const member = await supabase.from('channel_members').insert({ channel_id: channel.id, user_id: user.id, role: 'owner' });
-  if (member.error) { await supabase.from('channels').delete().eq('id', channel.id); throw member.error; }
-  return channel.id;
+  const cleanDescription = String(description || '').trim();
+  const publicFlag = !!isPublic;
+  const requestKey = 'channel:' + user.id + ':' + JSON.stringify([cleanName, cleanDescription, publicFlag]);
+  return runSocialCreationOnce(requestKey, async () => {
+    const { data: channel, error } = await supabase.from('channels').insert({
+      created_by: user.id, name: cleanName, description: cleanDescription, is_public: publicFlag
+    }).select('id').single();
+    if (error) throw error;
+    const handle = `fh_${channel.id.replace(/-/g, '').slice(0, 12)}`;
+    const updated = await supabase.from('channels').update({ handle }).eq('id', channel.id);
+    if (updated.error) { await supabase.from('channels').delete().eq('id', channel.id); throw updated.error; }
+    const member = await supabase.from('channel_members').insert({ channel_id: channel.id, user_id: user.id, role: 'owner' });
+    if (member.error) { await supabase.from('channels').delete().eq('id', channel.id); throw member.error; }
+    return channel.id;
+  });
 }
-
 export async function loadChannelDashboard(channelId = null) {
   const user = await currentFaceHubUser();
   const { data: ownedChannels, error: listError } = await supabase.from('channels').select('id, name').eq('created_by', user.id).order('created_at', { ascending: true });

@@ -2103,12 +2103,19 @@
       showToast(`Page ${pendingPageMedia.type} attached`);
       event.target.value = '';
     }
+    let pageCreationPending = false;
     async function createAnotherPage() {
-      const name = prompt('Name your new Page:');
-      if (name === null) return;
-      const description = prompt('Add a short Page description (optional):') || '';
-      try { const id = await window.FaceHUB.api.createPage(name, description); await refreshPageDashboard(id); showToast('Your new Page is ready!'); }
-      catch (error) { showToast(error.message || 'Could not create Page'); }
+      if (pageCreationPending) return;
+      pageCreationPending = true;
+      try {
+        const name = prompt('Name your new Page:');
+        if (name === null) return;
+        const description = prompt('Add a short Page description (optional):') || '';
+        const id = await window.FaceHUB.api.createPage(name, description);
+        await refreshPageDashboard(id);
+        showToast('Your new Page is ready!');
+      } catch (error) { showToast(error.message || 'Could not create Page'); }
+      finally { pageCreationPending = false; }
     }
     async function addPageAdmin() {
       const userId = prompt('Enter the FaceHUB account ID of the person you want to add as a Page admin:');
