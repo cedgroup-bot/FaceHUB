@@ -107,6 +107,20 @@ begin
       raise insufficient_privilege using message = 'Invalid call status transition for this participant';
     end if;
   end if;
+  if new.answered_at is distinct from old.answered_at
+     and not (actor = old.callee_id and old.status = 'ringing'
+              and new.status = 'accepted' and old.answered_at is null
+              and new.answered_at is not null) then
+    raise insufficient_privilege using message = 'Only the callee may timestamp call acceptance';
+  end if;
+  if new.ended_at is distinct from old.ended_at
+     and not (new.status in ('declined','missed','ended','failed')
+              and old.status in ('ringing','accepted')
+              and new.ended_at is not null and old.ended_at is null
+              and ((new.status in ('declined','missed') and actor = old.callee_id)
+                   or (new.status in ('ended','failed') and actor in (old.caller_id,old.callee_id)))) then
+    raise insufficient_privilege using message = 'Only an authorized terminal transition may timestamp call end';
+  end if;
   return new;
 end;
 $$;
