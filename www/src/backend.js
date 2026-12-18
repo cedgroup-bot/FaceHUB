@@ -874,8 +874,8 @@ export async function createPagePost(pageId, body, file = null) {
         }
         try {
           const cleanup = await retryPageMediaCleanup();
-          if (cleanup.failed > 0) {
-            throw new Error('The cleanup worker could not remove every queued file.');
+          if (cleanup.failed > 0 || cleanup.remaining > 0) {
+            throw new Error('Some uploaded media cleanup jobs remain queued for retry.');
           }
         } catch (workerError) {
           throw new Error(
@@ -984,8 +984,8 @@ export async function deletePagePost(postId) {
   if (post.media_path) {
     try {
       const cleanup = await retryPageMediaCleanup();
-      if (cleanup.failed > 0) {
-        throw new Error('One or more queued media files could not be removed yet.');
+      if (cleanup.failed > 0 || cleanup.remaining > 0) {
+        throw new Error('Some Page media cleanup jobs remain queued for retry.');
       }
     } catch (cleanupError) {
       throw new Error(
