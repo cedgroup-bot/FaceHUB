@@ -19,7 +19,7 @@ create table if not exists public.call_signals (
   call_id uuid not null references public.call_sessions(id) on delete cascade,
   sender_id uuid not null references auth.users(id) on delete cascade,
   signal_type text not null check (signal_type in ('offer','answer','ice','decline','end')),
-  payload jsonb not null default '{}'::jsonb,
+  payload jsonb not null default '{}'::jsonb check (pg_column_size(payload) <= 65536),
   created_at timestamptz not null default now()
 );
 create index if not exists call_signals_call_recent_idx on public.call_signals(call_id, id);
@@ -32,6 +32,14 @@ drop policy if exists call_sessions_insert_member_caller on public.call_sessions
 create policy call_sessions_insert_member_caller on public.call_sessions for insert to authenticated
 with check (
   caller_id = (select auth.uid())
+  and exists (
+    select 1 from public.conversations c
+    where c.id = call_sessions.conversation_id and c.kind = 'direct'
+  )
+  and (
+    select count(*) from public.conversation_members cm
+    where cm.conversation_id = call_sessions.conversation_id
+  ) = 2
   and exists (
     select 1 from public.conversation_members a
     join public.conversation_members b on b.conversation_id = a.conversation_id
@@ -60,7 +68,9 @@ with check (
       and c.status in ('ringing','accepted')
   )
 );
-grant select, insert, update on public.call_sessions to authenticated;
+revoke update on public.call_sessions from authenticated;
+grant select, insert on public.call_sessions to authenticated;
+grant update (status, answered_at, ended_at) on public.call_sessions to authenticated;
 grant select, insert on public.call_signals to authenticated;
 grant usage, select on sequence public.call_signals_id_seq to authenticated;
 do $$ begin
