@@ -171,3 +171,28 @@ drop trigger if exists facehub_validate_call_signal on public.call_signals;
 create trigger facehub_validate_call_signal
 before insert on public.call_signals
 for each row execute function public.facehub_validate_call_signal();
+
+
+-- A call must enter the lifecycle through an authenticated caller-created ringing row.
+create or replace function public.facehub_validate_call_session_insert()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare actor uuid := auth.uid();
+begin
+  if actor is null or new.caller_id is distinct from actor then
+    raise insufficient_privilege using message = 'Only the authenticated caller may create a call';
+  end if;
+  if new.status is distinct from 'ringing'
+     or new.answered_at is not null
+     or new.ended_at is not null then
+    raise insufficient_privilege using message = 'New calls must start ringing without lifecycle timestamps';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists facehub_validate_call_session_insert on public.call_sessions;
+create trigger facehub_validate_call_session_insert
+before insert on public.call_sessions
+for each row execute function public.facehub_validate_call_session_insert();
