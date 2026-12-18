@@ -920,9 +920,11 @@ export async function updatePagePost(postId, body) {
 }
 
 export async function setPagePostPinned(postId, pinned) {
-  const { error } = await supabase.from('page_posts').update({ pinned })
-    .eq('id', postId);
+  const { data, error } = await supabase.from('page_posts').update({ pinned })
+    .eq('id', postId).select('id').maybeSingle();
   if (error) throw error;
+  if (!data) throw new Error('Page post not found or you do not have permission to change its pin.');
+  return data;
 }
 
 export async function deletePagePost(postId) {
@@ -1144,6 +1146,9 @@ export async function updatePagePostComment(commentId, body) {
 }
 
 export async function deletePagePostComment(commentId) {
-  const { error } = await supabase.from('page_post_comments').delete().eq('id', commentId);
+  const { data, error } = await supabase.from('page_post_comments').delete()
+    .eq('id', commentId).select('id').maybeSingle();
   if (error) throw error;
+  if (!data) throw new Error('Comment not found or you do not have permission to delete it.');
+  return data;
 }
