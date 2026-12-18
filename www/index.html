@@ -1669,8 +1669,8 @@
             </div>
             <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder space-y-1.5">
               <p class="text-xs font-bold">Page Admins &amp; Roles</p>
-              ${pg.roles.map(r => `<div class="flex justify-between text-xs"><span>${esc(r.name)}</span><span class="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-[10px] font-bold">${esc(r.role)}</span></div>`).join('')}
-              ${canPublish ? `<button onclick="addPageAdmin()" class="w-full mt-2 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold"><i class="fa-solid fa-user-plus mr-1"></i>Add Page Admin</button><p class="text-[10px] text-gray-500">Enter the invited person's FaceHUB account ID. New admins can publish for free.</p>` : ''}
+              ${pg.roles.map(r => `<div class="flex items-center justify-between gap-2 text-xs py-1.5"><div class="min-w-0"><div class="font-semibold truncate">${esc(r.name)}</div><div class="text-[10px] text-gray-500">${esc(r.role)}</div></div>${pg.role === 'owner' && r.role === 'admin' ? `<button onclick="removePageAdmin('${r.userId}')" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-600 text-[10px] font-bold"><i class="fa-solid fa-user-minus mr-1"></i>Remove</button>` : ''}</div>`).join('')}
+              ${canPublish ? `<button onclick="addPageAdmin()" class="w-full mt-2 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold"><i class="fa-solid fa-user-plus mr-1"></i>Add Page Admin</button><p class="text-[10px] text-gray-500">Add another FaceHUB account by its user ID. Page admins can publish for free. Only the Page owner can remove admins.</p>` : ''}
             </div>
           </div>`;
       }
@@ -1718,6 +1718,18 @@
         await refreshPageDashboard(state.page.id);
         showToast('Page admin added. They can now publish for free.');
       } catch (error) { showToast(error.message || 'Could not add Page admin'); }
+    }
+
+    async function removePageAdmin(userId) {
+      if (state.page?.role !== 'owner') return showToast('Only the Page owner can remove an admin.');
+      const member = state.page.roles.find(item => item.userId === userId && item.role === 'admin');
+      if (!member) return showToast('Page admin not found.');
+      if (!confirm(`Remove ${member.name} as a Page admin? They will lose Page publishing access.`)) return;
+      try {
+        await window.FaceHUB.api.removePageAdmin(state.page.id, userId);
+        await refreshPageDashboard(state.page.id);
+        showToast('Page admin access removed.');
+      } catch (error) { showToast(error.message || 'Could not remove Page admin'); }
     }
 
     async function createAnotherChannel() {
