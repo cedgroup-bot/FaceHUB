@@ -45,10 +45,10 @@ jobs:
           const fs = require('fs');
           const html = fs.readFileSync('www/index.html', 'utf8');
           let checked = 0;
-          for (const match of html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)) {
+          for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
             const attributes = match[1] || '';
-            if (/\\bsrc\\s*=/.test(attributes)) continue;
-            if (/\\btype\\s*=\\s*["']application\\//i.test(attributes)) continue;
+            if (/\bsrc\s*=/.test(attributes)) continue;
+            if (/\btype\s*=\s*["']application\\//i.test(attributes)) continue;
             if (!match[2].trim()) continue;
             new Function(match[2]);
             checked++;
@@ -134,7 +134,7 @@ jobs:
             ['android:windowBackground', '#0755DF'],
             ['android:colorBackground', '#0755DF']
           ]) {
-            const itemPattern = new RegExp('<item name="' + name + '">[\\s\\S]*?<\\/item>');
+            const itemPattern = new RegExp('<item name="' + name + '">[\s\S]*?<\\/item>');
             const item = '        <item name="' + name + '">' + value + '</item>';
             appStyle = itemPattern.test(appStyle)
               ? appStyle.replace(itemPattern, item)
