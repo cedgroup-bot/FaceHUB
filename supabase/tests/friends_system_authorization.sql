@@ -95,6 +95,7 @@ end;
 $test$;
 
 -- A recipient can undo an acceptance only during the short undo window.
+select set_config('request.jwt.claim.sub','b2200000-0000-4000-8000-000000000202',true);
 update public.friend_requests set status='pending'
 where requester_id='a1100000-0000-4000-8000-000000000101'
   and recipient_id='b2200000-0000-4000-8000-000000000202'
