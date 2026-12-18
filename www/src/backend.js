@@ -546,7 +546,7 @@ export async function loadPageDashboard(pageId = null) {
     return { id: null, ownedPages: ownedPages || [], name: '', bio: '', themeColor: '#1877F2', followers: 0, reach: [], roles: [], posts: [], isFollowing: false };
   }
   const [{ data: posts, error: postsError }, { data: membership, error: membershipError }, { data: followed, error: followedError }] = await Promise.all([
-    supabase.from('page_posts').select('id, body, media_path, media_type, pinned, created_at, page_post_reactions(user_id, reaction), page_post_comments(id)')
+    supabase.from('page_posts').select('id, body, media_path, media_type, pinned, created_at')
       .eq('page_id', page.id).order('created_at', { ascending: false }).limit(50),
     supabase.from('page_members').select('role').eq('page_id', page.id).eq('user_id', user.id).maybeSingle(),
     supabase.from('page_followers').select('page_id').eq('page_id', page.id).eq('user_id', user.id).maybeSingle()
@@ -554,15 +554,21 @@ export async function loadPageDashboard(pageId = null) {
   if (postsError) throw postsError;
   if (membershipError) throw membershipError;
   if (followedError) throw followedError;
+  const postIds = (posts || []).map(post => post.id);
+  const { data: engagementRows, error: engagementError } = postIds.length
+    ? await supabase.rpc('get_page_post_engagement_summary', { p_post_ids: postIds })
+    : { data: [], error: null };
+  if (engagementError) throw engagementError;
+  const engagementByPostId = new Map((engagementRows || []).map(row => [row.post_id, row]));
   if (!membership) {
     const added = await supabase.from('page_members').insert({ page_id: page.id, user_id: user.id, role: 'owner' });
     if (added.error && added.error.code !== '23505') throw added.error;
   }
   const mappedPosts = await Promise.all((posts || []).map(async post => ({
     id: post.id, text: post.body, pinned: post.pinned,
-    reactionCount: (post.page_post_reactions || []).length,
-    myReaction: (post.page_post_reactions || []).find(item => item.user_id === user.id)?.reaction || null,
-    commentCount: (post.page_post_comments || []).length,
+    reactionCount: Number(engagementByPostId.get(post.id)?.reaction_count || 0),
+    myReaction: engagementByPostId.get(post.id)?.my_reaction || null,
+    commentCount: Number(engagementByPostId.get(post.id)?.comment_count || 0),
     time: new Date(post.created_at).toLocaleString(), reposts: 0, bookmarked: false,
     media: post.media_path ? {
       type: post.media_type, url: await signedSocialMedia(post.media_path), storagePath: post.media_path
