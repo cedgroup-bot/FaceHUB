@@ -912,7 +912,7 @@
     function pauseStoryPlayback(){if(storyPaused)return;storyPaused=true;const v=document.getElementById('fh-story-video');if(v){v.pause();}else{if(storyDeadline)storyRemaining=Math.max(0,storyDeadline-Date.now());clearTimeout(storyTimeout);}document.getElementById('story-pause-icon').className='fa-solid fa-play';}
     function resumeStoryPlayback(){if(!storyPaused)return;const v=document.getElementById('fh-story-video');if(v){storyPaused=false;v.play().catch(()=>{storyPaused=true;document.getElementById('story-pause-icon').className='fa-solid fa-play';});}else{storyPaused=false;scheduleStoryAdvance();}document.getElementById('story-pause-icon').className='fa-solid fa-pause';}
     function storyPointerDown(e){if(e.target.closest('video,button,input'))return;storyDidHold=false;clearTimeout(storyHoldTimer);storyHoldTimer=setTimeout(()=>{storyDidHold=true;pauseStoryPlayback();},220);}
-    function storyPointerUp(e){if(e?.target?.closest('video,button,input'))return;clearTimeout(storyHoldTimer);if(storyDidHold){storyDidHold=false;resumeStoryPlayback();}}
+    function storyPointerUp(e){if(e?.target?.closest('video,button,input'))return;clearTimeout(storyHoldTimer);if(storyDidHold)resumeStoryPlayback();}
     function storyPointerCancel(){clearTimeout(storyHoldTimer);if(storyDidHold){storyDidHold=false;resumeStoryPlayback();}}
     function toggleStoryPause(){if(storyPaused)resumeStoryPlayback();else pauseStoryPlayback();}
     function toggleStoryMute(){const v=document.getElementById('fh-story-video');if(!v)return;v.muted=!v.muted;document.getElementById('story-mute-icon').className=v.muted?'fa-solid fa-volume-xmark':'fa-solid fa-volume-high';}
