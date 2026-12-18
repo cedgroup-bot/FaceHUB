@@ -1013,7 +1013,7 @@
         '<div class="min-w-0 flex-1"><p class="text-sm font-bold leading-tight truncate">' + author + '</p>' +
         '<p class="text-[11px] text-gray-500 dark:text-gray-400">' + time + ' · <i class="fa-solid fa-flag text-blue-500"></i> Page</p></div>' +
         '<span class="text-[10px] font-semibold text-blue-600 bg-blue-50 dark:bg-blue-900/20 px-2 py-1 rounded-full">Page post</span></div>' +
-        body + media + '<button onclick="openMenuSub(\\'page\\')" class="w-full pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs font-bold text-fh-blue text-left">View Page</button></article>';
+        body + media + '<button onclick="openPageFromFeed(' + JSON.stringify(p.authorPageId) + ')" class="w-full pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs font-bold text-fh-blue text-left">View Page</button></article>';
     }
 
     function renderFeed() {
@@ -1656,6 +1656,17 @@
       modal.classList.remove('hidden');
     }
     function closeIdentitySwitcher() { document.getElementById('identity-switcher-modal')?.classList.add('hidden'); }
+    async function openPageFromFeed(pageId) {
+      try {
+        const page = await window.FaceHUB.api.loadPageDashboard(pageId);
+        if (!page?.id) throw new Error('This Page is unavailable.');
+        state.page = page;
+        activeIdentity = { type: 'page', pageId: page.id, pageName: page.name };
+        saveActiveIdentity();
+        renderActiveIdentity();
+        openMenuSub('page');
+      } catch (error) { showToast(error.message || 'Could not open Page'); }
+    }
     function selectProfileIdentity() {
       activeIdentity = { type: 'profile', pageId: null, pageName: '' };
       saveActiveIdentity(); renderActiveIdentity(); closeIdentitySwitcher();
@@ -1685,7 +1696,7 @@
       document.getElementById(`menu-sub-${sub}`).classList.remove('hidden');
       if (sub === 'profile') { if (opt) profileTab = opt; renderProfileView(); }
       if (sub === 'notif') renderNotifView();
-      if (sub === 'page') { renderPageView(); refreshPageDashboard().catch(error => showToast(error.message || 'Pages are not ready yet')); }
+      if (sub === 'page') { renderPageView(); refreshPageDashboard(activeIdentity.type === 'page' ? activeIdentity.pageId : undefined).catch(error => showToast(error.message || 'Pages are not ready yet')); }
       if (sub === 'channel') { renderChannelView(); refreshChannelDashboard().catch(error => showToast(error.message || 'Channels are not ready yet')); }
     }
 
@@ -2505,7 +2516,7 @@
         ...post,
         isOwn: post.isOwn === true
       }));
-      state.videos = state.posts.filter(post => post.media?.type === 'video').map(post => ({
+      state.videos = state.posts.filter(post => !post.isPagePost && post.media?.type === 'video').map(post => ({
         id: post.id, author: post.author, avatar: post.avatar, caption: post.text,
         category: 'Lifestyle', url: post.media.url, authorId: post.authorId, likes: post.likes, liked: post.liked,
         shares: post.shares, reposts: post.reposts, bookmarked: post.bookmarked,
