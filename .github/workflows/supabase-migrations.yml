@@ -53,7 +53,7 @@ jobs:
           docker version
 
       - name: Start isolated local Supabase stack
-        run: supabase start -x studio,inbucket,edge-runtime,logflare,vector,analytics
+        run: supabase start -x studio,mailpit,edge-runtime,logflare,vector,supavisor
 
       - name: Rebuild local database from every migration
         run: supabase db reset --local --no-seed
@@ -94,6 +94,14 @@ jobs:
           set -euo pipefail
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/page_media_cleanup_queue.sql
+
+      - name: Run account-scoped profile About persistence tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/profile_about_persistence.sql
 
       - name: Run real concurrent Page media cleanup claim race
         env:
