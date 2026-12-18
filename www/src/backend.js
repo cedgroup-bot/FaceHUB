@@ -793,7 +793,7 @@ export async function uploadPageBranding(pageId, file, kind = 'avatar') {
   const media = await uploadSocialMedia(user, 'page-branding', pageId, file);
   const field = kind === 'cover' ? 'cover_path' : 'avatar_path';
   const { error } = await supabase.from('pages').update({ [field]: media.path })
-    .eq('id', pageId).eq('created_by', user.id).select('id').single();
+    .eq('id', pageId).select('id').single();
   if (error) { await supabase.storage.from('facehub-media').remove([media.path]); throw error; }
   return await signedSocialMedia(media.path);
 }
