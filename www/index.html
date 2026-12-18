@@ -1594,10 +1594,47 @@
     }
 
     // ---- PAGE VIEW (Facebook-style Admin) ----
+    let publicPageSearchResults = [];
+    let publicPageSearchToken = 0;
+    let publicPageSearchText = '';
+
+    async function searchPagesForVisitors(value) {
+      publicPageSearchText = String(value || '');
+      const term = publicPageSearchText.trim();
+      const token = ++publicPageSearchToken;
+      if (term.length < 2) {
+        publicPageSearchResults = [];
+        renderPageView();
+        return;
+      }
+      try {
+        const results = await window.FaceHUB.api.searchPublicPages(term);
+        if (token !== publicPageSearchToken || term !== publicPageSearchText.trim()) return;
+        publicPageSearchResults = results;
+        renderPageView();
+      } catch (error) {
+        if (token === publicPageSearchToken) showToast(error.message || 'Page search failed');
+      }
+    }
+
+    function renderPublicPageSearch() {
+      return `
+        <section class="mx-3 mt-3 rounded-2xl bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2.5">
+          <div><h3 class="font-extrabold text-sm">Discover Pages</h3><p class="text-[11px] text-gray-500">Find creators, communities and businesses to follow.</p></div>
+          <input value="${esc(publicPageSearchText)}" oninput="searchPagesForVisitors(this.value)" placeholder="Search Page names…" class="w-full rounded-xl bg-gray-100 dark:bg-gray-800 px-3 py-2.5 text-xs focus:outline-none" />
+          ${publicPageSearchText.trim().length < 2 ? '<p class="text-[11px] text-gray-400">Enter at least 2 characters to search.</p>' : publicPageSearchResults.length ? publicPageSearchResults.map(page => `
+            <div class="flex items-center gap-2.5 py-2 border-t border-gray-100 dark:border-fh-darkBorder">
+              <div class="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0" style="background:${esc(page.themeColor)}"><i class="fa-solid fa-flag"></i></div>
+              <div class="min-w-0 flex-1"><p class="font-bold text-xs truncate">${esc(page.name)}</p><p class="text-[10px] text-gray-500 truncate">${esc(page.description || 'FaceHUB Page')} · ${page.followers.toLocaleString()} followers</p></div>
+              <button onclick="openPublicPage('${page.id}')" class="px-3 py-1.5 rounded-lg bg-fh-blue text-white text-[10px] font-bold">View</button>
+            </div>`).join('') : '<p class="text-[11px] text-gray-500 py-2">No Pages found.</p>'}
+        </section>`;
+    }
+
     function renderPageView() {
       const pg = state.page;
       if (!pg.id) {
-        document.getElementById('menu-sub-page').innerHTML = `${subHeader('Pages')}<div class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-6 text-center space-y-3"><p class="font-bold text-sm">No Pages yet</p><p class="text-xs text-gray-500">Create your first Page to publish as a creator or business.</p><button onclick="createAnotherPage()" class="px-4 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">Create Page</button></div>`;
+        document.getElementById('menu-sub-page').innerHTML = `${subHeader('Pages')}${renderPublicPageSearch()}<div class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-6 text-center space-y-3"><p class="font-bold text-sm">No Pages yet</p><p class="text-xs text-gray-500">Create your first Page to publish as a creator or business.</p><button onclick="createAnotherPage()" class="px-4 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">Create Page</button></div>`;
         return;
       }
       const canPublish = ['owner','admin'].includes(pg.role);
@@ -1677,6 +1714,7 @@
 
       document.getElementById('menu-sub-page').innerHTML = `
         ${subHeader('Page Dashboard')}
+        ${renderPublicPageSearch()}
         <div class="flex items-center gap-2 bg-white dark:bg-fh-darkCard p-3"><select class="flex-1 min-w-0 rounded-xl bg-gray-100 dark:bg-gray-800 p-2 text-xs" onchange="refreshPageDashboard(this.value)">${(pg.ownedPages||[]).map(p=>`<option value="${p.id}" ${p.id===pg.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select><button onclick="openPublicPage('${pg.id}')" class="px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-700 text-xs font-bold">View</button><button onclick="sharePublicPage('${pg.id}','${esc(pg.name)}')" class="px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-700 text-xs font-bold"><i class="fa-solid fa-share-nodes"></i></button><button onclick="createAnotherPage()" class="px-3 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">+ Create Page</button></div>
         <div class="bg-white dark:bg-fh-darkCard">
           <div class="relative h-36 bg-gray-200 dark:bg-gray-800">
