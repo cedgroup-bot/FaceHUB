@@ -821,15 +821,28 @@
     async function refreshFeed() {
       const icon = document.getElementById('refresh-feed-icon');
       const btn = document.getElementById('refresh-feed-btn');
+      const refreshUserId = window.FaceHUB?.runtime?.session?.user?.id || null;
+      const refreshGeneration = faceHubSessionGeneration;
+      if (!refreshUserId) return;
+      const isSameSession = () =>
+        refreshGeneration === faceHubSessionGeneration &&
+        refreshUserId === window.FaceHUB?.runtime?.session?.user?.id;
       icon.classList.add('fa-spin');
       btn.disabled = true;
       try {
         await faceHubRefreshFeed();
-        state.stories = await window.FaceHUB.api.loadStories();
+        if (!isSameSession()) return;
+        const stories = await window.FaceHUB.api.loadStories();
+        if (!isSameSession()) return;
+        state.stories = stories;
         renderStories();
         showToast('Feed refreshed');
-      } catch (error) { showToast(error.message || 'Could not refresh feed'); }
-      finally { icon.classList.remove('fa-spin'); btn.disabled = false; }
+      } catch (error) {
+        if (isSameSession()) showToast(error.message || 'Could not refresh feed');
+      } finally {
+        icon.classList.remove('fa-spin');
+        btn.disabled = false;
+      }
     }
 
 
