@@ -89,10 +89,14 @@ declare
   queued_requester uuid;
   queued_path text;
 begin
-  select count(*), min(requested_by), min(storage_path)
-    into queued_count, queued_requester, queued_path
+  select count(*) into queued_count
   from public.page_media_cleanup_jobs
   where storage_path = 'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/queued-delete.jpg';
+
+  select requested_by, storage_path into queued_requester, queued_path
+  from public.page_media_cleanup_jobs
+  where storage_path = 'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/queued-delete.jpg'
+  limit 1;
 
   if queued_count <> 1 then
     raise exception 'Expected exactly one durable cleanup job; got %', queued_count;
