@@ -51,6 +51,28 @@ create trigger facehub_reject_duplicate_channel_name
 before insert on public.channels
 for each row execute function private.facehub_reject_duplicate_social_identity();
 
+-- Use a narrowly scoped, non-exposed helper to avoid an RLS cycle:
+-- channels SELECT checks channel_members, while channel_members INSERT/DELETE
+-- policies check channels. SECURITY DEFINER is required only for this lookup;
+-- it is restricted to the caller's own membership and granted only to authenticated.
+create or replace function private.facehub_is_channel_member(p_channel_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = pg_catalog, public
+as $
+  select exists (
+    select 1
+    from public.channel_members cm
+    where cm.channel_id = p_channel_id
+      and cm.user_id = (select auth.uid())
+  );
+$;
+
+revoke all on function private.facehub_is_channel_member(uuid) from public, anon;
+grant execute on function private.facehub_is_channel_member(uuid) to authenticated;
+
 -- Members of private Channels must be able to load the Channel row itself.
 -- The prior policy allowed only public Channels or the creator, which blocked
 -- invited members before their dashboard could be loaded.
@@ -60,9 +82,5 @@ for select to authenticated
 using (
   is_public
   or created_by = (select auth.uid())
-  or exists (
-    select 1 from public.channel_members cm
-    where cm.channel_id = channels.id
-      and cm.user_id = (select auth.uid())
-  )
+  or private.facehub_is_channel_member(channels.id)
 );
