@@ -767,7 +767,6 @@
       try{fhArchivedStories=JSON.parse(localStorage.getItem(fhAccountStorageKey(FH_ARCHIVE_KEY,userId))||'[]');}catch(e){fhArchivedStories=[];}
       try{fhViewed=new Set(JSON.parse(localStorage.getItem(fhAccountStorageKey(FH_VIEWED_KEY,userId))||'[]'));}catch(e){fhViewed=new Set();}
     }
-    function fhClearLocalStoriesForAccount(userId){if(!userId)return;[FH_STORY_KEY,FH_ARCHIVE_KEY,FH_VIEWED_KEY].forEach(key=>localStorage.removeItem(fhAccountStorageKey(key,userId)));}
     let fhLocalStories=[],fhArchivedStories=[],fhViewed=new Set();
     fhLoadLocalStoriesForAccount();
     let storyDisplayList=[],currentStoryIdx=0,storyTimeout=null,storyPaused=false,storyStarted=0,storyRemaining=5000,storyHoldTimer=null,storyMode='text',storyVideoUrl=null;
@@ -2039,14 +2038,13 @@
       if (window.FaceHUB?.runtime) window.FaceHUB.runtime.session = session || null;
       if (previousUserId && previousUserId !== userId) {
         try { localStorage.removeItem(STORAGE_KEY); } catch(e) {}
-        fhClearLocalStoriesForAccount(previousUserId);
       }
       fhLoadLocalStoriesForAccount(userId || 'anonymous');
       const login = document.getElementById('login-screen');
 
       if (!session) {
         if (login) login.classList.remove('hidden');
-        if (previousUserId) { try { localStorage.removeItem(STORAGE_KEY); } catch(e) {} fhClearLocalStoriesForAccount(previousUserId); }
+        if (previousUserId) { try { localStorage.removeItem(STORAGE_KEY); } catch(e) {} }
         state.posts = [];
         state.videos = [];
         state.stories = [];
