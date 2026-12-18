@@ -73,20 +73,28 @@ export async function getProfile(userId) {
 }
 
 export async function loadFeed({ limit = 30, before = null } = {}) {
+  const { data: currentUserData, error: currentUserError } = await supabase.auth.getUser();
+  if (currentUserError) throw currentUserError;
+  const currentUserId = currentUserData.user?.id;
+  if (!currentUserId) throw new Error('Sign in to load the Feed.');
+
   let query = supabase.from('posts')
     .select('id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, mime_type, position), post_reactions(user_id, reaction), bookmarks(user_id), comments(id)')
     .order('created_at', { ascending: false }).limit(limit);
   if (before) query = query.lt('created_at', before);
-  const { data: posts, error } = await query;
+  let pageQuery = supabase.from('page_posts')
+    .select('id, page_id, body, media_path, media_type, created_at, pinned, pages(name, avatar_path)')
+    .order('created_at', { ascending: false }).limit(limit);
+  if (before) pageQuery = pageQuery.lt('created_at', before);
+  const [{ data: posts, error }, { data: pagePosts, error: pageError }] = await Promise.all([query, pageQuery]);
   if (error) throw error;
-  if (!posts?.length) return [];
-  const { data: currentUserData, error: currentUserError } = await supabase.auth.getUser();
-  if (currentUserError) throw currentUserError;
-  const currentUserId = currentUserData.user?.id;
+  if (pageError) throw pageError;
 
-  const authorIds = [...new Set(posts.map(post => post.author_id))];
+  const personalPosts = posts || [];
+  const pageRows = pagePosts || [];
+  const authorIds = [...new Set(personalPosts.map(post => post.author_id))];
   const [{ data: profiles, error: profileError }, { data: follows, error: followsError }] = await Promise.all([
-    supabase.from('profiles').select('id, display_name, avatar_url').in('id', authorIds),
+    authorIds.length ? supabase.from('profiles').select('id, display_name, avatar_url').in('id', authorIds) : Promise.resolve({ data: [], error: null }),
     supabase.from('follows').select('following_id').eq('follower_id', currentUserId)
   ]);
   if (profileError) throw profileError;
@@ -94,36 +102,50 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
   const profileById = new Map((profiles || []).map(profile => [profile.id, profile]));
   const followingIds = new Set((follows || []).map(row => row.following_id));
 
-  return await Promise.all(posts.map(async post => {
+  const mappedPersonal = await Promise.all(personalPosts.map(async post => {
     const author = profileById.get(post.author_id);
     const firstMedia = (post.post_media || []).sort((a,b) => a.position - b.position)[0];
     let media = null;
     if (firstMedia) {
-      const { data: signed, error: signedError } = await supabase.storage
-        .from('facehub-media').createSignedUrl(firstMedia.storage_path, 3600);
+      const { data: signed, error: signedError } = await supabase.storage.from('facehub-media').createSignedUrl(firstMedia.storage_path, 3600);
       if (signedError) throw signedError;
       media = { type: firstMedia.media_type, url: signed.signedUrl, storagePath: firstMedia.storage_path };
     }
     const reactions = post.post_reactions || [];
     return {
-      id: post.id,
-      author: author?.display_name || 'FaceHUB member',
-      avatar: author?.avatar_url || '',
-      time: new Date(post.created_at).toLocaleString(),
-      text: post.body,
-      media,
-      likes: reactions.length,
-      liked: reactions.some(reaction => reaction.user_id === currentUserId),
-      shares: 0,
-      reposts: 0,
-      bookmarked: (post.bookmarks || []).some(bookmark => bookmark.user_id === currentUserId),
-      isOwn: post.author_id === currentUserId,
-      comments: post.comments || [],
-      visibility: post.visibility,
-      authorId: post.author_id,
-      followed: followingIds.has(post.author_id)
+      id: post.id, author: author?.display_name || 'FaceHUB member', avatar: author?.avatar_url || '',
+      time: new Date(post.created_at).toLocaleString(), createdAt: post.created_at, text: post.body, media,
+      likes: reactions.length, liked: reactions.some(reaction => reaction.user_id === currentUserId),
+      shares: 0, reposts: 0, bookmarked: (post.bookmarks || []).some(bookmark => bookmark.user_id === currentUserId),
+      isOwn: post.author_id === currentUserId, comments: post.comments || [], visibility: post.visibility,
+      authorId: post.author_id, followed: followingIds.has(post.author_id), isPagePost: false
     };
   }));
+
+  const mappedPagePosts = await Promise.all(pageRows.map(async post => {
+    const page = Array.isArray(post.pages) ? post.pages[0] : post.pages;
+    let media = null;
+    if (post.media_path) {
+      const { data: signed, error: signedError } = await supabase.storage.from('facehub-media').createSignedUrl(post.media_path, 3600);
+      if (signedError) throw signedError;
+      media = { type: post.media_type || 'image', url: signed.signedUrl, storagePath: post.media_path };
+    }
+    let avatar = '';
+    if (page?.avatar_path) {
+      const { data: signedAvatar } = await supabase.storage.from('facehub-media').createSignedUrl(page.avatar_path, 3600);
+      avatar = signedAvatar?.signedUrl || '';
+    }
+    return {
+      id: 'page:' + post.id, sourcePostId: post.id, author: page?.name || 'FaceHUB Page', avatar,
+      time: new Date(post.created_at).toLocaleString(), createdAt: post.created_at, text: post.body || '', media,
+      likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false, isOwn: false, comments: [],
+      authorPageId: post.page_id, isPagePost: true, pinned: !!post.pinned
+    };
+  }));
+
+  return [...mappedPersonal, ...mappedPagePosts]
+    .sort((a,b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+    .slice(0, limit);
 }
 
 export async function createPost({ body = '', visibility = 'public', files = [] } = {}) {
