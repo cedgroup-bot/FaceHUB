@@ -56,9 +56,17 @@ function queueAuthEvent(session) {
   const eventGeneration = ++authEventGeneration;
   // Avoid calling Supabase auth methods while its auth-state callback is active.
   setTimeout(() => {
-    applySession(session, eventGeneration).catch(error => {
+    applySession(session, eventGeneration).catch(async error => {
       if (eventGeneration !== authEventGeneration) return;
       console.error('[FaceHUB] Could not confirm the active account:', error);
+      // A transient getUser/network failure during token refresh must not sign
+      // the user out of the UI. Keep the already-confirmed identity when the
+      // auth event still belongs to that same account; only clear on a real
+      // sign-out or identity transition.
+      const eventUserId = session?.user?.id || null;
+      if (eventUserId && eventUserId === lastAppliedSessionId && runtime.session?.user?.id === eventUserId) {
+        return;
+      }
       runtime.session = null;
       lastAppliedSessionId = null;
       hasAppliedInitialSession = true;
