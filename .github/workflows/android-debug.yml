@@ -30,6 +30,32 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Add Android platform
         run: npx cap add android
+      - name: Register FaceHUB Page post deep links
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('fs');
+          const file = 'android/app/src/main/AndroidManifest.xml';
+          let xml = fs.readFileSync(file, 'utf8');
+          const activity = xml.match(/<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*>[\s\S]*?<\/activity>/);
+          if (!activity) throw new Error('Could not find Capacitor MainActivity in AndroidManifest.xml');
+          if (activity[0].includes('android:scheme="facehub"')) {
+            console.log('FaceHUB deep-link intent filter already exists.');
+          } else {
+            const filter = [
+              '            <intent-filter>',
+              '                <action android:name="android.intent.action.VIEW" />',
+              '                <category android:name="android.intent.category.DEFAULT" />',
+              '                <category android:name="android.intent.category.BROWSABLE" />',
+              '                <data android:scheme="facehub" android:host="page-post" />',
+              '            </intent-filter>'
+            ].join('\n');
+            xml = xml.replace(activity[0], activity[0].replace('</activity>', filter + '\n        </activity>'));
+            fs.writeFileSync(file, xml);
+            console.log('Registered facehub://page-post/{post-id}.');
+          }
+          NODE
       - name: Set native FaceHUB launch and WebView background
         shell: bash
         run: |

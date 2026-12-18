@@ -1622,6 +1622,7 @@
               ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
               <div class="flex items-center gap-3 pt-1 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500">
                 <button onclick="openRepostModal('page','${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-retweet mr-1"></i>Repost (${p.reposts||0})</button>
+                <button onclick="sharePagePost('${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-share-nodes mr-1"></i>Share</button>
                 <button onclick="toggleBookmark('page','${p.id}')" class="font-semibold ${p.bookmarked ? 'text-purple-500' : ''}"><i class="fa-solid fa-bookmark mr-1"></i>${p.bookmarked ? 'Saved' : 'Save'}</button>
               </div>
             </article>`).join('')}</div>`;
@@ -1704,6 +1705,106 @@
       try { const id = await window.FaceHUB.api.createChannel(name, description, true); await refreshChannelDashboard(id); showToast('Your new Channel is ready!'); }
       catch (error) { showToast(error.message || 'Could not create Channel'); }
     }
+
+    // ---- PERMANENT PAGE POST LINKS ----
+    let pendingSharedPagePostId = null;
+    let currentSharedPagePost = null;
+    // Ignore stale deep-link requests when users open multiple shared posts quickly
+    // or switch accounts while a post lookup is still in flight.
+    let sharedPagePostRequest = 0;
+
+    function pagePostDeepLink(id) {
+      return 'facehub://page-post/' + encodeURIComponent(id);
+    }
+
+    async function sharePagePost(id) {
+      const post = state.page.posts.find(item => item.id === id) || (currentSharedPagePost?.id === id ? currentSharedPagePost : null);
+      if (!post) return showToast('Page post not found');
+      const pageName = currentSharedPagePost?.id === id ? currentSharedPagePost.page.name : state.page.name;
+      const url = pagePostDeepLink(id);
+      const shareText = (post.text || 'View this Page post') + '\n' + (pageName || 'FaceHUB') + '\n' + url;
+      const shareData = { title: pageName || 'FaceHUB Page', text: (post.text || 'View this Page post') + '\n' + (pageName || 'FaceHUB'), url };
+      try {
+        if (navigator.share) {
+          await navigator.share(shareData);
+          showToast('Share menu opened');
+          return;
+        }
+      } catch (error) {
+        if (error && error.name === 'AbortError') return;
+      }
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(shareText);
+        else {
+          const field = document.createElement('textarea');
+          field.value = shareText; field.style.position = 'fixed'; field.style.opacity = '0';
+          document.body.appendChild(field); field.select();
+          if (!document.execCommand('copy')) throw new Error('Copy unavailable');
+          field.remove();
+        }
+        showToast('Page post link copied');
+      } catch (error) { showToast('Could not copy the Page post link'); }
+    }
+
+    async function openSharedPagePost(id) {
+      if (!state.loggedIn || !window.FaceHUB?.runtime?.session) {
+        pendingSharedPagePostId = id;
+        return;
+      }
+      const requestId = ++sharedPagePostRequest;
+      const sessionUserId = window.FaceHUB.runtime.session.user?.id || null;
+      try {
+        const post = await window.FaceHUB.api.loadPagePostById(id);
+        // A slower earlier lookup must never replace the post the user opened later,
+        // and a response from a previous account must not render after account switch.
+        if (requestId !== sharedPagePostRequest ||
+            sessionUserId !== (window.FaceHUB.runtime.session?.user?.id || null)) return;
+        currentSharedPagePost = post;
+        if (activeTab !== 'menu') switchTab('menu');
+        document.getElementById('menu-home').classList.add('hidden');
+        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel'].forEach(key => document.getElementById(key).classList.add('hidden'));
+        const view = document.getElementById('menu-sub-page');
+        view.classList.remove('hidden');
+        const media = post.media ? renderMediaWithDataSaver(post.id, post.media) : '';
+        view.innerHTML = `
+          <div class="sticky top-0 z-10 bg-white/95 dark:bg-fh-darkCard/95 backdrop-blur border-b border-gray-200 dark:border-fh-darkBorder px-3 py-2.5 flex items-center gap-2">
+            <button onclick="openMenuSub('page')" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800"><i class="fa-solid fa-arrow-left"></i></button>
+            <div class="min-w-0"><h2 class="font-extrabold text-sm truncate">${esc(post.page.name)}</h2><p class="text-[10px] text-gray-500">Shared Page post · ${esc(post.time)}</p></div>
+          </div>
+          <article class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm space-y-3">
+            <div class="flex items-center gap-2">
+              ${post.page.avatar ? `<img src="${esc(post.page.avatar)}" class="w-9 h-9 rounded-full object-cover" />` : '<span class="w-9 h-9 rounded-full bg-blue-100 flex items-center justify-center text-fh-blue"><i class="fa-solid fa-flag"></i></span>'}
+              <div><p class="text-xs font-bold">${esc(post.page.name)}</p><p class="text-[10px] text-gray-500">${esc(post.time)}</p></div>
+            </div>
+            ${post.text ? `<p class="text-sm whitespace-pre-wrap break-words">${esc(post.text)}</p>` : ''}
+            ${media}
+            <div class="border-t border-gray-100 dark:border-fh-darkBorder pt-2 flex items-center justify-between text-xs text-gray-500">
+              <span>Original Page post</span>
+              <button onclick="sharePagePost('${post.id}')" class="font-semibold text-fh-blue"><i class="fa-solid fa-share-nodes mr-1"></i>Share</button>
+            </div>
+          </article>`;
+      } catch (error) {
+        if (requestId !== sharedPagePostRequest ||
+            sessionUserId !== (window.FaceHUB.runtime.session?.user?.id || null)) return;
+        if (activeTab !== 'menu') switchTab('menu');
+        document.getElementById('menu-home').classList.add('hidden');
+        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel'].forEach(key => document.getElementById(key).classList.add('hidden'));
+        const view = document.getElementById('menu-sub-page'); view.classList.remove('hidden');
+        view.innerHTML = `
+          <div class="p-3 border-b border-gray-200 dark:border-fh-darkBorder"><button onclick="openMenuSub('page')" class="text-fh-blue text-xs font-bold"><i class="fa-solid fa-arrow-left mr-2"></i>Back to Pages</button></div>
+          <div class="m-6 text-center space-y-2"><i class="fa-solid fa-link-slash text-3xl text-gray-400"></i><h2 class="font-bold">Post unavailable</h2><p class="text-xs text-gray-500">${esc(error.message || 'This post may have been deleted or is not accessible to this account.')}</p></div>`;
+      }
+    }
+
+    window.addEventListener('facehub:open-url', event => {
+      try {
+        const url = new URL(event.detail?.url || '');
+        let id = '';
+        if (url.protocol === 'facehub:' && url.hostname === 'page-post') id = url.pathname.split('/').filter(Boolean)[0] || '';
+        else if (url.protocol === 'facehub:' && url.pathname.startsWith('/page-post/')) id = url.pathname.split('/').filter(Boolean)[1] || '';
+        if (id) openSharedPagePost(decodeURIComponent(id));
+      } catch (error) { console.warn('[FaceHUB] Ignored invalid shared URL:', error); }
+    });
 
     async function refreshPageDashboard(pageId = state.page?.id) {
       state.page = await window.FaceHUB.api.loadPageDashboard(pageId);
@@ -2081,6 +2182,8 @@
     async function faceHubHandleSession(session) {
       const userId = session?.user?.id || null;
       if (faceHubActiveSessionId === userId) return;
+      // Invalidate any Page-post lookup started under the previous auth session.
+      sharedPagePostRequest++;
       faceHubActiveSessionId = userId;
       const generation = ++faceHubSessionGeneration;
       state.loggedIn = !!session;
@@ -2168,6 +2271,11 @@
       renderNotifView();
       renderChatsList();
       updateBadges();
+      if (pendingSharedPagePostId) {
+        const sharedId = pendingSharedPagePostId;
+        pendingSharedPagePostId = null;
+        await openSharedPagePost(sharedId);
+      }
     }
 
 

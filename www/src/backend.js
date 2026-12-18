@@ -574,6 +574,28 @@ export async function loadPageDashboard(pageId = null) {
   };
 }
 
+export async function loadPagePostById(postId) {
+  const id = String(postId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    throw new Error('This Page post link is invalid.');
+  }
+  const { data: post, error } = await supabase.from('page_posts')
+    .select('id, page_id, body, media_path, media_type, pinned, created_at, page:pages!inner(id, name, description, theme_color, avatar_path)')
+    .eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!post) throw new Error('This Page post is no longer available.');
+  return {
+    id: post.id, pageId: post.page_id, text: post.body || '', pinned: !!post.pinned,
+    time: new Date(post.created_at).toLocaleString(),
+    page: {
+      id: post.page.id, name: post.page.name, bio: post.page.description || '',
+      themeColor: post.page.theme_color || '#1877F2',
+      avatar: post.page.avatar_path ? await signedSocialMedia(post.page.avatar_path) : ''
+    },
+    media: post.media_path ? { type: post.media_type, url: await signedSocialMedia(post.media_path), storagePath: post.media_path } : null
+  };
+}
+
 export async function createPagePost(pageId, body, file = null) {
   const user = await currentFaceHubUser();
   const media = await uploadSocialMedia(user, 'pages', pageId, file);

@@ -1,0 +1,82 @@
+name: FaceHUB PR Android Validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feat/page-post-deep-links]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: facehub-pr-android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-debug:
+    name: Build Android debug APK (no version changes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install JavaScript dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Generate Android project
+        run: npx cap add android
+
+      - name: Sync Capacitor plugins and web assets
+        run: npx cap sync android
+
+      - name: Register FaceHUB Page post deep links
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('fs');
+          const file = 'android/app/src/main/AndroidManifest.xml';
+          let xml = fs.readFileSync(file, 'utf8');
+          const activity = xml.match(/<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*>[\s\S]*?<\/activity>/);
+          if (!activity) throw new Error('Could not find Capacitor MainActivity in AndroidManifest.xml');
+          if (!activity[0].includes('android:scheme="facehub"')) {
+            const filter = [
+              '            <intent-filter>',
+              '                <action android:name="android.intent.action.VIEW" />',
+              '                <category android:name="android.intent.category.DEFAULT" />',
+              '                <category android:name="android.intent.category.BROWSABLE" />',
+              '                <data android:scheme="facehub" android:host="page-post" />',
+              '            </intent-filter>'
+            ].join('\n');
+            xml = xml.replace(activity[0], activity[0].replace('</activity>', filter + '\n        </activity>'));
+            fs.writeFileSync(file, xml);
+          }
+          console.log('Verified registration for facehub://page-post/{post-id}.');
+          NODE
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Upload validation APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FaceHUB-PR-${{ github.event.pull_request.number || 'manual' }}-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
