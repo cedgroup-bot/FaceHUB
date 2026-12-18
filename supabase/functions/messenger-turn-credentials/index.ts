@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.120.1";
-import { createTurnCredential, parseIceUrls } from "./turn-credentials.ts";
+import { createTurnCredential, fetchMeteredIceServers, parseIceUrls } from "./turn-credentials.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -19,16 +19,47 @@ export async function handleRequest(request: Request): Promise<Response> {
   if (request.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
 
   const authorization = request.headers.get("Authorization") || "";
-  const bearer = /^Bearer\s+(\S+)$/i.exec(authorization);
+  const bearer = /^Bearer\\s+(\\S+)$/i.exec(authorization);
   if (!bearer) return jsonResponse({ error: "Authentication required" }, 401);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceRoleKey) {
+    return jsonResponse({ error: "Authentication service is not configured" }, 503);
+  }
+
+  const admin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data, error } = await admin.auth.getUser(bearer[1]);
+  if (error || !data.user || data.user.is_anonymous) {
+    return jsonResponse({ error: "A valid signed-in account is required" }, 401);
+  }
+
+  // Metered is preferred when its two server-side secrets are configured.
+  // Its credential API key is scoped to one pre-created TURN credential.
+  const meteredDomain = Deno.env.get("METERED_DOMAIN") || "";
+  const meteredCredentialApiKey = Deno.env.get("METERED_CREDENTIAL_API_KEY") || "";
+  if (meteredDomain || meteredCredentialApiKey) {
+    if (!meteredDomain || !meteredCredentialApiKey) {
+      return jsonResponse({ error: "Metered TURN is only partially configured" }, 503);
+    }
+    try {
+      const iceServers = await fetchMeteredIceServers(meteredDomain, meteredCredentialApiKey);
+      // Metered's Get Credential endpoint returns ICE servers but no expiry timestamp.
+      // Do not invent an expiry; the client must not schedule an unsafe renewal time.
+      return jsonResponse({ provider: "metered", expiresAt: null, iceServers });
+    } catch (error) {
+      console.error("[messenger-turn-credentials] Metered request failed:", error);
+      return jsonResponse({ error: "Metered TURN credentials are temporarily unavailable" }, 502);
+    }
+  }
+
+  // Coturn REST remains available as an alternative provider.
   const turnSecret = Deno.env.get("TURN_SHARED_SECRET");
   const turnUrlsRaw = Deno.env.get("TURN_URLS") || "";
   const stunUrlsRaw = Deno.env.get("STUN_URLS") || "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302";
-
-  if (!supabaseUrl || !serviceRoleKey || !turnSecret || !turnUrlsRaw.trim()) {
+  if (!turnSecret || !turnUrlsRaw.trim()) {
     return jsonResponse({ error: "TURN relay service is not configured" }, 503);
   }
   if (turnSecret.length < 32) {
@@ -44,15 +75,10 @@ export async function handleRequest(request: Request): Promise<Response> {
     return jsonResponse({ error: "TURN relay URL configuration is invalid" }, 500);
   }
 
-  const admin = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const { data, error } = await admin.auth.getUser(bearer[1]);
-  if (error || !data.user) return jsonResponse({ error: "Invalid session" }, 401);
-
   const expiresAt = Math.floor(Date.now() / 1000) + 10 * 60;
   const credential = await createTurnCredential(data.user.id, turnSecret, expiresAt);
   return jsonResponse({
+    provider: "coturn",
     expiresAt,
     iceServers: [
       ...stunUrls.map(urls => ({ urls })),
