@@ -75,7 +75,22 @@ async function attachSignalListener() {
           notify('Call ended.'); await cleanup();
         }
       } catch (error) { console.error('[FaceHUB] Call signaling error:', error); notify('Call connection failed.'); await finishCall('failed'); }
-    }).subscribe();
+    }).subscribe(status => {
+      if (status === 'SUBSCRIBED') return;
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        console.error('[FaceHUB] Call signaling subscription:', status);
+      }
+    });
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('Call signaling timed out. Check your connection.')), 12000);
+    const channel = signalChannel;
+    const original = channel.state;
+    if (original === 'joined') { clearTimeout(timeout); resolve(); return; }
+    const check = setInterval(() => {
+      if (channel.state === 'joined') { clearInterval(check); clearTimeout(timeout); resolve(); }
+      else if (channel.state === 'errored' || channel.state === 'closed') { clearInterval(check); clearTimeout(timeout); reject(new Error('Could not connect to call signaling.')); }
+    }, 100);
+  });
 }
 async function createPeerConnection() {
   const pc = new RTCPeerConnection(rtcConfig);
