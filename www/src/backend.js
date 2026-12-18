@@ -66,7 +66,7 @@ export async function ensureProfile(user, fallbackName = '') {
 
 export async function getProfile(userId) {
   const { data, error } = await supabase.from('profiles')
-    .select('id, display_name, bio, avatar_url, cover_url, location, website, created_at')
+    .select('id, display_name, bio, avatar_url, cover_url, location, website, work, education, hometown, relationship, status_note, created_at')
     .eq('id', userId).maybeSingle();
   if (error) throw error;
   return data;
@@ -470,7 +470,7 @@ export async function updateProfile(fields) {
   if (userError) throw userError;
   const user = userData.user;
   if (!user) throw new Error('Sign in before editing your profile.');
-  const allowed = ['display_name','bio','avatar_url','cover_url','location','website'];
+  const allowed = ['display_name','bio','avatar_url','cover_url','location','website','work','education','hometown','relationship','status_note'];
   const patch = Object.fromEntries(Object.entries(fields).filter(([key]) => allowed.includes(key)));
   const { data, error } = await supabase.from('profiles').update(patch)
     .eq('id', user.id).select().single();
