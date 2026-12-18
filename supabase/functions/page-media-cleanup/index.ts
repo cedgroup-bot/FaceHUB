@@ -1,0 +1,115 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+function jsonResponse(body: Record<string, unknown>, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+Deno.serve(async (request: Request) => {
+  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (request.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
+
+  const authorization = request.headers.get("Authorization") || "";
+  const token = authorization.replace(/^Bearer\s+/i, "");
+  if (!token || token === authorization) return jsonResponse({ error: "Authentication required" }, 401);
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceRoleKey) {
+    return jsonResponse({ error: "Cleanup worker is not configured" }, 500);
+  }
+
+  const admin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { data: authData, error: authError } = await admin.auth.getUser(token);
+  const user = authData?.user;
+  if (authError || !user) return jsonResponse({ error: "Invalid session" }, 401);
+
+  // Recover claims abandoned by a crashed invocation after five minutes.
+  const staleBefore = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+  const { error: recoveryError } = await admin
+    .from("page_media_cleanup_jobs")
+    .update({ status: "pending", claimed_at: null })
+    .eq("requested_by", user.id)
+    .eq("status", "processing")
+    .lt("claimed_at", staleBefore);
+  if (recoveryError) return jsonResponse({ error: "Could not recover pending cleanup jobs" }, 500);
+
+  const { data: jobs, error: listError } = await admin
+    .from("page_media_cleanup_jobs")
+    .select("id, storage_path, attempts")
+    .eq("requested_by", user.id)
+    .eq("status", "pending")
+    .order("created_at", { ascending: true })
+    .limit(10);
+  if (listError) return jsonResponse({ error: "Could not load cleanup jobs" }, 500);
+
+  let completed = 0;
+  let failed = 0;
+
+  for (const job of jobs || []) {
+    const claimedAt = new Date().toISOString();
+    const { data: claimed, error: claimError } = await admin
+      .from("page_media_cleanup_jobs")
+      .update({
+        status: "processing",
+        claimed_at: claimedAt,
+        attempts: Number(job.attempts || 0) + 1,
+      })
+      .eq("id", job.id)
+      .eq("requested_by", user.id)
+      .eq("status", "pending")
+      .select("id, storage_path")
+      .maybeSingle();
+
+    if (claimError || !claimed) continue;
+
+    const { error: removeError } = await admin.storage
+      .from("facehub-media")
+      .remove([claimed.storage_path]);
+
+    if (removeError) {
+      failed += 1;
+      await admin
+        .from("page_media_cleanup_jobs")
+        .update({
+          status: "pending",
+          claimed_at: null,
+          last_error: String(removeError.message || "Storage deletion failed").slice(0, 1000),
+        })
+        .eq("id", claimed.id)
+        .eq("requested_by", user.id);
+      continue;
+    }
+
+    const { error: completeError } = await admin
+      .from("page_media_cleanup_jobs")
+      .update({
+        status: "complete",
+        claimed_at: null,
+        completed_at: new Date().toISOString(),
+        last_error: null,
+      })
+      .eq("id", claimed.id)
+      .eq("requested_by", user.id);
+
+    if (completeError) {
+      // The storage removal is idempotent; a later retry can safely complete this row.
+      failed += 1;
+    } else {
+      completed += 1;
+    }
+  }
+
+  return jsonResponse({ completed, failed, checked: (jobs || []).length });
+});
