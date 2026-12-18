@@ -2,7 +2,7 @@ name: FaceHUB Supabase Migration Tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/messenger-turn-relay]
     paths:
       - "supabase/**"
       - "www/**"
@@ -63,6 +63,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes postgresql-client
+
+      - name: Run Friends request and blocking authorization tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \\
+            -f supabase/tests/friends_system_authorization.sql
 
       - name: Run Messenger call signaling authorization tests
         env:
