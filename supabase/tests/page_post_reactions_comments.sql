@@ -118,7 +118,32 @@ begin
 end;
 $$;
 
--- Account B is not a Page member: it may read engagement, but cannot edit or
+-- Account A may edit its own comment, but cannot change its identity fields.
+do $
+declare
+  comment_id uuid;
+  changed_at timestamptz;
+begin
+  select id into comment_id from public.page_post_comments
+    where author_id = auth.uid() limit 1;
+  update public.page_post_comments set body = 'Edited by account A'
+    where id = comment_id;
+  select updated_at into changed_at from public.page_post_comments
+    where id = comment_id;
+  if changed_at is null then
+    raise exception 'Comment updated_at must be populated';
+  end if;
+  begin
+    update public.page_post_comments set author_id =
+      'b2000000-0000-4000-8000-000000000002' where id = comment_id;
+    raise exception 'Expected comment author identity change to be rejected';
+  exception when sqlstate '22023' then
+    null;
+  end;
+end;
+$;
+
+-- Account B is initially a non-member: it may read engagement, but cannot edit or
 -- delete A's comment, nor create a comment attributed to A.
 select set_config('request.jwt.claim.sub',
   'b2000000-0000-4000-8000-000000000002', true);
@@ -166,11 +191,15 @@ end;
 $$;
 
 -- A Page admin can moderate comments, but still cannot impersonate the author.
+reset role;
 insert into public.page_members (page_id, user_id, role)
 values ('c3000000-0000-4000-8000-000000000003',
         'b2000000-0000-4000-8000-000000000002', 'admin');
+set local role authenticated;
+select set_config('request.jwt.claim.sub',
+  'b2000000-0000-4000-8000-000000000002', true);
 
-do $$
+do $
 declare
   comment_id uuid;
   affected integer;
