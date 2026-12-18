@@ -599,6 +599,33 @@ export async function loadPageDashboard(pageId = null) {
   };
 }
 
+export async function searchPublicPages(searchText, limit = 20) {
+  const user = await currentFaceHubUser();
+  const term = String(searchText || '').trim().replace(/[,%()]/g, ' ');
+  if (term.length < 2) return [];
+  const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 30);
+  const { data, error } = await supabase.from('pages')
+    .select('id, name, description, theme_color, follower_count')
+    .ilike('name', `%${term}%`)
+    .order('follower_count', { ascending: false })
+    .limit(safeLimit);
+  if (error) throw error;
+  const pageIds = (data || []).map(page => page.id);
+  let followedIds = new Set();
+  if (pageIds.length) {
+    const { data: follows, error: followError } = await supabase.from('page_followers')
+      .select('page_id').eq('user_id', user.id).in('page_id', pageIds);
+    if (followError) throw followError;
+    followedIds = new Set((follows || []).map(row => row.page_id));
+  }
+  return (data || []).map(page => ({
+    id: page.id, name: page.name, description: page.description || '',
+    themeColor: page.theme_color || '#1877F2',
+    followers: Number(page.follower_count || 0),
+    isFollowing: followedIds.has(page.id)
+  }));
+}
+
 export async function loadPublicPageById(pageId) {
   const id = String(pageId || '').trim();
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
