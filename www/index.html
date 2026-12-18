@@ -370,7 +370,7 @@
     </div>
     <div id="story-viewers-sheet" class="hidden absolute inset-0 z-[70] bg-black/50 flex items-end" onclick="if(event.target===this)this.classList.add('hidden')"><div class="fh-story-sheet w-full p-4"><div class="font-bold mb-3">Story viewers</div><div id="story-viewers-list" class="space-y-3 text-sm"></div></div>
     <div id="story-archive-sheet" class="hidden absolute inset-0 z-[75] bg-black/60 flex items-end" onclick="if(event.target===this)this.classList.add('hidden')"><section class="fh-story-sheet w-full max-h-[82%] rounded-t-2xl overflow-hidden flex flex-col"><header class="p-4 border-b flex items-center justify-between"><b>Story archive</b><button onclick="document.getElementById('story-archive-sheet').classList.add('hidden')" aria-label="Close archive">×</button></header><div id="story-archive-list" class="p-3 overflow-y-auto space-y-2 text-sm"><p class="text-gray-500">Loading archive…</p></div></section></div></div>
-    <div id="story-overflow-sheet" class="hidden absolute inset-0 z-[70] bg-black/50 flex items-end" onclick="if(event.target===this)this.classList.add('hidden')"><div class="fh-story-sheet w-full p-4 space-y-3"><button class="block w-full text-left" onclick="deleteCurrentStory()">Delete story</button><button class="block w-full text-left" onclick="archiveCurrentStory()">Save to archive</button><button class="block w-full text-left" onclick="openStoryArchive()">View story archive</button><button class="block w-full text-left text-gray-500" onclick="document.getElementById('story-overflow-sheet').classList.add('hidden')">Cancel</button></div></div>
+    <div id="story-overflow-sheet" class="hidden absolute inset-0 z-[70] bg-black/50 flex items-end" onclick="if(event.target===this)this.classList.add('hidden')"><div class="fh-story-sheet w-full p-4 space-y-3"><button class="block w-full text-left" onclick="deleteCurrentStory()">Delete story</button><button class="block w-full text-left" onclick="archiveCurrentStory()">Save to archive</button><button id="story-archive-open" class="block w-full text-left" onclick="openStoryArchive()">View story archive</button><button class="block w-full text-left text-gray-500" onclick="document.getElementById('story-overflow-sheet').classList.add('hidden')">Cancel</button></div></div>
     <!-- Lightbox Modal -->
     <div id="lightbox-modal" onclick="if(event.target===this) closeLightbox()" class="hidden absolute inset-0 z-50 bg-black/95 flex items-center justify-center p-3">
       <button onclick="closeLightbox()" class="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/15 text-white flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
@@ -910,7 +910,7 @@
         document.getElementById('story-viewers-sheet').classList.remove('hidden');
       }catch(e){showToast(e.message||'Could not load viewers');}
     }
-    function storyOverflow(){document.getElementById('story-overflow-sheet').classList.remove('hidden');}
+    function storyOverflow(){document.getElementById('story-archive-open').classList.toggle('hidden',fhCurrentStory()?.userId!==fhMe().id);document.getElementById('story-overflow-sheet').classList.remove('hidden');}
     async function deleteCurrentStory(){const x=fhCurrentStory();try{if(x.isRemote)await window.FaceHUB.api.deleteStory(x.id);else{fhLocalStories=fhLocalStories.filter(y=>y.id!==x.id);fhSaveStories();}document.getElementById('story-overflow-sheet').classList.add('hidden');closeStoryViewer();state.stories=await window.FaceHUB.api.loadStories();renderStories();}catch(e){showToast(e.message||'Could not delete story');}}
     async function archiveCurrentStory(){const x=fhCurrentStory();try{if(x.isRemote)await window.FaceHUB.api.archiveStory(x.id);else{fhLocalStories=fhLocalStories.filter(y=>y.id!==x.id);fhArchivedStories.unshift(x);fhSaveStories();}document.getElementById('story-overflow-sheet').classList.add('hidden');closeStoryViewer();state.stories=await window.FaceHUB.api.loadStories();renderStories();showToast('Saved to archive.');}catch(e){showToast(e.message||'Could not archive story');}}
 
@@ -919,10 +919,10 @@
       const sheet=document.getElementById('story-archive-sheet'),list=document.getElementById('story-archive-list');
       sheet.classList.remove('hidden');list.innerHTML='<p class="text-gray-500">Loading archive…</p>';
       try{
-        let remote=[];
-        if(window.FaceHUB?.api?.loadStoryArchive)remote=await window.FaceHUB.api.loadStoryArchive();
+        let remote=[],cloudError=null;
+        if(window.FaceHUB?.api?.loadStoryArchive){try{remote=await window.FaceHUB.api.loadStoryArchive();}catch(error){cloudError=error;}}
         const items=[...fhArchivedStories,...remote].sort((a,b)=>new Date(b.archivedAt||b.archived_at||b.createdAt||b.created_at||0)-new Date(a.archivedAt||a.archived_at||a.createdAt||a.created_at||0));
-        if(!items.length){list.innerHTML='<div class="py-10 text-center text-gray-500"><i class="fa-regular fa-clock text-3xl mb-2"></i><p>Your archived stories will appear here.</p></div>';return;}
+        if(!items.length){list.innerHTML=cloudError?'<p class="text-sm text-red-500">'+esc(cloudError.message||'Could not load cloud archive.')+'</p>':'<div class="py-10 text-center text-gray-500"><i class="fa-regular fa-clock text-3xl mb-2"></i><p>Your archived stories will appear here.</p></div>';return;}
         list.innerHTML=items.map(item=>{
           const text=item.text||item.text_content||item.caption||'Story',date=item.archivedAt||item.archived_at||item.createdAt||item.created_at;
           const media=item.media||{};
