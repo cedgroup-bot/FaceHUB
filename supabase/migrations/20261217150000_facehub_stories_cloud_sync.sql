@@ -8,6 +8,8 @@ alter table public.stories
   add column if not exists visibility text not null default 'friends'
     check (visibility in ('public','friends','custom')),
   add column if not exists archived_at timestamptz;
+  add column if not exists caption_x numeric not null default 50 check (caption_x between 0 and 100),
+  add column if not exists caption_y numeric not null default 82 check (caption_y between 0 and 100);
 
 create table if not exists public.story_custom_audience (
   story_id uuid not null references public.stories(id) on delete cascade,
