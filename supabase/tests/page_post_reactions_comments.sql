@@ -50,6 +50,7 @@ do $$
 declare
   toggled boolean;
   actual text;
+  summary_row record;
 begin
   toggled := public.set_page_post_reaction(
     'd4000000-0000-4000-8000-000000000004', 'like');
@@ -83,6 +84,16 @@ begin
 
   perform public.add_page_post_comment(
     'd4000000-0000-4000-8000-000000000004', 'Comment by account A');
+
+  select * into summary_row
+    from public.get_page_post_engagement_summary(
+      array['d4000000-0000-4000-8000-000000000004'::uuid]);
+  if summary_row.reaction_count <> 1
+     or summary_row.comment_count <> 1
+     or summary_row.my_reaction is distinct from 'love' then
+    raise exception 'Unexpected engagement summary: reactions %, comments %, my reaction %',
+      summary_row.reaction_count, summary_row.comment_count, summary_row.my_reaction;
+  end if;
 end;
 $$;
 
