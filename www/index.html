@@ -1008,6 +1008,7 @@
           <p class="text-[11px] font-bold text-gray-600 dark:text-gray-300"><i class="fa-solid fa-retweet text-emerald-500 mr-1"></i>Reposted from ${esc(p.repostOf.author)}</p>
           ${p.repostOf.text ? `<p class="text-xs text-gray-700 dark:text-gray-300">${esc(p.repostOf.text)}</p>` : ''}
           ${p.repostOf.media ? renderMediaWithDataSaver(`${p.id}_rp`, p.repostOf.media, 'w-full rounded-lg max-h-56 object-cover bg-black') : ''}
+          ${p.repostOf.postId ? `<button onclick="openSharedPagePost('${p.repostOf.postId}')" class="text-[11px] font-bold text-fh-blue">View original Page post</button>` : ''}
         </div>` : '';
       return `
         <article class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm fade-in space-y-2.5">
@@ -1828,26 +1829,37 @@
           </div>` : `<div class="mx-3 rounded-xl bg-gray-50 dark:bg-gray-800 p-3 text-xs text-gray-500">Only this Page’s admins can publish posts.</div>`}
           <div class="space-y-2.5">${filteredPosts.map(p => `
             <article class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2">
-              <div class="flex items-center justify-between text-xs">
-                <div class="flex items-center gap-2">
-                  <span class="font-bold">${esc(pg.name)}</span>
-                  ${p.pinned ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-bold">PINNED</span>` : ''}
+              ${p.isRepost ? `
+                <div class="text-xs font-bold text-gray-600 dark:text-gray-300"><i class="fa-solid fa-retweet text-emerald-500 mr-1"></i>${esc(p.reposterName)} shared to ${esc(pg.name)}</div>
+                ${p.text ? `<p class="text-xs whitespace-pre-line">${esc(p.text)}</p>` : ''}
+                <div class="rounded-xl border border-gray-200 dark:border-fh-darkBorder p-3 space-y-2">
+                  <p class="text-xs font-bold">${esc(p.originalPageName)}</p>
+                  ${p.originalText ? `<p class="text-xs">${esc(p.originalText)}</p>` : ''}
+                  ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
+                  <button onclick="openSharedPagePost('${p.originalPostId}')" class="text-xs font-bold text-fh-blue">View original Page post</button>
                 </div>
-                <div class="flex items-center gap-1">
-                  ${canPublish ? `<button onclick="togglePinPagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-amber-500"><i class="fa-solid fa-thumbtack text-xs"></i></button>
-                  <button onclick="deletePagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-red-50 text-red-500"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
+              ` : `
+                <div class="flex items-center justify-between text-xs">
+                  <div class="flex items-center gap-2">
+                    <span class="font-bold">${esc(pg.name)}</span>
+                    ${p.pinned ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-bold">PINNED</span>` : ''}
+                  </div>
+                  <div class="flex items-center gap-1">
+                    ${canPublish ? `<button onclick="togglePinPagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-amber-500"><i class="fa-solid fa-thumbtack text-xs"></i></button>
+                    <button onclick="deletePagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-red-50 text-red-500"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
+                  </div>
                 </div>
-              </div>
-              <p class="text-xs">${esc(p.text)}</p>
-              ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
-              <div class="flex items-center gap-3 pt-1 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500">
-                <button id="page-reaction-${p.id}" onclick="togglePagePostReaction('${p.id}')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} class="font-semibold disabled:opacity-50 ${p.myReaction ? 'text-fh-blue' : 'hover:text-fh-blue'}"><i class="fa-solid fa-thumbs-up mr-1"></i>${p.myReaction ? 'Liked' : 'Like'} (${p.reactionCount||0})</button>
-                <button onclick="togglePagePostComments('${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-regular fa-comment mr-1"></i>Comment (${p.commentCount||0})</button>
-                <button onclick="openRepostModal('page','${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-retweet mr-1"></i>Repost (${p.reposts||0})</button>
-                <button onclick="sharePagePost('${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-share-nodes mr-1"></i>Share</button>
-                <button onclick="toggleBookmark('page','${p.id}')" class="font-semibold ${p.bookmarked ? 'text-purple-500' : ''}"><i class="fa-solid fa-bookmark mr-1"></i>${p.bookmarked ? 'Saved' : 'Save'}</button>
-              </div>
-              ${pageEngagementOpen.has(p.id) ? renderPagePostComments(p.id) : ''}
+                <p class="text-xs">${esc(p.text)}</p>
+                ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
+                <div class="flex items-center gap-3 pt-1 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500">
+                  <button id="page-reaction-${p.id}" onclick="togglePagePostReaction('${p.id}')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} class="font-semibold disabled:opacity-50 ${p.myReaction ? 'text-fh-blue' : 'hover:text-fh-blue'}"><i class="fa-solid fa-thumbs-up mr-1"></i>${p.myReaction ? 'Liked' : 'Like'} (${p.reactionCount||0})</button>
+                  <button onclick="togglePagePostComments('${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-regular fa-comment mr-1"></i>Comment (${p.commentCount||0})</button>
+                  <button onclick="openRepostModal('page','${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-retweet mr-1"></i>Repost (${p.reposts||0})</button>
+                  <button onclick="sharePagePost('${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-share-nodes mr-1"></i>Share</button>
+                  <button onclick="toggleBookmark('page','${p.id}')" class="font-semibold ${p.bookmarked ? 'text-purple-500' : ''}"><i class="fa-solid fa-bookmark mr-1"></i>${p.bookmarked ? 'Saved' : 'Save'}</button>
+                </div>
+                ${pageEngagementOpen.has(p.id) ? renderPagePostComments(p.id) : ''}
+              `}
             </article>`).join('')}</div>`;
       } else if (pageTab === 'insights') {
         body = `
@@ -2025,17 +2037,28 @@
         <div class="px-3 py-3 space-y-3">
           ${page.posts.length ? page.posts.map(post => `
             <article class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm space-y-2">
-              <div class="flex items-center gap-2 text-xs font-bold">${esc(page.name)} ${post.pinned ? '<span class="text-[9px] text-amber-600">PINNED</span>' : ''}</div>
-              ${post.text ? `<p class="text-sm whitespace-pre-wrap break-words">${esc(post.text)}</p>` : ''}
-              ${post.media ? renderMediaWithDataSaver(post.id, post.media) : ''}
-              <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder flex items-center justify-between text-[11px] text-gray-500">
-                <div class="flex items-center gap-3">
-                  <button id="page-reaction-${post.id}" onclick="togglePublicPagePostReaction('${post.id}')" ${pageReactionPending.has(post.id) ? 'disabled' : ''} class="font-semibold ${post.myReaction ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${post.myReaction ? 'Liked' : 'Like'} (${post.reactionCount})</button>
-                  <button onclick="togglePublicPagePostComments('${post.id}')" class="font-semibold"><i class="fa-regular fa-comment mr-1"></i>Comment (${post.commentCount})</button>
+              ${post.isRepost ? `
+                <div class="text-xs font-bold text-gray-600 dark:text-gray-300"><i class="fa-solid fa-retweet text-emerald-500 mr-1"></i>${esc(post.reposterName)} shared to ${esc(page.name)}</div>
+                ${post.text ? `<p class="text-sm whitespace-pre-wrap">${esc(post.text)}</p>` : ''}
+                <div class="rounded-xl border border-gray-200 dark:border-fh-darkBorder p-3 space-y-2">
+                  <p class="text-xs font-bold">${esc(post.originalPageName)}</p>
+                  ${post.originalText ? `<p class="text-sm whitespace-pre-wrap">${esc(post.originalText)}</p>` : ''}
+                  ${post.media ? renderMediaWithDataSaver(post.id, post.media) : ''}
+                  <button onclick="openSharedPagePost('${post.originalPostId}')" class="text-xs font-bold text-fh-blue">View original Page post</button>
                 </div>
-                <button onclick="sharePagePost('${post.id}')" class="font-semibold text-fh-blue">Share</button>
-              </div>
-              ${pageEngagementOpen.has(post.id) ? renderPagePostComments(post.id) : ''}
+              ` : `
+                <div class="flex items-center gap-2 text-xs font-bold">${esc(page.name)} ${post.pinned ? '<span class="text-[9px] text-amber-600">PINNED</span>' : ''}</div>
+                ${post.text ? `<p class="text-sm whitespace-pre-wrap break-words">${esc(post.text)}</p>` : ''}
+                ${post.media ? renderMediaWithDataSaver(post.id, post.media) : ''}
+                <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder flex items-center justify-between text-[11px] text-gray-500">
+                  <div class="flex items-center gap-3">
+                    <button id="page-reaction-${post.id}" onclick="togglePublicPagePostReaction('${post.id}')" ${pageReactionPending.has(post.id) ? 'disabled' : ''} class="font-semibold ${post.myReaction ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${post.myReaction ? 'Liked' : 'Like'} (${post.reactionCount})</button>
+                    <button onclick="togglePublicPagePostComments('${post.id}')" class="font-semibold"><i class="fa-regular fa-comment mr-1"></i>Comment (${post.commentCount})</button>
+                  </div>
+                  <button onclick="sharePagePost('${post.id}')" class="font-semibold text-fh-blue">Share</button>
+                </div>
+                ${pageEngagementOpen.has(post.id) ? renderPagePostComments(post.id) : ''}
+              `}
             </article>`).join('') : '<div class="text-center text-xs text-gray-500 py-8">This Page has not published yet.</div>'}
         </div>`;
     }
