@@ -607,6 +607,7 @@ async function loadPagePostRepostCounts(postIds) {
 }
 
 async function loadPageRepostCards(pageId) {
+  const currentUser = await currentFaceHubUser();
   const { data: reposts, error: repostError } = await supabase.from('page_post_reposts')
     .select('id, source_post_id, user_id, caption, created_at')
     .eq('target_page_id', pageId).order('created_at', { ascending: false }).limit(50);
@@ -635,7 +636,7 @@ async function loadPageRepostCards(pageId) {
       media: source.media_path
         ? { type: source.media_type, url: await signedSocialMedia(source.media_path), storagePath: source.media_path }
         : null,
-      reposts: 0, bookmarked: false
+      reposts: 0, bookmarked: false, isOwn: row.user_id === currentUser.id
     };
   })).then(rows => rows.filter(Boolean));
 }
@@ -867,6 +868,15 @@ export async function createPagePostRepost(sourcePostId, caption = '', targetPag
   if (error?.code === '23505') throw new Error('You have already reposted this Page post to that destination.');
   if (error) throw error;
   return data;
+}
+
+export async function deletePagePostRepost(repostId) {
+  const id = String(repostId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    throw new Error('The repost ID is invalid.');
+  }
+  const { error } = await supabase.from('page_post_reposts').delete().eq('id', id);
+  if (error) throw error;
 }
 
 export async function updatePageSettings(pageId, fields) {
