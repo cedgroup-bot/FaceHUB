@@ -1,0 +1,38 @@
+import { assertEquals, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { createTurnCredential, hmacSha1Base64, parseIceUrls } from "./turn-credentials.ts";
+
+Deno.test("HMAC-SHA1 matches RFC 2202 test case 1", async () => {
+  const secret = String.fromCharCode(...Array(20).fill(0x0b));
+  assertEquals(await hmacSha1Base64("Hi There", secret), "thcxhlUFcmTijLiw+7N4jvFGvgA=");
+});
+
+Deno.test("TURN username binds expiry to authenticated user ID", async () => {
+  const result = await createTurnCredential("user-123", "a".repeat(32), 1_900_000_000);
+  assertEquals(result.username, "1900000000:user-123");
+  assertEquals(result.credential, await hmacSha1Base64(result.username, "a".repeat(32)));
+});
+
+Deno.test("TURN credential rejects invalid identity and expiry", async () => {
+  await assertThrows(() => createTurnCredential("", "secret", 1));
+  await assertThrows(() => createTurnCredential("user", "secret", 0));
+});
+
+Deno.test("accepts UDP, TCP, TLS and IPv6 TURN endpoints", () => {
+  assertEquals(parseIceUrls(
+    "turn:relay.example.com:3478?transport=udp,turn:relay.example.com:3478?transport=tcp,turns:relay.example.com:5349?transport=tcp,turn:[2001:db8::1]:3478?transport=udp",
+    "TURN_URLS",
+  ).length, 4);
+});
+
+Deno.test("rejects unsafe or malformed ICE endpoints", () => {
+  for (const value of [
+    "https://relay.example.com",
+    "turn:user:pass@relay.example.com:3478",
+    "turn:relay.example.com:99999",
+    "turn:relay.example.com/path",
+    "stun:relay.example.com?transport=udp",
+    "turn:relay.example.com?transport=icmp",
+  ]) {
+    assertThrows(() => parseIceUrls(value, "TURN_URLS"));
+  }
+});
