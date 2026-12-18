@@ -1,3 +1,50 @@
+-- Ensure the Story schema exists on clean installs before installing its RLS helpers.
+-- This ports the database prerequisites of the older Stories PR without its stale web/config changes.
+alter table public.stories
+  alter column media_path drop not null,
+  add column if not exists media_type text not null default 'image'
+    check (media_type in ('image','video','text')),
+  add column if not exists text_content text not null default '' check (char_length(text_content) <= 240),
+  add column if not exists background text not null default '',
+  add column if not exists visibility text not null default 'friends'
+    check (visibility in ('public','friends','custom')),
+  add column if not exists archived_at timestamptz,
+  add column if not exists caption_x numeric not null default 50 check (caption_x between 0 and 100),
+  add column if not exists caption_y numeric not null default 82 check (caption_y between 0 and 100);
+
+create table if not exists public.story_custom_audience (
+  story_id uuid not null references public.stories(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (story_id,user_id)
+);
+create table if not exists public.story_reactions (
+  story_id uuid not null references public.stories(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  emoji text not null check (char_length(emoji) between 1 and 16),
+  created_at timestamptz not null default now(),
+  primary key (story_id,user_id)
+);
+create table if not exists public.story_replies (
+  id uuid primary key default gen_random_uuid(),
+  story_id uuid not null references public.stories(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  body text not null check (char_length(body) between 1 and 1000),
+  created_at timestamptz not null default now()
+);
+create index if not exists story_replies_story_idx on public.story_replies(story_id,created_at);
+create table if not exists public.story_views (
+  story_id uuid not null references public.stories(id) on delete cascade,
+  viewer_id uuid not null references auth.users(id) on delete cascade,
+  viewed_at timestamptz not null default now(),
+  primary key (story_id,viewer_id)
+);
+
+alter table public.story_custom_audience enable row level security;
+alter table public.story_reactions enable row level security;
+alter table public.story_replies enable row level security;
+alter table public.story_views enable row level security;
+
 -- Move Story SECURITY DEFINER helpers out of the exposed public API schema.
 -- Replace every dependent policy before dropping the old public RPC functions.
 create schema if not exists private;
