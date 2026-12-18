@@ -770,6 +770,19 @@
     let fhViewed=new Set(JSON.parse(localStorage.getItem(FH_VIEWED_KEY)||'[]'));
     let storyDisplayList=[],currentStoryIdx=0,storyTimeout=null,storyPaused=false,storyDidHold=false,storyStarted=0,storyRemaining=5000,storyHoldTimer=null,storyMode='text',storyVideoUrl=null;
     const fhGradients=['linear-gradient(135deg,#1877f2,#6d28d9)','linear-gradient(135deg,#ec4899,#7c3aed)','linear-gradient(135deg,#f97316,#dc2626)','linear-gradient(135deg,#059669,#0f766e)','linear-gradient(135deg,#111827,#475569)','linear-gradient(135deg,#f59e0b,#ea580c)'];
+    if(!localStorage.getItem(FH_STORY_KEY)){
+      const seedNow=Date.now(),seedFriends=[
+        {id:'demo-mia',name:'Mia Santos',avatar:'https://i.pravatar.cc/100?img=47',photo:'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?w=480&q=70',text:'A little sunshine goes a long way ☀️',bg:fhGradients[0]},
+        {id:'demo-noah',name:'Noah Reyes',avatar:'https://i.pravatar.cc/100?img=12',photo:'https://images.unsplash.com/photo-1470770841072-f978cf4d019e?w=480&q=70',text:'Weekend escape 🌿',bg:fhGradients[3]},
+        {id:'demo-ava',name:'Ava Cruz',avatar:'https://i.pravatar.cc/100?img=44',photo:'https://images.unsplash.com/photo-1490750967868-88aa4486c946?w=480&q=70',text:'Flowers make everything better 🌸',bg:fhGradients[1]},
+        {id:'demo-ethan',name:'Ethan Lim',avatar:'https://i.pravatar.cc/100?img=14',photo:'https://images.unsplash.com/photo-1500534623283-312aade485b7?w=480&q=70',text:'Chasing the view 📸',bg:fhGradients[4]}
+      ];
+      fhLocalStories=seedFriends.flatMap((friend,index)=>[
+        {id:friend.id+'-text',userId:friend.id,author:friend.name,avatar:friend.avatar,createdAt:seedNow-(index+2)*60000,expiresAt:seedNow+86400000,privacy:'friends',media:{type:'text'},text:friend.text,background:friend.bg,views:[],reactions:[],replies:[],isDemo:true},
+        {id:friend.id+'-photo',userId:friend.id,author:friend.name,avatar:friend.avatar,createdAt:seedNow-(index+1)*60000,expiresAt:seedNow+86400000,privacy:'friends',media:{type:'image',url:friend.photo},caption:'',views:[],reactions:[],replies:[],isDemo:true}
+      ]);
+      try{localStorage.setItem(FH_STORY_KEY,JSON.stringify(fhLocalStories));}catch(error){console.warn('[FaceHUB] Could not save sample stories:',error);}
+    }
     function fhSaveStories(){
       const persistable=items=>items.map(item=>{
         const copy={...item};
