@@ -1,6 +1,7 @@
 -- Isolated integration tests for Page post reactions and comments.
 -- Run only against a disposable Supabase local/test database after applying all migrations:
---   supabase test db
+--   supabase db reset
+--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/page_post_reactions_comments.sql
 -- This file creates temporary test identities and rolls every change back.
 begin;
 
@@ -184,7 +185,7 @@ begin
 
   select body into comment_body
     from public.page_post_comments where id = comment_id;
-  if comment_body is distinct from 'Comment by account A' then
+  if comment_body is distinct from 'Edited by account A' then
     raise exception 'Original comment was changed by non-author';
   end if;
 end;
