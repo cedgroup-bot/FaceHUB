@@ -47,34 +47,41 @@ async function publish(type, payload = {}) {
   const { error } = await supabase.from('call_signals').insert({ call_id: active.id, sender_id: active.userId, signal_type: type, payload });
   if (error) throw error;
 }
+async function handleSignal(signal) {
+  if (!active || signal.sender_id === active.userId) return;
+  if (signal.signal_type === 'offer' && active.role === 'callee') {
+    if (!active.pc || active.pc.remoteDescription) return;
+    await active.pc.setRemoteDescription(signal.payload);
+    const answer = await active.pc.createAnswer();
+    await active.pc.setLocalDescription(answer);
+    await publish('answer', answer);
+    showCall('Connected');
+    for (const candidate of pendingIce) await active.pc.addIceCandidate(candidate);
+    pendingIce = [];
+  } else if (signal.signal_type === 'answer' && active.role === 'caller') {
+    if (!active.pc || active.pc.remoteDescription) return;
+    await active.pc.setRemoteDescription(signal.payload);
+    showCall('Connected');
+    for (const candidate of pendingIce) await active.pc.addIceCandidate(candidate);
+    pendingIce = [];
+  } else if (signal.signal_type === 'ice' && signal.payload?.candidate) {
+    const candidate = new RTCIceCandidate(signal.payload);
+    if (active.pc?.remoteDescription) await active.pc.addIceCandidate(candidate); else pendingIce.push(candidate);
+  } else if (signal.signal_type === 'decline') {
+    notify('Call declined.'); await cleanup();
+  } else if (signal.signal_type === 'end') {
+    notify('Call ended.'); await cleanup();
+  }
+}
 async function attachSignalListener() {
   if (signalChannel) await supabase.removeChannel(signalChannel);
   signalChannel = supabase.channel('fh-call-signals-' + active.id)
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'call_signals', filter: 'call_id=eq.' + active.id }, async ({ new: signal }) => {
-      if (!active || signal.sender_id === active.userId) return;
-      try {
-        if (signal.signal_type === 'offer' && active.role === 'callee') {
-          await active.pc.setRemoteDescription(signal.payload);
-          const answer = await active.pc.createAnswer();
-          await active.pc.setLocalDescription(answer);
-          await publish('answer', answer);
-          showCall('Connected');
-          for (const candidate of pendingIce) await active.pc.addIceCandidate(candidate);
-          pendingIce = [];
-        } else if (signal.signal_type === 'answer' && active.role === 'caller') {
-          await active.pc.setRemoteDescription(signal.payload);
-          showCall('Connected');
-          for (const candidate of pendingIce) await active.pc.addIceCandidate(candidate);
-          pendingIce = [];
-        } else if (signal.signal_type === 'ice' && signal.payload?.candidate) {
-          const candidate = new RTCIceCandidate(signal.payload);
-          if (active.pc.remoteDescription) await active.pc.addIceCandidate(candidate); else pendingIce.push(candidate);
-        } else if (signal.signal_type === 'decline') {
-          notify('Call declined.'); await cleanup();
-        } else if (signal.signal_type === 'end') {
-          notify('Call ended.'); await cleanup();
-        }
-      } catch (error) { console.error('[FaceHUB] Call signaling error:', error); notify('Call connection failed.'); await finishCall('failed'); }
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'call_signals', filter: 'call_id=eq.' + active.id }, ({ new: signal }) => {
+      handleSignal(signal).catch(error => {
+        console.error('[FaceHUB] Call signaling error:', error);
+        notify('Call connection failed.');
+        finishCall('failed').catch(console.error);
+      });
     }).subscribe(status => {
       if (status === 'SUBSCRIBED') return;
       if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
@@ -84,13 +91,16 @@ async function attachSignalListener() {
   await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('Call signaling timed out. Check your connection.')), 12000);
     const channel = signalChannel;
-    const original = channel.state;
-    if (original === 'joined') { clearTimeout(timeout); resolve(); return; }
+    if (channel.state === 'joined') { clearTimeout(timeout); resolve(); return; }
     const check = setInterval(() => {
       if (channel.state === 'joined') { clearInterval(check); clearTimeout(timeout); resolve(); }
       else if (channel.state === 'errored' || channel.state === 'closed') { clearInterval(check); clearTimeout(timeout); reject(new Error('Could not connect to call signaling.')); }
     }, 100);
   });
+  // Reconcile the offer/answer if it arrived before the WebSocket subscription joined.
+  const { data: existing, error } = await supabase.from('call_signals').select('*').eq('call_id', active.id).order('id', { ascending: true });
+  if (error) throw error;
+  for (const signal of existing || []) await handleSignal(signal);
 }
 async function createPeerConnection() {
   const pc = new RTCPeerConnection(rtcConfig);
