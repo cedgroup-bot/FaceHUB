@@ -621,16 +621,24 @@ export async function loadPagePostById(postId) {
   };
 }
 
-export async function addPageAdmin(pageId, userId) {
+async function managePageAdmin(pageId, userId, action) {
   const cleanUserId = String(userId || '').trim();
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cleanUserId)) {
-    throw new Error('Enter the invited user’s FaceHUB account ID.');
+    throw new Error('Enter a valid FaceHUB account ID.');
   }
-  const { error } = await supabase.from('page_members').insert({
-    page_id: pageId, user_id: cleanUserId, role: 'admin'
+  const { data, error } = await supabase.rpc('facehub_manage_page_admin', {
+    p_page_id: pageId, p_user_id: cleanUserId, p_action: action
   });
   if (error) throw error;
-  return true;
+  return !!data;
+}
+
+export async function addPageAdmin(pageId, userId) {
+  return managePageAdmin(pageId, userId, 'add');
+}
+
+export async function removePageAdmin(pageId, userId) {
+  return managePageAdmin(pageId, userId, 'remove');
 }
 
 export async function createPagePost(pageId, body, file = null) {
