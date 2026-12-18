@@ -83,7 +83,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     .order('created_at', { ascending: false }).limit(limit);
   if (before) query = query.lt('created_at', before);
   let pageQuery = supabase.from('page_posts')
-    .select('id, page_id, body, media_path, media_type, created_at, pinned, pages(name, avatar_path)')
+    .select('id, page_id, body, media_path, media_type, created_at, pinned, pages(name, avatar_path), page_post_reactions(user_id), page_post_comments(id)')
     .order('created_at', { ascending: false }).limit(limit);
   if (before) pageQuery = pageQuery.lt('created_at', before);
   const [{ data: posts, error }, { data: pagePosts, error: pageError }] = await Promise.all([query, pageQuery]);
@@ -138,7 +138,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     return {
       id: 'page:' + post.id, sourcePostId: post.id, author: page?.name || 'FaceHUB Page', avatar,
       time: new Date(post.created_at).toLocaleString(), createdAt: post.created_at, text: post.body || '', media,
-      likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false, isOwn: false, comments: [],
+      likes: (post.page_post_reactions || []).length, liked: (post.page_post_reactions || []).some(row => row.user_id === currentUserId), shares: 0, reposts: 0, bookmarked: false, isOwn: false, comments: post.page_post_comments || [],
       authorPageId: post.page_id, isPagePost: true, pinned: !!post.pinned
     };
   }));
@@ -217,6 +217,51 @@ export async function togglePostReaction(postId, reaction = 'like') {
   const inserted = await supabase.from('post_reactions').insert({ post_id: postId, user_id: userId, reaction });
   if (inserted.error) throw inserted.error;
   return true;
+}
+
+export async function togglePagePostReaction(pagePostId, reaction = 'like') {
+  const user = await currentFaceHubUser();
+  const { data: existing, error } = await supabase.from('page_post_reactions')
+    .select('reaction').eq('page_post_id', pagePostId).eq('user_id', user.id).maybeSingle();
+  if (error) throw error;
+  if (existing?.reaction === reaction) {
+    const removed = await supabase.from('page_post_reactions').delete()
+      .eq('page_post_id', pagePostId).eq('user_id', user.id);
+    if (removed.error) throw removed.error;
+    return false;
+  }
+  const { error: saveError } = await supabase.from('page_post_reactions').upsert({
+    page_post_id: pagePostId, user_id: user.id, reaction
+  }, { onConflict: 'page_post_id,user_id' });
+  if (saveError) throw saveError;
+  return true;
+}
+
+export async function addPagePostComment(pagePostId, body) {
+  const user = await currentFaceHubUser();
+  const text = String(body || '').trim();
+  if (!text || text.length > 5000) throw new Error('Comment must be between 1 and 5,000 characters.');
+  const { data, error } = await supabase.from('page_post_comments')
+    .insert({ page_post_id: pagePostId, author_id: user.id, body: text }).select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function loadPagePostComments(pagePostId) {
+  const { data: comments, error } = await supabase.from('page_post_comments')
+    .select('id, author_id, body, created_at').eq('page_post_id', pagePostId)
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  const authorIds = [...new Set((comments || []).map(comment => comment.author_id))];
+  if (!authorIds.length) return [];
+  const { data: profiles, error: profileError } = await supabase.from('profiles')
+    .select('id, display_name, avatar_url').in('id', authorIds);
+  if (profileError) throw profileError;
+  const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
+  return (comments || []).map(comment => ({
+    ...comment, author: byId.get(comment.author_id)?.display_name || 'FaceHUB member',
+    avatar: byId.get(comment.author_id)?.avatar_url || ''
+  }));
 }
 
 export async function addComment(postId, body) {
