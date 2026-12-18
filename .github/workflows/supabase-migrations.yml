@@ -47,6 +47,7 @@ jobs:
           node --check www/src/main.js
           node --check www/src/calls.js
           deno check supabase/functions/page-media-cleanup/index.ts
+          deno check supabase/functions/messenger-turn-credentials/index.ts
 
       - name: Verify CLI and Docker
         run: |
