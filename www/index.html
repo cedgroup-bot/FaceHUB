@@ -788,7 +788,13 @@
     let activeTab = 'feed';
     let globalQuery = '';
 
+    function closeFriendsOverlays() {
+      const friendsView = document.getElementById('menu-sub-friends');
+      if (friendsView) friendsView.querySelectorAll('.overlay, .toast').forEach(el => el.remove());
+    }
+
     function switchTab(tab) {
+      if (tab !== 'menu') closeFriendsOverlays();
       if (tab !== activeTab) pauseAllVideos();
       activeTab = tab;
       document.querySelectorAll('.tab-view').forEach(s => s.classList.add('hidden'));
@@ -1685,11 +1691,13 @@
     let pendingChannelFile = null;
 
     function backToMenuHome() {
+      closeFriendsOverlays();
       ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends'].forEach(id => document.getElementById(id).classList.add('hidden'));
       document.getElementById('menu-home').classList.remove('hidden');
     }
 
     function openMenuSub(sub, opt) {
+      if (sub !== 'friends') closeFriendsOverlays();
       if (activeTab !== 'menu') switchTab('menu');
       document.getElementById('menu-home').classList.add('hidden');
       ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends'].forEach(id => document.getElementById(id).classList.add('hidden'));
