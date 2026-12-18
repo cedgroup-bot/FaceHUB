@@ -396,6 +396,11 @@
           <button onclick="closeRepostModal()" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
         </div>
         <textarea id="repost-caption" rows="2" placeholder="Say something about this (optional)..." class="w-full bg-gray-100 dark:bg-gray-800 rounded-2xl p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-fh-blue/40"></textarea>
+        <label class="block text-xs font-semibold text-gray-600 dark:text-gray-300">Share to
+          <select id="repost-target" class="mt-1 w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 p-2.5 text-xs">
+            <option value="">Your personal Feed</option>
+          </select>
+        </label>
         <div id="repost-preview-card" class="p-3 rounded-xl border border-gray-200 dark:border-fh-darkBorder bg-gray-50 dark:bg-fh-darkBg text-xs"></div>
         <div class="flex gap-2">
           <button onclick="confirmRepost(false)" class="flex-1 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 font-bold text-xs">Repost now</button>
@@ -1274,6 +1279,13 @@
       if (!item) return;
       repostCtx = { source, id, item };
       document.getElementById('repost-caption').value = '';
+      const targetSelect = document.getElementById('repost-target');
+      const canChoosePage = source === 'page';
+      targetSelect.innerHTML = '<option value="">Your personal Feed</option>' +
+        (canChoosePage ? (state.page.ownedPages || []).map(page =>
+          '<option value="' + esc(page.id) + '">' + esc(page.name) + '</option>'
+        ).join('') : '');
+      targetSelect.closest('label').classList.toggle('hidden', !canChoosePage);
       const author = source === 'page' ? state.page.name : (source === 'channel' ? state.channel.name : item.author);
       const text = item.text || item.caption || item.question || '';
       document.getElementById('repost-preview-card').innerHTML = `<p class="font-bold">${esc(author)}</p><p class="text-gray-600 dark:text-gray-400 truncate">${esc(text)}</p>`;
@@ -1283,11 +1295,31 @@
       document.getElementById('repost-modal').classList.add('hidden');
       repostCtx = null;
     }
-    function confirmRepost(withQuote) {
+    async function confirmRepost(withQuote) {
       if (!repostCtx) return;
-      const { source, item } = repostCtx;
+      const { source, id, item } = repostCtx;
       const quote = withQuote ? document.getElementById('repost-caption').value.trim() : '';
-      const origAuthor = source === 'page' ? state.page.name : (source === 'channel' ? state.channel.name : item.author);
+      if (source === 'page') {
+        const targetPageId = document.getElementById('repost-target').value || null;
+        try {
+          await window.FaceHUB.api.createPagePostRepost(id, quote, targetPageId);
+          closeRepostModal();
+          if (targetPageId) {
+            state.page = await window.FaceHUB.api.loadPageDashboard(targetPageId);
+            pageTab = 'posts';
+            if (activeTab !== 'menu') switchTab('menu');
+            renderPageView();
+            showToast('Reposted to ' + state.page.name);
+          } else {
+            await faceHubRefreshFeed();
+            showToast('Reposted to your Feed');
+          }
+        } catch (error) {
+          showToast(error.message || 'Could not repost this Page post');
+        }
+        return;
+      }
+      const origAuthor = source === 'channel' ? state.channel.name : item.author;
       const origText = item.text || item.caption || item.question || '';
       const origMedia = item.media || (source === 'video' ? { type: 'video', url: item.url } : null);
       state.posts.unshift({
@@ -2126,7 +2158,7 @@
     }
 
     function pagePostDeepLink(id) {
-      return 'facehub://page-post/' + encodeURIComponent(id);
+      return 'https://cedgroup-bot.github.io/FaceHUB/?pagePost=' + encodeURIComponent(id);
     }
 
     async function sharePagePost(id) {
@@ -2212,16 +2244,26 @@
       try {
         const url = new URL(event.detail?.url || '');
         let id = '';
+        if (url.protocol === 'https:' && url.hostname === 'cedgroup-bot.github.io' && url.pathname.replace(/\\/$/, '') === '/FaceHUB') {
+          id = url.searchParams.get('pagePost') || '';
+        }
         if (url.protocol === 'facehub:' && url.hostname === 'page') {
           const pageId = url.pathname.split('/').filter(Boolean)[0] || '';
           if (pageId) openPublicPage(decodeURIComponent(pageId));
           return;
         }
-        if (url.protocol === 'facehub:' && url.hostname === 'page-post') id = url.pathname.split('/').filter(Boolean)[0] || '';
-        else if (url.protocol === 'facehub:' && url.pathname.startsWith('/page-post/')) id = url.pathname.split('/').filter(Boolean)[1] || '';
+        if (!id && url.protocol === 'facehub:' && url.hostname === 'page-post') id = url.pathname.split('/').filter(Boolean)[0] || '';
+        else if (!id && url.protocol === 'facehub:' && url.pathname.startsWith('/page-post/')) id = url.pathname.split('/').filter(Boolean)[1] || '';
         if (id) openSharedPagePost(decodeURIComponent(id));
       } catch (error) { console.warn('[FaceHUB] Ignored invalid shared URL:', error); }
     });
+
+    try {
+      const initialSharedUrl = new URL(window.location.href);
+      const initialPagePostId = initialSharedUrl.hostname === 'cedgroup-bot.github.io'
+        ? initialSharedUrl.searchParams.get('pagePost') : null;
+      if (initialPagePostId) openSharedPagePost(initialPagePostId);
+    } catch (error) { console.warn('[FaceHUB] Ignored invalid initial Page-post URL:', error); }
 
     async function refreshPageDashboard(pageId = state.page?.id) {
       state.page = await window.FaceHUB.api.loadPageDashboard(pageId);
