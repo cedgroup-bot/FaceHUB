@@ -28,7 +28,7 @@ begin
   blocked := false;
   begin
     insert into public.pages(created_by,name)
-    values ('a9100000-0000-4000-8000-000000000091','  unique page  ');
+    values ('a9100000-0000-4000-8000-000000000091','  unique   page  ');
   exception when unique_violation then blocked := true;
   end;
   if not blocked then raise exception 'Same-owner duplicate Page name was accepted'; end if;
@@ -36,12 +36,12 @@ begin
   blocked := false;
   begin
     insert into public.channels(created_by,name,is_public)
-    values ('a9100000-0000-4000-8000-000000000091','unique channel',false);
+    values ('a9100000-0000-4000-8000-000000000091','unique   channel',false);
   exception when unique_violation then blocked := true;
   end;
   if not blocked then raise exception 'Same-owner duplicate Channel name was accepted'; end if;
 
-  -- Same-owner duplicate attempts are rejected even when case/spacing differs.
+  -- Same-owner duplicate attempts are rejected despite case, edge whitespace, and repeated internal whitespace.
 end;
 $test$;
 
