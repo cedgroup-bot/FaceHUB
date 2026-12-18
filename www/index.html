@@ -1890,6 +1890,9 @@
         pageEngagementCache.set(postId, engagement);
         const post = state.page.posts.find(item => item.id === postId);
         if (post) post.commentCount = engagement.commentCount;
+        const currentInput = document.getElementById('page-comment-' + postId);
+        if (currentInput) currentInput.value = '';
+        renderPageView();
         showToast('Comment added');
       } catch (error) { showToast(error.message || 'Could not add comment'); }
       finally {
