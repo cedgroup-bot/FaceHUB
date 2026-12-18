@@ -1600,18 +1600,20 @@
         document.getElementById('menu-sub-page').innerHTML = `${subHeader('Pages')}<div class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-6 text-center space-y-3"><p class="font-bold text-sm">No Pages yet</p><p class="text-xs text-gray-500">Create your first Page to publish as a creator or business.</p><button onclick="createAnotherPage()" class="px-4 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold">Create Page</button></div>`;
         return;
       }
+      const canPublish = ['owner','admin'].includes(pg.role);
       const maxReach = Math.max(...pg.reach, 1);
       const filteredPosts = pg.posts.filter(p => !globalQuery || (p.text || '').toLowerCase().includes(globalQuery));
       let body = '';
       if (pageTab === 'posts') {
         body = `
-          <div class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2">
+          ${canPublish ? `<div class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2">
             <textarea id="page-post-text" rows="2" placeholder="Publish update as ${esc(pg.name)}..." class="w-full bg-gray-100 dark:bg-gray-800 rounded-xl p-2.5 text-xs resize-none focus:outline-none"></textarea>
             <div class="flex items-center justify-between">
               <label class="text-xs font-semibold text-emerald-600 cursor-pointer"><i class="fa-solid fa-photo-film mr-1"></i>Photo/Video<input type="file" accept="image/*,video/*" class="hidden" onchange="handlePageMedia(event)" /></label>
               <button onclick="publishPagePost()" class="px-4 py-1.5 rounded-xl text-white text-xs font-bold" style="background:${pg.themeColor}">Publish</button>
             </div>
-          </div>
+            <p class="text-[10px] text-gray-400">Free to publish · Page admins only</p>
+          </div>` : `<div class="mx-3 rounded-xl bg-gray-50 dark:bg-gray-800 p-3 text-xs text-gray-500">Only this Page’s admins can publish posts.</div>`}
           <div class="space-y-2.5">${filteredPosts.map(p => `
             <article class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2">
               <div class="flex items-center justify-between text-xs">
@@ -1620,8 +1622,8 @@
                   ${p.pinned ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-bold">PINNED</span>` : ''}
                 </div>
                 <div class="flex items-center gap-1">
-                  <button onclick="togglePinPagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-amber-500"><i class="fa-solid fa-thumbtack text-xs"></i></button>
-                  <button onclick="deletePagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-red-50 text-red-500"><i class="fa-solid fa-trash text-xs"></i></button>
+                  ${canPublish ? `<button onclick="togglePinPagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-amber-500"><i class="fa-solid fa-thumbtack text-xs"></i></button>
+                  <button onclick="deletePagePost('${p.id}')" class="w-7 h-7 rounded-full hover:bg-red-50 text-red-500"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
                 </div>
               </div>
               <p class="text-xs">${esc(p.text)}</p>
@@ -1666,8 +1668,9 @@
               </div>
             </div>
             <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder space-y-1.5">
-              <p class="text-xs font-bold">Admin Roles</p>
+              <p class="text-xs font-bold">Page Admins &amp; Roles</p>
               ${pg.roles.map(r => `<div class="flex justify-between text-xs"><span>${esc(r.name)}</span><span class="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-[10px] font-bold">${esc(r.role)}</span></div>`).join('')}
+              ${canPublish ? `<button onclick="addPageAdmin()" class="w-full mt-2 py-2 rounded-xl bg-fh-blue text-white text-xs font-bold"><i class="fa-solid fa-user-plus mr-1"></i>Add Page Admin</button><p class="text-[10px] text-gray-500">Enter the invited person's FaceHUB account ID. New admins can publish for free.</p>` : ''}
             </div>
           </div>`;
       }
@@ -1707,6 +1710,16 @@
       try { const id = await window.FaceHUB.api.createPage(name, description); await refreshPageDashboard(id); showToast('Your new Page is ready!'); }
       catch (error) { showToast(error.message || 'Could not create Page'); }
     }
+    async function addPageAdmin() {
+      const userId = prompt('Enter the FaceHUB account ID of the person you want to add as a Page admin:');
+      if (userId === null) return;
+      try {
+        await window.FaceHUB.api.addPageAdmin(state.page.id, userId);
+        await refreshPageDashboard(state.page.id);
+        showToast('Page admin added. They can now publish for free.');
+      } catch (error) { showToast(error.message || 'Could not add Page admin'); }
+    }
+
     async function createAnotherChannel() {
       const name = prompt('Name your new Channel:');
       if (name === null) return;
