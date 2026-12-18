@@ -48,12 +48,14 @@ begin
 end;
 $test$;
 
--- Public broadcasts are readable by subscribers, but private channel rows/messages stay hidden.
+-- Seed broadcasts as the channel owner, then test visibility as the subscriber.
+select set_config('request.jwt.claim.sub','a1100000-0000-4000-8000-000000000001',true);
 insert into public.channel_messages(id,channel_id,author_id,body)
 values ('a7700000-0000-4000-8000-000000000007','e5500000-0000-4000-8000-000000000005','a1100000-0000-4000-8000-000000000001','Public broadcast');
 insert into public.channel_messages(id,channel_id,author_id,body)
 values ('b8800000-0000-4000-8000-000000000008','f6600000-0000-4000-8000-000000000006','a1100000-0000-4000-8000-000000000001','Private broadcast');
 
+select set_config('request.jwt.claim.sub','c3300000-0000-4000-8000-000000000003',true);
 do $test$
 begin
   if not exists (select 1 from public.channels where id='e5500000-0000-4000-8000-000000000005') then
