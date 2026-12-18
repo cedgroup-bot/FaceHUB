@@ -70,7 +70,7 @@ values (
 );
 
 select set_config('request.jwt.claim.sub','e5000000-0000-4000-8000-000000000005',true);
-do $
+do $$
 begin
  begin
   insert into public.page_posts(page_id,author_id,body)
@@ -83,7 +83,7 @@ begin
  exception when insufficient_privilege then null;
  end;
 end;
-$;
+$$;
 
 -- The owner cannot accidentally remove the only owner membership directly.
 select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
