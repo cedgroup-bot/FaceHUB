@@ -336,7 +336,7 @@
       <div class="px-3 pt-4 pb-2 safe-top z-10 space-y-3">
         <div id="story-progress-list" class="flex gap-1"></div>
         <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2 min-w-0"><img id="story-viewer-avatar" class="w-9 h-9 rounded-full object-cover border-2 border-white" alt=""><div class="min-w-0"><p id="story-viewer-name" class="text-sm font-bold truncate"></p><p id="story-viewer-time" class="text-[11px] text-white/70"></p></div></div>
+          <div class="flex items-center gap-2 min-w-0"><img id="story-viewer-avatar" class="w-9 h-9 rounded-full object-cover border-2 border-white" alt=""><div class="min-w-0"><p id="story-viewer-name" class="text-sm font-bold truncate"></p><p class="text-[11px] text-white/70"><span id="story-viewer-time"></span><span id="story-viewer-privacy" class="ml-2"></span></p></div></div>
           <div class="flex items-center gap-1 shrink-0">
             <button onclick="toggleStoryPause()" class="w-8 h-8" aria-label="Pause or play"><i id="story-pause-icon" class="fa-solid fa-pause"></i></button>
             <button id="story-mute-btn" onclick="toggleStoryMute()" class="w-8 h-8 hidden"><i id="story-mute-icon" class="fa-solid fa-volume-xmark"></i></button>
@@ -860,7 +860,19 @@
     }
     function openStoryViewer(idx){if(!storyDisplayList.length)renderStories();if(idx<0||idx>=storyDisplayList.length)return;currentStoryIdx=idx;storyPaused=false;document.getElementById('story-viewer').classList.remove('hidden');renderCurrentStory();}
     function fhCurrentStory(){return storyDisplayList[currentStoryIdx];}
-    function renderCurrentStory(){clearTimeout(storyTimeout);const x=fhCurrentStory();if(!x)return closeStoryViewer();const m=x.media||{};document.getElementById('story-viewer-avatar').src=x.avatar||DEFAULT_AVATAR;document.getElementById('story-viewer-name').textContent=x.author||'FaceHUB member';document.getElementById('story-viewer-time').textContent=x.createdAt?new Date(x.createdAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):x.time||'';
+    function fhRelativeStoryTime(value){
+      if(!value)return '';
+      const time=typeof value==='number'?value:new Date(value).getTime();
+      if(!Number.isFinite(time))return '';
+      const seconds=Math.max(0,Math.floor((Date.now()-time)/1000));
+      if(seconds<60)return 'now';
+      if(seconds<3600)return Math.floor(seconds/60)+'m';
+      if(seconds<86400)return Math.floor(seconds/3600)+'h';
+      return Math.floor(seconds/86400)+'d';
+    }
+    function renderCurrentStory(){clearTimeout(storyTimeout);const x=fhCurrentStory();if(!x)return closeStoryViewer();const m=x.media||{};document.getElementById('story-viewer-avatar').src=x.avatar||DEFAULT_AVATAR;document.getElementById('story-viewer-name').textContent=x.author||'FaceHUB member';document.getElementById('story-viewer-time').textContent=fhRelativeStoryTime(x.createdAt||x.created_at||x.time);
+      const privacy=(x.privacy||x.visibility||'public').toLowerCase();
+      document.getElementById('story-viewer-privacy').textContent=privacy==='public'?'🌐':privacy==='custom'?'👥':privacy==='friends'?'👥':'🔒';
       const owner=x.userId===fhMe().id;document.getElementById('story-owner-actions').classList.toggle('hidden',!owner);document.getElementById('story-reply-actions').classList.toggle('hidden',owner);document.getElementById('story-viewer-count').textContent=(x.views||[]).length;
       const media=document.getElementById('story-viewer-media');if(m.type==='text'){media.innerHTML='<div class="w-full h-full flex items-center justify-center p-8 text-center text-white text-3xl font-extrabold" style="background:'+ (x.background||fhGradients[0])+'">'+esc(x.text||'')+'</div>';storyRemaining=5000;}
       else if(m.type==='video'){media.innerHTML='<video id="fh-story-video" src="'+m.url+'" class="max-w-full max-h-full" playsinline autoplay></video>';const v=document.getElementById('fh-story-video');v.onended=nextStory;v.ontimeupdate=()=>{if(v.currentTime>=20)nextStory();};document.getElementById('story-mute-btn').classList.remove('hidden');storyRemaining=20000;}
