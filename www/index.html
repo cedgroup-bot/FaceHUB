@@ -1876,11 +1876,39 @@
         <div class="space-y-2.5 mt-2 pb-4">${body}</div>`;
     }
 
+    function clearPageMedia() {
+      if (pendingPageMedia?.url?.startsWith('blob:')) URL.revokeObjectURL(pendingPageMedia.url);
+      pendingPageFile = null;
+      pendingPageMedia = null;
+      const preview = document.getElementById('page-media-preview');
+      if (preview) { preview.classList.add('hidden'); preview.innerHTML = ''; }
+    }
+
     function handlePageMedia(event) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
+      if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
+        showToast('Choose an image or video file.');
+        event.target.value = '';
+        return;
+      }
+      const maxBytes = file.type.startsWith('video/') ? 150 * 1024 * 1024 : 20 * 1024 * 1024;
+      if (file.size > maxBytes) {
+        showToast(file.type.startsWith('video/') ? 'Video must be 150 MB or smaller.' : 'Photo must be 20 MB or smaller.');
+        event.target.value = '';
+        return;
+      }
+      clearPageMedia();
       pendingPageFile = file;
       pendingPageMedia = { type: file.type.startsWith('video/') ? 'video' : 'image', url: URL.createObjectURL(file) };
+      const preview = document.getElementById('page-media-preview');
+      if (preview) {
+        preview.classList.remove('hidden');
+        preview.innerHTML = `<div class="relative p-2">${pendingPageMedia.type === 'video'
+          ? `<video src="${pendingPageMedia.url}" controls playsinline preload="metadata" class="w-full max-h-48 rounded-lg bg-black"></video>`
+          : `<img src="${pendingPageMedia.url}" alt="Page post preview" class="w-full max-h-48 rounded-lg object-contain">`}
+          <div class="flex items-center justify-between pt-2 text-xs"><span class="font-semibold">${pendingPageMedia.type === 'video' ? 'Video ready to upload' : 'Photo ready to upload'}</span><button type="button" onclick="clearPageMedia()" class="text-red-500 font-bold">Remove</button></div></div>`;
+      }
       showToast(`Page ${pendingPageMedia.type} attached`);
       event.target.value = '';
     }
@@ -1908,7 +1936,7 @@
       if (!txt && !pendingPageFile) return showToast('Enter text or attach media');
       try {
         await window.FaceHUB.api.createPagePost(state.page.id, txt, pendingPageFile);
-        pendingPageMedia = null; pendingPageFile = null;
+        clearPageMedia();
         await refreshPageDashboard();
         showToast('Published to Page online!');
       } catch (error) { showToast(error.message || 'Could not publish Page post'); }
