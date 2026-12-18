@@ -8,7 +8,7 @@ on:
       - "www/**"
       - ".github/workflows/supabase-migrations.yml"
   push:
-    branches: [feat/page-post-reactions-comments, feat/page-post-sharing-reposts]
+    branches: [feat/page-post-reactions-comments, feat/page-post-sharing-reposts, feat/messenger-turn-relay]
     paths:
       - "supabase/**"
       - "www/**"
@@ -47,6 +47,8 @@ jobs:
           node --check www/src/main.js
           node --check www/src/calls.js
           deno check supabase/functions/page-media-cleanup/index.ts
+          deno check supabase/functions/messenger-turn-credentials/index.ts
+          deno test supabase/functions/messenger-turn-credentials/turn-credentials_test.ts
 
       - name: Verify CLI and Docker
         run: |
@@ -71,6 +73,14 @@ jobs:
           set -euo pipefail
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/messenger_call_authorization.sql
+
+      - name: Run Messenger online presence authorization tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/messenger_presence_authorization.sql
 
       - name: Run Channel authorization and owner protection tests
         env:
