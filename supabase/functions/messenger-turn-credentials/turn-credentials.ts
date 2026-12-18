@@ -60,7 +60,11 @@ export function parseIceUrls(raw: string, label: string): string[] {
  * The credential API key is restricted to that TURN credential; it is still
  * kept server-side so clients only receive the ICE servers they need.
  */
-export interface IceServerConfig {\n  urls: string | string[];\n  username?: string;\n  credential?: string;\n}\n\nexport async function fetchMeteredIceServers(
+export interface IceServerConfig {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+}\n\nexport async function fetchMeteredIceServers(
   domain: string,
   apiKey: string,
   fetcher: typeof fetch = fetch,
