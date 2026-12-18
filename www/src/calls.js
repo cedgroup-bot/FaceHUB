@@ -1,0 +1,226 @@
+import { supabase } from './backend.js';
+
+let active = null;
+let signalChannel = null;
+let incomingChannel = null;
+let localStream = null;
+let remoteStream = null;
+let pendingIce = [];
+const handledIncomingCalls = new Set();
+const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
+const byId = id => document.getElementById(id);
+const notify = message => window.showToast?.(message) || console.info('[FaceHUB call]', message);
+
+function ensureCallUi() {
+  if (byId('fh-call-overlay')) return;
+  const root = document.createElement('div');
+  root.id = 'fh-call-overlay';
+  root.className = 'hidden fixed inset-0 z-[100] bg-slate-950 text-white flex flex-col items-center justify-center p-5';
+  root.innerHTML = `
+    <div class="w-full max-w-md flex flex-col items-center gap-4">
+      <p id="fh-call-state" class="text-sm text-slate-300">Connecting…</p>
+      <div class="relative w-full aspect-[3/4] max-h-[58vh] bg-slate-900 rounded-3xl overflow-hidden flex items-center justify-center">
+        <video id="fh-call-remote" autoplay playsinline class="w-full h-full object-cover"></video>
+        <video id="fh-call-local" autoplay muted playsinline class="absolute right-3 bottom-3 w-24 aspect-[3/4] object-cover rounded-xl border border-white/40 bg-slate-800"></video>
+        <div id="fh-call-audio" class="text-6xl"><i class="fa-solid fa-phone"></i></div>
+      </div>
+      <div class="flex items-center gap-3">
+        <button id="fh-call-mute" class="rounded-full bg-slate-700 w-12 h-12"><i class="fa-solid fa-microphone"></i></button>
+        <button id="fh-call-camera" class="rounded-full bg-slate-700 w-12 h-12"><i class="fa-solid fa-video"></i></button>
+        <button id="fh-call-end" class="rounded-full bg-red-600 w-14 h-14"><i class="fa-solid fa-phone-slash"></i></button>
+      </div>
+    </div>`;
+  document.body.append(root);
+  byId('fh-call-end').onclick = () => finishCall('ended');
+  byId('fh-call-mute').onclick = () => {
+    const track = localStream?.getAudioTracks()[0]; if (track) track.enabled = !track.enabled;
+    byId('fh-call-mute').innerHTML = track?.enabled ? '<i class="fa-solid fa-microphone"></i>' : '<i class="fa-solid fa-microphone-slash"></i>';
+  };
+  byId('fh-call-camera').onclick = () => {
+    const track = localStream?.getVideoTracks()[0]; if (track) track.enabled = !track.enabled;
+    byId('fh-call-camera').innerHTML = track?.enabled ? '<i class="fa-solid fa-video"></i>' : '<i class="fa-solid fa-video-slash"></i>';
+  };
+}
+function showCall(state) {
+  ensureCallUi();
+  byId('fh-call-state').textContent = state;
+  const videoMode = active?.type === 'video';
+  byId('fh-call-remote').classList.toggle('hidden', !videoMode);
+  byId('fh-call-local').classList.toggle('hidden', !videoMode);
+  byId('fh-call-audio').classList.toggle('hidden', videoMode);
+  byId('fh-call-camera').classList.toggle('hidden', !videoMode);
+  byId('fh-call-overlay').classList.remove('hidden');
+}
+function hideCall() { byId('fh-call-overlay')?.classList.add('hidden'); }
+async function publish(type, payload = {}) {
+  if (!active) return;
+  const { error } = await supabase.from('call_signals').insert({ call_id: active.id, sender_id: active.userId, signal_type: type, payload });
+  if (error) throw error;
+}
+async function handleSignal(signal) {
+  if (!active || signal.sender_id === active.userId) return;
+  if (signal.signal_type === 'offer' && active.role === 'callee') {
+    if (!active.pc || active.pc.remoteDescription) return;
+    await active.pc.setRemoteDescription(signal.payload);
+    const answer = await active.pc.createAnswer();
+    await active.pc.setLocalDescription(answer);
+    await publish('answer', answer);
+    showCall('Connected');
+    for (const candidate of pendingIce) await active.pc.addIceCandidate(candidate);
+    pendingIce = [];
+  } else if (signal.signal_type === 'answer' && active.role === 'caller') {
+    if (!active.pc || active.pc.remoteDescription) return;
+    await active.pc.setRemoteDescription(signal.payload);
+    showCall('Connected');
+    for (const candidate of pendingIce) await active.pc.addIceCandidate(candidate);
+    pendingIce = [];
+  } else if (signal.signal_type === 'ice' && signal.payload?.candidate) {
+    const candidate = new RTCIceCandidate(signal.payload);
+    if (active.pc?.remoteDescription) await active.pc.addIceCandidate(candidate); else pendingIce.push(candidate);
+  } else if (signal.signal_type === 'decline') {
+    notify('Call declined.'); await cleanup();
+  } else if (signal.signal_type === 'end') {
+    notify('Call ended.'); await cleanup();
+  }
+}
+async function attachSignalListener() {
+  if (signalChannel) await supabase.removeChannel(signalChannel);
+  signalChannel = supabase.channel('fh-call-signals-' + active.id)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'call_signals', filter: 'call_id=eq.' + active.id }, ({ new: signal }) => {
+      handleSignal(signal).catch(error => {
+        console.error('[FaceHUB] Call signaling error:', error);
+        notify('Call connection failed.');
+        finishCall('failed').catch(console.error);
+      });
+    }).subscribe(status => {
+      if (status === 'SUBSCRIBED') return;
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        console.error('[FaceHUB] Call signaling subscription:', status);
+      }
+    });
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('Call signaling timed out. Check your connection.')), 12000);
+    const channel = signalChannel;
+    if (channel.state === 'joined') { clearTimeout(timeout); resolve(); return; }
+    const check = setInterval(() => {
+      if (channel.state === 'joined') { clearInterval(check); clearTimeout(timeout); resolve(); }
+      else if (channel.state === 'errored' || channel.state === 'closed') { clearInterval(check); clearTimeout(timeout); reject(new Error('Could not connect to call signaling.')); }
+    }, 100);
+  });
+  // Reconcile the offer/answer if it arrived before the WebSocket subscription joined.
+  const { data: existing, error } = await supabase.from('call_signals').select('*').eq('call_id', active.id).order('id', { ascending: true });
+  if (error) throw error;
+  for (const signal of existing || []) await handleSignal(signal);
+}
+async function createPeerConnection() {
+  const pc = new RTCPeerConnection(rtcConfig);
+  active.pc = pc;
+  remoteStream = new MediaStream();
+  byId('fh-call-remote').srcObject = remoteStream;
+  pc.ontrack = event => { event.streams[0]?.getTracks().forEach(track => remoteStream.addTrack(track)); };
+  pc.onicecandidate = event => { if (event.candidate) publish('ice', event.candidate.toJSON()).catch(console.error); };
+  pc.onconnectionstatechange = () => {
+    if (['failed','disconnected'].includes(pc.connectionState)) { showCall('Reconnecting…'); }
+    if (pc.connectionState === 'connected') showCall('Connected');
+  };
+  localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: active.type === 'video' });
+  byId('fh-call-local').srcObject = localStream;
+  localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+  return pc;
+}
+async function cleanup() {
+  if (signalChannel) await supabase.removeChannel(signalChannel);
+  signalChannel = null;
+  if (active?.pc) active.pc.close();
+  localStream?.getTracks().forEach(track => track.stop());
+  localStream = null; remoteStream = null; pendingIce = [];
+  active = null; hideCall();
+}
+export async function startCall(conversationId, calleeId, type = 'audio') {
+  if (active) throw new Error('A call is already active.');
+  if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) throw new Error('This device does not support WebRTC calling.');
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (error) throw error;
+  if (!user) throw new Error('Sign in before calling.');
+  const { data: call, error: callError } = await supabase.from('call_sessions').insert({
+    conversation_id: conversationId, caller_id: user.id, callee_id: calleeId, call_type: type
+  }).select().single();
+  if (callError) throw callError;
+  active = { id: call.id, userId: user.id, role: 'caller', type };
+  try {
+    showCall('Calling…');
+    await attachSignalListener();
+    const pc = await createPeerConnection();
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await publish('offer', offer);
+  } catch (error) { await finishCall('failed'); throw error; }
+}
+export async function answerCall(callId, type) {
+  if (active) throw new Error('A call is already active.');
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (error) throw error;
+  if (!user) throw new Error('Sign in before answering.');
+  const { data: call, error: callError } = await supabase.from('call_sessions').select('*').eq('id', callId).eq('callee_id', user.id).eq('status','ringing').single();
+  if (callError) throw callError;
+  const { error: updateError } = await supabase.from('call_sessions').update({ status: 'accepted', answered_at: new Date().toISOString() }).eq('id', callId).eq('callee_id', user.id);
+  if (updateError) throw updateError;
+  active = { id: call.id, userId: user.id, role: 'callee', type: type || call.call_type };
+  try {
+    showCall('Joining…');
+    await createPeerConnection();
+    await attachSignalListener();
+  } catch (error) {
+    await finishCall('failed').catch(cleanupError => console.error('[FaceHUB] Call cleanup failed:', cleanupError));
+    throw error;
+  }
+}
+export async function finishCall(status = 'ended') {
+  if (!active) return;
+  const call = active;
+  try {
+    await publish(status === 'declined' ? 'decline' : 'end');
+    await supabase.from('call_sessions').update({ status, ended_at: new Date().toISOString() }).eq('id', call.id);
+  } finally { await cleanup(); }
+}
+async function handleIncomingCall(call, uid) {
+  if (!uid || call.callee_id !== uid || call.status !== 'ringing' || handledIncomingCalls.has(call.id)) return;
+  handledIncomingCalls.add(call.id);
+  if (active) {
+    const { error: signalError } = await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
+    if (signalError) { console.error('[FaceHUB] Could not signal busy incoming call:', signalError); return; }
+    const { error } = await supabase.from('call_sessions').update({ status: 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
+    if (error) console.error('[FaceHUB] Could not decline busy incoming call:', error);
+    return;
+  }
+  const caller = (window.FaceHUB?.state?.chats || []).find(chat => chat.id === call.conversation_id)?.name || 'FaceHUB member';
+  const accept = window.confirm((caller || 'Someone') + ' is calling you. Answer ' + (call.call_type === 'video' ? 'video' : 'voice') + ' call?');
+  try {
+    if (accept) await answerCall(call.id, call.call_type);
+    else {
+      const { error: signalError } = await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
+      if (signalError) throw signalError;
+      const { error: updateError } = await supabase.from('call_sessions').update({ status: 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
+      if (updateError) throw updateError;
+    }
+  } catch (error) { notify(error.message || 'Could not answer call.'); }
+}
+export function watchIncomingCalls() {
+  if (incomingChannel) supabase.removeChannel(incomingChannel);
+  const uid = window.FaceHUB?.runtime?.session?.user?.id;
+  if (!uid) return;
+  incomingChannel = supabase.channel('fh-incoming-calls-' + uid)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'call_sessions' }, ({ new: call }) => {
+      handleIncomingCall(call, uid).catch(error => console.error('[FaceHUB] Incoming call handling failed:', error));
+    }).subscribe(async status => {
+      if (status !== 'SUBSCRIBED') return;
+      // Recover calls that arrived while this app's WebView was reconnecting.
+      const { data, error } = await supabase.from('call_sessions').select('*')
+        .eq('callee_id', uid).eq('status', 'ringing').order('created_at', { ascending: true });
+      if (error) { console.error('[FaceHUB] Could not recover pending calls:', error); return; }
+      for (const call of data || []) await handleIncomingCall(call, uid);
+    });
+}
+export function stopWatchingIncomingCalls() { if (incomingChannel) supabase.removeChannel(incomingChannel); incomingChannel = null; }
+window.FaceHUB = window.FaceHUB || {};
+window.FaceHUB.calls = { startCall, answerCall, finishCall, watchIncomingCalls, stopWatchingIncomingCalls };
