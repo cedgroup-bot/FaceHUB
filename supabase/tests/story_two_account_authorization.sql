@@ -35,8 +35,10 @@ end $test$;
 do $test$ declare denied boolean:=false; begin
  begin insert into public.story_reactions(story_id,user_id,emoji) values('e5550000-0000-4000-8000-000000000005','a1110000-0000-4000-8000-000000000001','🔥'); exception when insufficient_privilege then denied:=true; end;
  if not denied then raise exception 'User impersonated Story owner in reaction'; end if;
+ denied:=false;
  begin insert into public.story_replies(story_id,user_id,body) values('e5550000-0000-4000-8000-000000000005','a1110000-0000-4000-8000-000000000001','fake'); exception when insufficient_privilege then denied:=true; end;
  if not denied then raise exception 'User impersonated Story owner in reply'; end if;
+ denied:=false;
  begin insert into public.story_views(story_id,viewer_id) values('e5550000-0000-4000-8000-000000000005','a1110000-0000-4000-8000-000000000001'); exception when insufficient_privilege then denied:=true; end;
  if not denied then raise exception 'User impersonated Story owner in view'; end if;
 end $test$;
