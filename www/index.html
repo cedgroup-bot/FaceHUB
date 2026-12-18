@@ -1842,7 +1842,11 @@
           <div class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-4 shadow-sm space-y-3">
             <h3 class="font-bold text-sm">Manage Page</h3>
             ${canEdit ? `<label class="block text-xs font-semibold">Page name<input id="pg-edit-name" maxlength="100" value="${esc(pg.name)}" class="mt-1 w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" /></label>
+            <label class="block text-xs font-semibold">Category<select id="pg-edit-category" class="mt-1 w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs">${['Creator','Business','Gaming','Community','Entertainment','Education','Public Figure'].map(c=>`<option ${pg.category===c?'selected':''}>${c}</option>`).join('')}</select></label>
             <label class="block text-xs font-semibold">Description<textarea id="pg-edit-bio" maxlength="1000" rows="3" class="mt-1 w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs">${esc(pg.bio)}</textarea></label>
+            <label class="block text-xs font-semibold">Primary action<select id="pg-edit-cta" class="mt-1 w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs">${['Follow','Message','Learn More','Shop Now','Call Now'].map(c=>`<option ${pg.ctaType===c?'selected':''}>${c}</option>`).join('')}</select></label>
+            <label class="block text-xs font-semibold">Action button label<input id="pg-edit-cta-label" maxlength="40" value="${esc(pg.ctaLabel||'')}" class="mt-1 w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" /></label>
+            <label class="block text-xs font-semibold">Action link<input id="pg-edit-cta-url" maxlength="500" value="${esc(pg.ctaUrl||'')}" placeholder="https://… or tel:…" class="mt-1 w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" /></label>
             <div class="flex items-center gap-2 text-xs"><span>Brand color</span><input id="pg-edit-color" type="color" value="${/^#[0-9a-f]{6}$/i.test(pg.themeColor)?pg.themeColor:'#1877F2'}" class="w-9 h-9 rounded cursor-pointer border-0" /></div>
             <button onclick="savePageSettings()" class="w-full py-2.5 rounded-xl text-white text-xs font-bold" style="background:${pg.themeColor}">Save Page settings</button>
             <div class="grid grid-cols-2 gap-2">
@@ -1867,7 +1871,7 @@
             ${canEdit ? '<button onclick="document.getElementById(\'page-avatar-input\').click()" aria-label="Edit Page profile photo" class="absolute bottom-1 left-[5.3rem] w-8 h-8 rounded-full bg-gray-100 text-gray-700"><i class="fa-solid fa-camera text-xs"></i></button><input id="page-avatar-input" type="file" accept="image/*" class="hidden" onchange="uploadPageBranding(event,\'avatar\')">' : ''}
           </div>
           <div class="pt-10 px-4 pb-3" style="border-top:3px solid ${pg.themeColor}">
-            <div class="flex items-start justify-between gap-2"><div class="min-w-0"><h3 class="text-lg font-extrabold break-words">${esc(pg.name)}</h3><p class="text-[11px] text-gray-500">${Number(pg.followers||0).toLocaleString()} followers · ${posts.length} posts</p></div><span class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/20 text-fh-blue text-[10px] font-bold capitalize">${esc(pg.role||'member')}</span></div>
+            <div class="flex items-start justify-between gap-2"><div class="min-w-0"><h3 class="text-lg font-extrabold break-words">${esc(pg.name)}</h3><p class="text-[11px] text-gray-500">${esc(pg.category || 'Community')} · ${Number(pg.followers||0).toLocaleString()} followers · ${posts.length} posts</p></div><span class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/20 text-fh-blue text-[10px] font-bold capitalize">${esc(pg.role||'member')}</span></div>
             <p class="text-xs mt-2 text-gray-600 dark:text-gray-300 line-clamp-2">${esc(pg.bio || 'Add a short description in Manage Page.')}</p>
             <div class="flex gap-2 mt-3"><button onclick="pageTab='posts';renderPageView();document.getElementById('menu-sub-page').scrollTo({top:0,behavior:'smooth'})" class="flex-1 py-2 rounded-lg text-white text-xs font-bold" style="background:${pg.themeColor}">View Page</button>${canManage ? '<button onclick="pageTab=\'manage\';renderPageView()" class="flex-1 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-xs font-bold">Manage</button>' : ''}</div>
           </div>
@@ -1947,6 +1951,8 @@
         const n = Number(el.dataset.wizardDot);
         el.className = 'w-8 h-1.5 rounded-full ' + (n <= pageWizardStep ? 'bg-fh-blue' : 'bg-gray-200 dark:bg-gray-700');
       });
+      const stepLabel = host.querySelector('#page-wizard-step-label');
+      if (stepLabel) stepLabel.textContent = 'Step ' + pageWizardStep + ' of 3';
       host.querySelector('#page-wizard-back').classList.toggle('hidden', step1);
       host.querySelector('#page-wizard-next').classList.toggle('hidden', !step1 && !step2);
       host.querySelector('#page-wizard-create').classList.toggle('hidden', pageWizardStep !== 3);
@@ -1967,6 +1973,7 @@
       const description = document.getElementById('page-wizard-bio').value.trim();
       const ctaUrl = document.getElementById('page-wizard-cta-url').value.trim();
       button.disabled = true; button.textContent = 'Creating Page…';
+      let createdPageId = null;
       try {
         const id = await window.FaceHUB.api.createPage(name, description, {
           category: document.getElementById('page-wizard-category').value,
@@ -1974,15 +1981,23 @@
           ctaLabel: document.getElementById('page-wizard-cta-label').value.trim(),
           ctaUrl
         });
-        if (pageWizardAvatarFile) await window.FaceHUB.api.uploadPageBranding(id, pageWizardAvatarFile, 'avatar');
-        if (pageWizardCoverFile) await window.FaceHUB.api.uploadPageBranding(id, pageWizardCoverFile, 'cover');
+        createdPageId = id;
+        let brandingWarning = false;
+        if (pageWizardAvatarFile) { try { await window.FaceHUB.api.uploadPageBranding(id, pageWizardAvatarFile, 'avatar'); } catch (e) { brandingWarning = true; } }
+        if (pageWizardCoverFile) { try { await window.FaceHUB.api.uploadPageBranding(id, pageWizardCoverFile, 'cover'); } catch (e) { brandingWarning = true; } }
         closePageWizard();
         await refreshPageDashboard(id);
         pageTab = 'posts'; renderPageView();
-        showToast('Your Page is created and ready.');
+        showToast(brandingWarning ? 'Page created. You can retry the profile or cover photo in Manage Page.' : 'Your Page is created and ready.');
       } catch (error) {
-        button.disabled = false; button.textContent = 'Create Page';
-        showToast(error.message || 'Could not create Page. Check your connection and try again.');
+        if (createdPageId) {
+          closePageWizard();
+          try { await refreshPageDashboard(createdPageId); pageTab = 'posts'; renderPageView(); } catch (_) {}
+          showToast('Page was created, but setup did not fully finish. Review Manage Page settings.');
+        } else {
+          button.disabled = false; button.textContent = 'Create Page';
+          showToast(error.message || 'Could not create Page. Check your connection and try again.');
+        }
       }
     }
 
@@ -2012,7 +2027,7 @@
             <h3 class="font-bold text-sm">Contact action button</h3>
             <label class="block text-xs font-semibold">Primary action<select id="page-wizard-cta" class="mt-1 w-full rounded-xl bg-gray-100 dark:bg-gray-800 p-3 text-sm"><option>Follow</option><option>Message</option><option>Learn More</option><option>Shop Now</option><option>Call Now</option></select></label>
             <label class="block text-xs font-semibold">Custom button label (optional)<input id="page-wizard-cta-label" maxlength="40" placeholder="Use the default action name" class="mt-1 w-full rounded-xl bg-gray-100 dark:bg-gray-800 p-3 text-sm"></label>
-            <label class="block text-xs font-semibold">Action link (optional)<input id="page-wizard-cta-url" maxlength="500" type="url" placeholder="https://example.com" class="mt-1 w-full rounded-xl bg-gray-100 dark:bg-gray-800 p-3 text-sm"></label>
+            <label class="block text-xs font-semibold">Action link (optional)<input id="page-wizard-cta-url" maxlength="500" type="text" placeholder="https://example.com" class="mt-1 w-full rounded-xl bg-gray-100 dark:bg-gray-800 p-3 text-sm"></label>
             <p class="text-[10px] text-gray-500">The CTA settings are saved to your Page. You can update them later.</p>
           </div>
           <div class="flex gap-2 mt-6"><button id="page-wizard-back" onclick="pageWizardStep=Math.max(1,pageWizardStep-1);renderPageWizardStep()" class="hidden flex-1 py-3 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs font-bold">Back</button><button id="page-wizard-next" onclick="pageWizardNext()" class="flex-1 py-3 rounded-xl bg-fh-blue text-white text-xs font-bold">Continue</button><button id="page-wizard-create" onclick="finishPageWizard()" class="hidden flex-1 py-3 rounded-xl bg-fh-blue text-white text-xs font-bold">Create Page</button></div>
@@ -2080,10 +2095,14 @@
         const page = await window.FaceHUB.api.updatePageSettings(state.page.id, {
           name: document.getElementById('pg-edit-name').value.trim() || state.page.name,
           description: document.getElementById('pg-edit-bio').value.trim(),
+          category: document.getElementById('pg-edit-category').value,
+          ctaType: document.getElementById('pg-edit-cta').value,
+          ctaLabel: document.getElementById('pg-edit-cta-label').value.trim(),
+          ctaUrl: document.getElementById('pg-edit-cta-url').value.trim(),
           themeColor: document.getElementById('pg-edit-color').value
         });
         state.page.name = page.name; state.page.bio = page.description;
-        state.page.themeColor = page.theme_color; renderPageView();
+        state.page.themeColor = page.theme_color; state.page.category = page.category; state.page.ctaType = page.cta_type; state.page.ctaLabel = page.cta_label; state.page.ctaUrl = page.cta_url; renderPageView();
         showToast('Page settings saved online');
       } catch (error) { showToast(error.message || 'Could not save Page settings'); }
     }
