@@ -18,9 +18,11 @@ insert into auth.users (
    'authenticated', 'authenticated', 'repost-b@example.invalid', '', now(), now(), now())
 on conflict (id) do nothing;
 
-insert into public.pages (id, created_by, name)
+insert into public.pages (id, created_by, name, avatar_path, cover_path)
 values
-  ('c3000000-0000-4000-8000-000000000033', 'a1000000-0000-4000-8000-000000000011', 'Repost source Page'),
+  ('c3000000-0000-4000-8000-000000000033', 'a1000000-0000-4000-8000-000000000011', 'Repost source Page',
+   'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/avatar.jpg',
+   'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/cover.jpg'),
   ('d4000000-0000-4000-8000-000000000044', 'b2000000-0000-4000-8000-000000000022', 'Repost target Page')
 on conflict (id) do nothing;
 
@@ -30,16 +32,42 @@ values
   ('d4000000-0000-4000-8000-000000000044', 'b2000000-0000-4000-8000-000000000022', 'admin')
 on conflict (page_id, user_id) do nothing;
 
-insert into public.page_posts (id, page_id, author_id, body)
+insert into storage.objects (bucket_id, name)
+values
+  ('facehub-media', 'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/post-image.jpg'),
+  ('facehub-media', 'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/avatar.jpg'),
+  ('facehub-media', 'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/cover.jpg');
+
+insert into public.page_posts (id, page_id, author_id, body, media_path, media_type)
 values ('e5000000-0000-4000-8000-000000000055',
         'c3000000-0000-4000-8000-000000000033',
         'a1000000-0000-4000-8000-000000000011',
-        'Original Page post for repost tests')
+        'Original Page post for repost tests',
+        'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/post-image.jpg',
+        'image')
 on conflict (id) do nothing;
 
 -- Account B can repost publicly to its personal Feed.
 set local role authenticated;
 select set_config('request.jwt.claim.sub', 'b2000000-0000-4000-8000-000000000022', true);
+
+do $
+declare
+  visible_assets integer;
+begin
+  select count(*) into visible_assets
+  from storage.objects
+  where bucket_id = 'facehub-media'
+    and name in (
+      'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/post-image.jpg',
+      'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/avatar.jpg',
+      'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/cover.jpg'
+    );
+  if visible_assets <> 3 then
+    raise exception 'Expected another authenticated user to read Page post, avatar and cover media; got % assets', visible_assets;
+  end if;
+end;
+$;
 
 insert into public.page_post_reposts (source_post_id, user_id, caption)
 values ('e5000000-0000-4000-8000-000000000055',
