@@ -1022,16 +1022,20 @@
               </div>
             </div>
             <div class="flex items-center gap-1">
-              <button onclick="toggleBookmark('feed','${p.id}')" title="Save" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center ${p.bookmarked ? 'text-purple-500' : 'text-gray-400'}">
+              ${!p.isPageRepost ? `<button onclick="toggleBookmark('feed','${p.id}')" title="Save" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center ${p.bookmarked ? 'text-purple-500' : 'text-gray-400'}">
                 <i class="${p.bookmarked ? 'fa-solid' : 'fa-regular'} fa-bookmark text-xs"></i>
-              </button>
-              ${p.isOwn ? `<button onclick="deleteFeedPost('${p.id}')" title="Delete" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
+              </button>` : ''}
+              ${p.isPageRepost && p.isOwn ? `<button onclick="removePagePostRepost('${p.id}')" title="Remove repost" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
+              ${p.isOwn && !p.isPageRepost ? `<button onclick="deleteFeedPost('${p.id}')" title="Delete" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
             </div>
           </div>
           ${p.text ? `<p class="text-sm whitespace-pre-line">${esc(p.text)}</p>` : ''}
           ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
           ${quoteBlock}
-          <div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500 dark:text-gray-400">
+          ${p.isPageRepost ? `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500">
+            <button onclick="openSharedPagePost('${p.sourcePostId}')" class="flex-1 py-1.5 font-semibold text-fh-blue"><i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Open original Page post</button>
+            <span class="text-[10px]">${p.repostOf.author}</span>
+          </div>` : `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500 dark:text-gray-400">
             <button onclick="toggleLikePost('${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5 ${p.liked ? 'text-fh-blue' : ''}">
               <i class="${p.liked ? 'fa-solid' : 'fa-regular'} fa-thumbs-up"></i><span>${p.likes}</span>
             </button>
@@ -1044,7 +1048,7 @@
             <button onclick="shareFeedPost('${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5">
               <i class="fa-solid fa-share"></i><span>${p.shares || 0}</span>
             </button>
-          </div>
+          </div>`}
         </article>`;
     }
 
@@ -1062,6 +1066,15 @@
       saveState();
       renderFeed();
       showToast('Post link shared!');
+    }
+
+    async function removePagePostRepost(id, targetPageId = null) {
+      try {
+        await window.FaceHUB.api.deletePagePostRepost(id);
+        if (targetPageId) await refreshPageDashboard(targetPageId);
+        else await faceHubRefreshFeed();
+        showToast('Repost removed');
+      } catch (error) { showToast(error.message || 'Could not remove repost'); }
     }
 
     async function deleteFeedPost(id) {
@@ -1832,6 +1845,7 @@
             <article class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm space-y-2">
               ${p.isRepost ? `
                 <div class="text-xs font-bold text-gray-600 dark:text-gray-300"><i class="fa-solid fa-retweet text-emerald-500 mr-1"></i>${esc(p.reposterName)} shared to ${esc(pg.name)}</div>
+                ${p.isOwn || canPublish ? `<button onclick="removePagePostRepost('${p.id}','${pg.id}')" class="text-[10px] text-red-500 font-semibold">Remove repost</button>` : ''}
                 ${p.text ? `<p class="text-xs whitespace-pre-line">${esc(p.text)}</p>` : ''}
                 <div class="rounded-xl border border-gray-200 dark:border-fh-darkBorder p-3 space-y-2">
                   <p class="text-xs font-bold">${esc(p.originalPageName)}</p>
