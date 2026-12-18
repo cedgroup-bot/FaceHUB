@@ -2863,6 +2863,11 @@
       const generation = ++faceHubSessionGeneration;
       Object.assign(state, createDefaultState());
       followedPages = [];
+      // The legacy shared state key is not account-scoped; never leave the prior
+      // account's serialized profile/feed data available after an identity change.
+      try { localStorage.removeItem(STORAGE_KEY); } catch (storageError) {
+        console.warn('[FaceHUB] Could not clear legacy shared state cache:', storageError);
+      }
       state.loggedIn = !!session;
       if (window.FaceHUB?.runtime) window.FaceHUB.runtime.session = session || null;
       fhLoadLocalStoriesForAccount(userId || 'anonymous');
