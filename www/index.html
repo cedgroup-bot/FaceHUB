@@ -1708,16 +1708,18 @@
 
     // ---- PERMANENT PAGE POST LINKS ----
     let pendingSharedPagePostId = null;
+    let currentSharedPagePost = null;
 
     function pagePostDeepLink(id) {
       return 'facehub://page-post/' + encodeURIComponent(id);
     }
 
     async function sharePagePost(id) {
-      const post = state.page.posts.find(item => item.id === id);
+      const post = state.page.posts.find(item => item.id === id) || (currentSharedPagePost?.id === id ? currentSharedPagePost : null);
       if (!post) return showToast('Page post not found');
+      const pageName = currentSharedPagePost?.id === id ? currentSharedPagePost.page.name : state.page.name;
       const url = pagePostDeepLink(id);
-      const shareData = { title: state.page.name || 'FaceHUB Page', text: (post.text || 'View this Page post') + '\\n' + (state.page.name || 'FaceHUB'), url };
+      const shareData = { title: pageName || 'FaceHUB Page', text: (post.text || 'View this Page post') + '\\n' + (pageName || 'FaceHUB'), url };
       try {
         if (navigator.share) {
           await navigator.share(shareData);
@@ -1747,6 +1749,7 @@
       }
       try {
         const post = await window.FaceHUB.api.loadPagePostById(id);
+        currentSharedPagePost = post;
         if (activeTab !== 'menu') switchTab('menu');
         document.getElementById('menu-home').classList.add('hidden');
         ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel'].forEach(key => document.getElementById(key).classList.add('hidden'));
