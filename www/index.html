@@ -1912,13 +1912,120 @@
       showToast(`Page ${pendingPageMedia.type} attached`);
       event.target.value = '';
     }
-    async function createAnotherPage() {
-      const name = prompt('Name your new Page:');
-      if (name === null) return;
-      const description = prompt('Add a short Page description (optional):') || '';
-      try { const id = await window.FaceHUB.api.createPage(name, description); await refreshPageDashboard(id); showToast('Your new Page is ready!'); }
-      catch (error) { showToast(error.message || 'Could not create Page'); }
+    let pageWizardStep = 1;
+    let pageWizardAvatarFile = null;
+    let pageWizardCoverFile = null;
+
+    function closePageWizard() {
+      document.getElementById('page-create-wizard')?.remove();
+      pageWizardStep = 1; pageWizardAvatarFile = null; pageWizardCoverFile = null;
     }
+
+    function pageWizardPreview(input, kind) {
+      const file = input.files?.[0];
+      if (!file) return;
+      if (!file.type.startsWith('image/')) { showToast('Choose an image file.'); input.value = ''; return; }
+      if (file.size > 15 * 1024 * 1024) { showToast('Image must be 15 MB or smaller.'); input.value = ''; return; }
+      if (kind === 'avatar') pageWizardAvatarFile = file; else pageWizardCoverFile = file;
+      const preview = document.getElementById('page-wizard-' + kind + '-preview');
+      if (preview) {
+        const old = preview.dataset.url;
+        if (old) URL.revokeObjectURL(old);
+        const url = URL.createObjectURL(file); preview.dataset.url = url;
+        preview.innerHTML = `<img src="${url}" class="w-full h-24 object-cover rounded-lg" alt="Selected ${kind} preview">`;
+      }
+      input.value = '';
+    }
+
+    function renderPageWizardStep() {
+      const host = document.getElementById('page-create-wizard');
+      if (!host) return;
+      const step1 = pageWizardStep === 1;
+      const step2 = pageWizardStep === 2;
+      host.querySelectorAll('[data-wizard-step]').forEach(el => el.classList.toggle('hidden', Number(el.dataset.wizardStep) !== pageWizardStep));
+      host.querySelectorAll('[data-wizard-dot]').forEach(el => {
+        const n = Number(el.dataset.wizardDot);
+        el.className = 'w-8 h-1.5 rounded-full ' + (n <= pageWizardStep ? 'bg-fh-blue' : 'bg-gray-200 dark:bg-gray-700');
+      });
+      host.querySelector('#page-wizard-back').classList.toggle('hidden', step1);
+      host.querySelector('#page-wizard-next').classList.toggle('hidden', !step1 && !step2);
+      host.querySelector('#page-wizard-create').classList.toggle('hidden', pageWizardStep !== 3);
+    }
+
+    function pageWizardNext() {
+      if (pageWizardStep === 1) {
+        const name = document.getElementById('page-wizard-name').value.trim();
+        if (name.length < 2 || name.length > 100) return showToast('Page name must be 2–100 characters.');
+        pageWizardStep = 2;
+      } else if (pageWizardStep === 2) pageWizardStep = 3;
+      renderPageWizardStep();
+    }
+
+    async function finishPageWizard() {
+      const button = document.getElementById('page-wizard-create');
+      const name = document.getElementById('page-wizard-name').value.trim();
+      const description = document.getElementById('page-wizard-bio').value.trim();
+      const ctaUrl = document.getElementById('page-wizard-cta-url').value.trim();
+      button.disabled = true; button.textContent = 'Creating Page…';
+      try {
+        const id = await window.FaceHUB.api.createPage(name, description, {
+          category: document.getElementById('page-wizard-category').value,
+          ctaType: document.getElementById('page-wizard-cta').value,
+          ctaLabel: document.getElementById('page-wizard-cta-label').value.trim(),
+          ctaUrl
+        });
+        if (pageWizardAvatarFile) await window.FaceHUB.api.uploadPageBranding(id, pageWizardAvatarFile, 'avatar');
+        if (pageWizardCoverFile) await window.FaceHUB.api.uploadPageBranding(id, pageWizardCoverFile, 'cover');
+        closePageWizard();
+        await refreshPageDashboard(id);
+        pageTab = 'posts'; renderPageView();
+        showToast('Your Page is created and ready.');
+      } catch (error) {
+        button.disabled = false; button.textContent = 'Create Page';
+        showToast(error.message || 'Could not create Page. Check your connection and try again.');
+      }
+    }
+
+    function createAnotherPage() {
+      if (document.getElementById('page-create-wizard')) return;
+      pageWizardStep = 1; pageWizardAvatarFile = null; pageWizardCoverFile = null;
+      const host = document.createElement('div');
+      host.id = 'page-create-wizard';
+      host.className = 'fixed inset-0 z-[100] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4';
+      host.innerHTML = `
+        <section class="w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-white dark:bg-fh-darkCard rounded-t-3xl sm:rounded-2xl p-5 shadow-2xl">
+          <div class="flex items-center justify-between"><div><p class="text-lg font-extrabold">Create a Page</p><p class="text-xs text-gray-500">Set up your public identity in three steps.</p></div><button onclick="closePageWizard()" aria-label="Close" class="w-9 h-9 rounded-full bg-gray-100 dark:bg-gray-800"><i class="fa-solid fa-xmark"></i></button></div>
+          <div class="flex gap-2 mt-4 mb-5"><span data-wizard-dot="1" class="w-8 h-1.5 rounded-full bg-fh-blue"></span><span data-wizard-dot="2" class="w-8 h-1.5 rounded-full bg-gray-200"></span><span data-wizard-dot="3" class="w-8 h-1.5 rounded-full bg-gray-200"></span><span class="ml-auto text-[10px] text-gray-500" id="page-wizard-step-label">Step 1 of 3</span></div>
+          <div data-wizard-step="1" class="space-y-3">
+            <h3 class="font-bold text-sm">Basic information</h3>
+            <label class="block text-xs font-semibold">Page name<input id="page-wizard-name" maxlength="100" required placeholder="e.g. FaceHUB Creators" class="mt-1 w-full rounded-xl bg-gray-100 dark:bg-gray-800 p-3 text-sm"></label>
+            <label class="block text-xs font-semibold">Category<select id="page-wizard-category" class="mt-1 w-full rounded-xl bg-gray-100 dark:bg-gray-800 p-3 text-sm"><option>Creator</option><option>Business</option><option>Gaming</option><option selected>Community</option><option>Entertainment</option><option>Education</option><option>Public Figure</option></select></label>
+            <label class="block text-xs font-semibold">Short bio<textarea id="page-wizard-bio" maxlength="1000" rows="3" placeholder="Tell people what your Page is about." class="mt-1 w-full rounded-xl bg-gray-100 dark:bg-gray-800 p-3 text-sm"></textarea></label>
+          </div>
+          <div data-wizard-step="2" class="hidden space-y-4">
+            <h3 class="font-bold text-sm">Page branding</h3>
+            <label class="block text-xs font-semibold">Profile picture<input type="file" accept="image/*" class="block mt-2 w-full text-xs" onchange="pageWizardPreview(this,'avatar')"><div id="page-wizard-avatar-preview" class="mt-2 w-20 h-20 rounded-full overflow-hidden bg-gray-100 dark:bg-gray-800"></div></label>
+            <label class="block text-xs font-semibold">Cover photo<input type="file" accept="image/*" class="block mt-2 w-full text-xs" onchange="pageWizardPreview(this,'cover')"><div id="page-wizard-cover-preview" class="mt-2 rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800"></div></label>
+            <p class="text-[10px] text-gray-500">Images are uploaded to your FaceHUB account storage. You can change them later in Manage Page.</p>
+          </div>
+          <div data-wizard-step="3" class="hidden space-y-3">
+            <h3 class="font-bold text-sm">Contact action button</h3>
+            <label class="block text-xs font-semibold">Primary action<select id="page-wizard-cta" class="mt-1 w-full rounded-xl bg-gray-100 dark:bg-gray-800 p-3 text-sm"><option>Follow</option><option>Message</option><option>Learn More</option><option>Shop Now</option><option>Call Now</option></select></label>
+            <label class="block text-xs font-semibold">Custom button label (optional)<input id="page-wizard-cta-label" maxlength="40" placeholder="Use the default action name" class="mt-1 w-full rounded-xl bg-gray-100 dark:bg-gray-800 p-3 text-sm"></label>
+            <label class="block text-xs font-semibold">Action link (optional)<input id="page-wizard-cta-url" maxlength="500" type="url" placeholder="https://example.com" class="mt-1 w-full rounded-xl bg-gray-100 dark:bg-gray-800 p-3 text-sm"></label>
+            <p class="text-[10px] text-gray-500">The CTA settings are saved to your Page. You can update them later.</p>
+          </div>
+          <div class="flex gap-2 mt-6"><button id="page-wizard-back" onclick="pageWizardStep=Math.max(1,pageWizardStep-1);renderPageWizardStep()" class="hidden flex-1 py-3 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs font-bold">Back</button><button id="page-wizard-next" onclick="pageWizardNext()" class="flex-1 py-3 rounded-xl bg-fh-blue text-white text-xs font-bold">Continue</button><button id="page-wizard-create" onclick="finishPageWizard()" class="hidden flex-1 py-3 rounded-xl bg-fh-blue text-white text-xs font-bold">Create Page</button></div>
+        </section>`;
+      document.body.appendChild(host);
+      const originalRender = renderPageWizardStep;
+      renderPageWizardStep();
+      host.querySelectorAll('[data-wizard-dot]').forEach(el=>el.addEventListener('click',()=>{}));
+      const observer = new MutationObserver(()=>{ const label=host.querySelector('#page-wizard-step-label'); if(label) label.textContent='Step '+pageWizardStep+' of 3'; });
+      observer.observe(host,{subtree:true,attributes:true,attributeFilter:['class']});
+      host.addEventListener('remove',()=>observer.disconnect(),{once:true});
+    }
+
     async function createAnotherChannel() {
       const name = prompt('Name your new Channel:');
       if (name === null) return;
