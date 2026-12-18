@@ -8,13 +8,22 @@ window.FaceHUB.api = { signUp, signIn, signOut, confirmSession, sendPasswordRese
 let lastAppliedSessionId;
 let hasAppliedInitialSession = false;
 let sessionQueue = Promise.resolve();
+let authEventGeneration = 0;
 
 async function applySession(session) {
+  const eventGeneration = ++authEventGeneration;
   const requestedUserId = session?.user?.id || null;
   if (requestedUserId) {
-    const confirmed = await confirmSession(requestedUserId);
-    session = confirmed;
+    try {
+      const confirmed = await confirmSession(requestedUserId);
+      if (eventGeneration !== authEventGeneration) return;
+      session = confirmed;
+    } catch (error) {
+      if (eventGeneration !== authEventGeneration) return;
+      throw error;
+    }
   }
+  if (eventGeneration !== authEventGeneration) return;
   const userId = session?.user?.id || null;
   if (hasAppliedInitialSession && userId === lastAppliedSessionId) return;
   hasAppliedInitialSession = true;
@@ -27,7 +36,10 @@ async function applySession(session) {
         return window.faceHubHandleSession(session || null);
       }
     })
-    .catch(error => console.error('[FaceHUB] Session transition failed:', error));
+    .catch(error => {
+      if (lastAppliedSessionId === userId) { lastAppliedSessionId = undefined; hasAppliedInitialSession = false; }
+      console.error('[FaceHUB] Session transition failed:', error);
+    });
 }
 
 try {
