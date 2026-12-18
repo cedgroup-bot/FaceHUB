@@ -107,6 +107,14 @@ begin
       raise insufficient_privilege using message = 'Invalid call status transition for this participant';
     end if;
   end if;
+  -- Keep state and lifecycle timestamps consistent even when a client updates only status.
+  if new.status = 'accepted' and (new.answered_at is null or new.ended_at is not null) then
+    raise insufficient_privilege using message = 'Accepted calls require answered_at and cannot already be ended';
+  elsif new.status in ('declined','missed','ended','failed') and new.ended_at is null then
+    raise insufficient_privilege using message = 'Terminal call states require ended_at';
+  elsif new.status = 'ringing' and (new.answered_at is not null or new.ended_at is not null) then
+    raise insufficient_privilege using message = 'Ringing calls cannot have lifecycle timestamps';
+  end if;
   if new.answered_at is distinct from old.answered_at
      and not (actor = old.callee_id and old.status = 'ringing'
               and new.status = 'accepted' and old.answered_at is null
