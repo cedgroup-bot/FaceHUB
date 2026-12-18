@@ -20,7 +20,7 @@ create index if not exists page_media_cleanup_pending_idx
   where status in ('pending', 'processing');
 
 alter table public.page_media_cleanup_jobs enable row level security;
-revoke all on public.page_media_cleanup_jobs from anon, authenticated;
+revoke all on public.page_media_cleanup_jobs from public, anon, authenticated;
 grant all on public.page_media_cleanup_jobs to service_role;
 
 create or replace function private.facehub_enqueue_deleted_page_post_media()
@@ -84,7 +84,7 @@ begin
   ) values (p_page_id, p_storage_path, requester)
   on conflict (storage_path) do update
     set status = case
-      when public.page_media_cleanup_jobs.status = 'complete' then 'complete'
+      when page_media_cleanup_jobs.status = 'complete' then 'complete'
       else 'pending'
     end
   returning id into job_id;
