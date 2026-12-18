@@ -15,6 +15,21 @@ export async function getSession() {
   return data.session;
 }
 
+export async function confirmSession(expectedUserId) {
+  if (!expectedUserId) throw new Error('A signed-in account is required.');
+  const [{ data: sessionData, error: sessionError }, { data: userData, error: userError }] = await Promise.all([
+    supabase.auth.getSession(), supabase.auth.getUser()
+  ]);
+  if (sessionError) throw sessionError;
+  if (userError) throw userError;
+  const session = sessionData.session;
+  const user = userData.user;
+  if (!session || !user || session.user?.id !== expectedUserId || user.id !== expectedUserId) {
+    throw new Error('Your FaceHUB session changed. Please log in again.');
+  }
+  return session;
+}
+
 export async function signUp({ email, password, displayName }) {
   const { data, error } = await supabase.auth.signUp({
     email: email.trim().toLowerCase(),
