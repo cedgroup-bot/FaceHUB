@@ -180,6 +180,13 @@
               <i class="fa-solid fa-pen-to-square"></i> New Chat
             </button>
           </div>
+          <div class="px-3.5 pt-3 pb-2 border-b border-gray-100 dark:border-fh-darkBorder">
+            <div class="flex items-center justify-between mb-2">
+              <p class="text-xs font-bold text-gray-700 dark:text-gray-200">People</p>
+              <span id="messenger-people-count" class="text-[10px] text-gray-400"></span>
+            </div>
+            <div id="messenger-people-strip" class="flex items-start gap-4 overflow-x-auto no-scrollbar pb-1" aria-label="People you message"></div>
+          </div>
           <div class="px-3.5 py-2">
             <input id="messenger-search" type="text" placeholder="Search conversations..." oninput="renderChatsList()" class="w-full px-3.5 py-2 rounded-full bg-gray-100 dark:bg-gray-800 text-xs focus:outline-none focus:ring-2 focus:ring-fh-blue/40" />
           </div>
@@ -1502,9 +1509,36 @@
     let pendingChatMedia = null;
     let pendingChatFile = null;
 
+    function renderMessengerPeople() {
+      const strip = document.getElementById('messenger-people-strip');
+      const count = document.getElementById('messenger-people-count');
+      if (!strip) return;
+      const people = [];
+      const seen = new Set();
+      for (const chat of state.chats) {
+        const key = String(chat.id);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        people.push(chat);
+      }
+      if (count) count.textContent = people.length ? String(people.length) : '';
+      strip.innerHTML = people.length ? people.map(chat => `
+        <button type="button" onclick="openChatThread('${esc(chat.id)}')" class="flex flex-col items-center gap-1 w-14 shrink-0 text-center" aria-label="Open chat with ${esc(chat.name)}">
+          <span class="relative block">
+            <img src="${esc(chat.avatar || DEFAULT_AVATAR)}" alt="" loading="lazy" class="w-14 h-14 rounded-full object-cover border border-gray-200 dark:border-gray-700" />
+          </span>
+          <span class="w-14 text-[10px] font-medium text-gray-700 dark:text-gray-200 truncate">${esc(chat.name)}</span>
+        </button>`).join('') : `
+          <button type="button" onclick="openNewChatModal()" class="flex flex-col items-center gap-1 w-14 shrink-0 text-center">
+            <span class="w-14 h-14 rounded-full border-2 border-dashed border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/20 text-fh-blue flex items-center justify-center"><i class="fa-solid fa-plus"></i></span>
+            <span class="text-[10px] font-medium text-fh-blue">New chat</span>
+          </button>`;
+    }
+
     function renderChatsList() {
       const box = document.getElementById('chats-list');
       if (!box) return;
+      renderMessengerPeople();
       const q = (document.getElementById('messenger-search').value || globalQuery || '').toLowerCase();
       const filtered = state.chats.filter(c => !q || c.name.toLowerCase().includes(q));
       if (!filtered.length) {
