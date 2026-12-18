@@ -176,7 +176,7 @@ $$;
 
 
 -- A recovered claim must fence out the worker that originally owned it.
-do $
+do $cleanup_fence$
 declare
   job uuid;
   stale_claim timestamptz := now() - interval '10 minutes';
@@ -217,6 +217,6 @@ begin
     raise exception 'Current claim owner could not complete its job';
   end if;
 end;
-$;
+$cleanup_fence$;
 
 rollback;
