@@ -70,5 +70,20 @@ begin
 end;
 $test$;
 
+-- Storage uploads must stay inside the authenticated user's own UID folder.
+do $test$
+begin
+  begin
+    insert into storage.objects(bucket_id,name)
+    values ('facehub-media','a1000000-0000-4000-8000-000000000001/pages/forged-upload.jpg');
+    raise exception 'User unexpectedly uploaded into another account UID folder';
+  exception when insufficient_privilege then null;
+  end;
+
+  insert into storage.objects(bucket_id,name)
+  values ('facehub-media','e5000000-0000-4000-8000-000000000005/pages/own-upload.jpg');
+end;
+$test$;
+
 reset role;
 rollback;
