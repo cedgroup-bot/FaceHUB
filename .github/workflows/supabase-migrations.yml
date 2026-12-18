@@ -8,7 +8,7 @@ on:
       - "www/**"
       - ".github/workflows/supabase-migrations.yml"
   push:
-    branches: [feat/page-post-reactions-comments, feat/page-post-sharing-reposts, feat/messenger-turn-relay, integration/messenger-main-sync]
+    branches: [feat/page-post-reactions-comments, feat/page-post-sharing-reposts, feat/messenger-turn-relay, integration/messenger-main-sync, integration/friends-after-messenger]
     paths:
       - "supabase/**"
       - "www/**"
@@ -45,6 +45,7 @@ jobs:
         run: |
           node --check www/src/backend.js
           node --check www/src/main.js
+          node --check www/friends-system.js
           node --check www/src/calls.js
           deno check supabase/functions/page-media-cleanup/index.ts
           deno check supabase/functions/messenger-turn-credentials/index.ts
@@ -65,6 +66,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes postgresql-client
+
+      - name: Run Friends request and blocking authorization tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/friends_system_authorization.sql
 
       - name: Run Messenger call signaling authorization tests
         env:
