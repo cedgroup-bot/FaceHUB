@@ -1,12 +1,31 @@
 begin;
 
-do $$
+do $
 begin
   if to_regclass('public.page_media_cleanup_jobs') is null then
     raise exception 'Apply the Page media cleanup queue migration before running this test';
   end if;
+
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'page_media_cleanup_jobs'
+      and column_name = 'next_attempt_at'
+      and is_nullable = 'NO'
+  ) then
+    raise exception 'Cleanup jobs must have a non-null retry schedule';
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.page_media_cleanup_jobs'::regclass
+      and contype = 'c'
+      and pg_get_constraintdef(oid) like '%dead%'
+  ) then
+    raise exception 'Cleanup jobs must support the exhausted dead-letter state';
+  end if;
 end;
-$$;
+$;
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password,
