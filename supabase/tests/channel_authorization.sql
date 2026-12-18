@@ -115,14 +115,17 @@ begin
       and user_id='a1100000-0000-4000-8000-000000000001' and role='owner'
   ) then raise exception 'Channel owner membership was not preserved'; end if;
 
-  blocked := false;
-  begin
-    update public.channel_members set role='subscriber'
+  -- RLS may reject the UPDATE by affecting zero rows rather than raising.
+  -- Assert the security invariant, not a particular rejection mechanism.
+  update public.channel_members set role='subscriber'
+  where channel_id='e5500000-0000-4000-8000-000000000005'
+    and user_id='a1100000-0000-4000-8000-000000000001';
+
+  if not exists (
+    select 1 from public.channel_members
     where channel_id='e5500000-0000-4000-8000-000000000005'
-      and user_id='a1100000-0000-4000-8000-000000000001';
-  exception when sqlstate 'P0001' then blocked := true;
-  end;
-  if not blocked then raise exception 'Channel owner unexpectedly demoted owner membership'; end if;
+      and user_id='a1100000-0000-4000-8000-000000000001' and role='owner'
+  ) then raise exception 'Channel owner membership was demoted'; end if;
 end;
 $test$;
 
