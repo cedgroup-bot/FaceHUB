@@ -1998,8 +1998,11 @@
     }
 
     async function faceHubRefreshFeed() {
-      const posts = await window.FaceHUB.api.loadFeed();
       const userId = window.FaceHUB.runtime.session?.user?.id;
+      if (!userId) return;
+      const posts = await window.FaceHUB.api.loadFeed();
+      // A request started for account A must never paint into account B's state.
+      if (window.FaceHUB.runtime.session?.user?.id !== userId) return;
       state.posts = posts.map(post => ({ ...post, isOwn: post.authorId === userId }));
       state.videos = state.posts.filter(post => post.media?.type === 'video').map(post => ({
         id: post.id, author: post.author, avatar: post.avatar, caption: post.text,
@@ -2088,6 +2091,7 @@
         state.profile.relationship = '';
         state.profile.joined = profile.created_at ? new Date(profile.created_at).toLocaleDateString() : '';
       } catch (profileError) {
+        if (!stillCurrent()) return;
         console.error('[FaceHUB] Profile load failed after authentication:', profileError);
         state.profile.name = user.user_metadata?.display_name || user.email?.split('@')[0] || 'FaceHUB member';
         state.profile.avatar = DEFAULT_AVATAR;
@@ -2139,8 +2143,11 @@
 
 
     async function faceHubLoadConversations() {
-      const conversations = await window.FaceHUB.api.loadConversations();
       const myId = window.FaceHUB.runtime.session?.user?.id;
+      if (!myId) return;
+      const conversations = await window.FaceHUB.api.loadConversations();
+      // Ignore results if the authenticated identity changed while the query was in flight.
+      if (window.FaceHUB.runtime.session?.user?.id !== myId) return;
       state.chats = conversations.map(conversation => {
         const others = (conversation.members || []).filter(member => member.id !== myId);
         return {
