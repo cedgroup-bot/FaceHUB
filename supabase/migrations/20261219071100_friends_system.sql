@@ -37,7 +37,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $friend_guard$
 begin
   if exists (
     select 1 from public.blocked_users b
@@ -48,7 +48,7 @@ begin
   end if;
   return new;
 end;
-$;
+$friend_guard$;
 
 revoke all on function public.facehub_guard_friend_request_insert() from public, anon, authenticated;
 drop trigger if exists facehub_guard_friend_request_insert on public.friend_requests;
