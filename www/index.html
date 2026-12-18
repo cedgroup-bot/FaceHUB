@@ -1598,20 +1598,34 @@
     let publicPageSearchToken = 0;
     let publicPageSearchText = '';
 
+    function rerenderPageSearchPreservingFocus() {
+      const input = document.querySelector('#menu-sub-page input[placeholder="Search Page names…"]');
+      const hadFocus = document.activeElement === input;
+      const cursor = hadFocus ? input.selectionStart : null;
+      renderPageView();
+      if (hadFocus) {
+        const nextInput = document.querySelector('#menu-sub-page input[placeholder="Search Page names…"]');
+        if (nextInput) {
+          nextInput.focus();
+          if (cursor !== null) nextInput.setSelectionRange(cursor, cursor);
+        }
+      }
+    }
+
     async function searchPagesForVisitors(value) {
       publicPageSearchText = String(value || '');
       const term = publicPageSearchText.trim();
       const token = ++publicPageSearchToken;
       if (term.length < 2) {
         publicPageSearchResults = [];
-        renderPageView();
+        rerenderPageSearchPreservingFocus();
         return;
       }
       try {
         const results = await window.FaceHUB.api.searchPublicPages(term);
         if (token !== publicPageSearchToken || term !== publicPageSearchText.trim()) return;
         publicPageSearchResults = results;
-        renderPageView();
+        rerenderPageSearchPreservingFocus();
       } catch (error) {
         if (token === publicPageSearchToken) showToast(error.message || 'Page search failed');
       }
