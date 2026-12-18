@@ -2228,8 +2228,13 @@
 
     async function faceHubRefreshFeed() {
       const posts = await window.FaceHUB.api.loadFeed();
-      const userId = window.FaceHUB.runtime.session?.user?.id;
-      state.posts = posts.map(post => ({ ...post, isOwn: post.authorId === userId }));
+      // loadFeed derives ownership from Supabase's authenticated user via auth.getUser().
+      // Preserve that server-backed result instead of recalculating from the UI session,
+      // which can briefly lag during account switches or token refreshes.
+      state.posts = posts.map(post => ({
+        ...post,
+        isOwn: post.isOwn === true
+      }));
       state.videos = state.posts.filter(post => post.media?.type === 'video').map(post => ({
         id: post.id, author: post.author, avatar: post.avatar, caption: post.text,
         category: 'Lifestyle', url: post.media.url, authorId: post.authorId, likes: post.likes, liked: post.liked,
