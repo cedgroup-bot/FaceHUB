@@ -30,12 +30,12 @@ values
  ('e5500000-0000-4000-8000-000000000005','b2200000-0000-4000-8000-000000000002','admin');
 
 set local role authenticated;
-select set_config('request.jwt.claim.sub','b2200000-0000-4000-8000-000000000002',true);
+select set_config('request.jwt.claim.sub','a1100000-0000-4000-8000-000000000001',true);
 update public.channels set sign_messages=false where id='e5500000-0000-4000-8000-000000000005';
 do $test$
 begin
   if (select sign_messages from public.channels where id='e5500000-0000-4000-8000-000000000005') is distinct from false then
-    raise exception 'Channel admin could not update the signing preference';
+    raise exception 'Channel owner could not update the signing preference';
   end if;
 end;
 $test$;
