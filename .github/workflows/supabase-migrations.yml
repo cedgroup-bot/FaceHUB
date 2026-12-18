@@ -58,7 +58,7 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/page_post_reactions_comments.sql
 
-      - name: Run Page admin delegation integration tests
+      - name: Run Page admin delegation and owner protection integration tests
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: |
