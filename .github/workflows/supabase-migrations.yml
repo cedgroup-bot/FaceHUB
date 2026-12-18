@@ -8,7 +8,7 @@ on:
       - "www/**"
       - ".github/workflows/supabase-migrations.yml"
   push:
-    branches: [feat/page-post-reactions-comments]
+    branches: [feat/page-post-reactions-comments, feat/page-post-sharing-reposts]
     paths:
       - "supabase/**"
       - "www/**"
