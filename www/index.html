@@ -661,9 +661,59 @@
         </button>`;
       }
       if (media.type === 'video') {
-        return `<video src="${media.url}" controls playsinline class="${classes || 'w-full rounded-xl bg-black max-h-80'}"></video>`;
+        return `<video src="${media.url}" controls playsinline preload="metadata" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="${classes || 'w-full rounded-xl bg-black max-h-80'}"></video>`;
       }
       return `<img src="${media.url}" onclick="openLightbox('${media.url}')" onerror="this.src='https://placehold.co/600x360/64748B/FFFFFF?text=Media+Unavailable'" class="${classes || 'w-full rounded-xl object-cover max-h-96 cursor-pointer'}" />`;
+    }
+
+    // Capture a representative frame with a separate muted probe; never seek the visible player.
+    // If CORS or decoding blocks extraction, retain a branded fallback poster.
+    function captureFaceHubVideoThumbnail(player) {
+      if (!player || player.dataset.thumbnailAttempted === 'true') return;
+      player.dataset.thumbnailAttempted = 'true';
+      const fallbackSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="405" viewBox="0 0 720 405"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0755df"/><stop offset="1" stop-color="#111827"/></linearGradient></defs><rect width="720" height="405" fill="url(#g)"/><circle cx="360" cy="202" r="48" fill="#fff" fill-opacity=".92"/><path d="M347 174v56l45-28z" fill="#0755df"/><text x="360" y="330" fill="#fff" fill-opacity=".8" font-family="Arial,sans-serif" font-size="24" font-weight="700" text-anchor="middle">FaceHUB VIDEO</text></svg>';
+      player.poster = 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(fallbackSvg);
+      const probe = document.createElement('video');
+      probe.crossOrigin = 'anonymous';
+      probe.muted = true;
+      probe.playsInline = true;
+      probe.preload = 'auto';
+      let finished = false;
+      let timeoutId = null;
+      const cleanup = () => {
+        if (timeoutId !== null) { window.clearTimeout(timeoutId); timeoutId = null; }
+        probe.removeAttribute('src');
+        probe.load();
+      };
+      const finish = poster => {
+        if (finished) return;
+        finished = true;
+        if (poster && player.isConnected) player.poster = poster;
+        cleanup();
+      };
+      probe.onerror = () => finish(null);
+      probe.onloadedmetadata = () => {
+        if (!Number.isFinite(probe.duration) || probe.duration <= 0) return finish(null);
+        try { probe.currentTime = Math.min(0.6, probe.duration / 3); }
+        catch (error) { finish(null); }
+      };
+      probe.onseeked = () => {
+        try {
+          const width = probe.videoWidth, height = probe.videoHeight;
+          if (!width || !height) return finish(null);
+          const canvas = document.createElement('canvas');
+          const scale = Math.min(1, 960 / width);
+          canvas.width = Math.round(width * scale);
+          canvas.height = Math.round(height * scale);
+          const context = canvas.getContext('2d');
+          if (!context) return finish(null);
+          context.drawImage(probe, 0, 0, canvas.width, canvas.height);
+          finish(canvas.toDataURL('image/jpeg', 0.78));
+        } catch (error) { finish(null); }
+      };
+      timeoutId = window.setTimeout(() => finish(null), 9000);
+      probe.src = player.currentSrc || player.src;
+      probe.load();
     }
 
     function revealSavedMedia(id) {
@@ -1146,7 +1196,7 @@
       }
       cont.innerHTML = filtered.map(v => `
         <div class="snap-item relative w-full h-full bg-black flex items-center justify-center overflow-hidden">
-          <video data-vid="${v.id}" src="${v.url}" ${videoMuted ? 'muted' : ''} loop playsinline controls preload="metadata" class="w-full h-full object-cover"></video>
+          <video data-vid="${v.id}" src="${v.url}" ${videoMuted ? 'muted' : ''} loop playsinline controls preload="metadata" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="w-full h-full object-cover"></video>
           <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30"></div>
           <!-- Bottom Info -->
           <div class="absolute bottom-16 left-3 right-16 text-white space-y-1.5 z-10">
