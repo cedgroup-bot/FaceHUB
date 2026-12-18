@@ -174,4 +174,49 @@ begin
 end;
 $$;
 
+
+-- A recovered claim must fence out the worker that originally owned it.
+do $
+declare
+  job uuid;
+  stale_claim timestamptz := now() - interval '10 minutes';
+  new_claim timestamptz := now();
+  affected integer;
+begin
+  select id into job
+  from public.page_media_cleanup_jobs
+  where storage_path = 'a1000000-0000-4000-8000-000000000011/pages/c3000000-0000-4000-8000-000000000033/failed-insert.jpg';
+
+  update public.page_media_cleanup_jobs
+  set status = 'processing', claimed_at = stale_claim, attempts = 1
+  where id = job;
+
+  -- Crash recovery requeues the expired claim.
+  update public.page_media_cleanup_jobs
+  set status = 'pending', claimed_at = null, next_attempt_at = now()
+  where id = job and status = 'processing' and claimed_at = stale_claim;
+
+  -- A delayed old worker must not complete the recovered job.
+  update public.page_media_cleanup_jobs
+  set status = 'complete', claimed_at = null, completed_at = now()
+  where id = job and status = 'processing' and claimed_at = stale_claim;
+  get diagnostics affected = row_count;
+  if affected <> 0 then
+    raise exception 'Stale worker unexpectedly completed a recovered job';
+  end if;
+
+  -- A newer worker may claim and complete it using its own claim timestamp.
+  update public.page_media_cleanup_jobs
+  set status = 'processing', claimed_at = new_claim, attempts = 2
+  where id = job and status = 'pending';
+  update public.page_media_cleanup_jobs
+  set status = 'complete', claimed_at = null, completed_at = now()
+  where id = job and status = 'processing' and claimed_at = new_claim;
+  get diagnostics affected = row_count;
+  if affected <> 1 then
+    raise exception 'Current claim owner could not complete its job';
+  end if;
+end;
+$;
+
 rollback;
