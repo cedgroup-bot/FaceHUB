@@ -6,6 +6,7 @@ let incomingChannel = null;
 let localStream = null;
 let remoteStream = null;
 let pendingIce = [];
+let turnRefreshTimer = null;
 const handledIncomingCalls = new Set();
 const stunIceServers = [
   { urls: 'stun:stun.l.google.com:19302' },
@@ -30,7 +31,7 @@ async function loadRtcConfiguration() {
     console.warn('[FaceHUB] TURN service returned no relay servers; using STUN only.');
     return { iceServers: stunIceServers };
   }
-  return { iceServers: [...stunIceServers, ...turnServers], iceCandidatePoolSize: 4 };
+  return { iceServers: [...stunIceServers, ...turnServers], iceCandidatePoolSize: 4, expiresAt: Number(data.expiresAt) || null };
 }
 const byId = id => document.getElementById(id);
 const notify = message => window.showToast?.(message) || console.info('[FaceHUB call]', message);
@@ -83,8 +84,12 @@ async function publish(type, payload = {}) {
 }
 async function handleSignal(signal) {
   if (!active || signal.sender_id === active.userId) return;
-  if (signal.signal_type === 'offer' && active.role === 'callee') {
-    if (!active.pc || active.pc.remoteDescription) return;
+  if (signal.signal_type === 'offer') {
+    if (!active.pc) return;
+    const collision = active.pc.signalingState !== 'stable';
+    // Caller is the impolite peer; callee rolls back on a simultaneous ICE-restart offer.
+    if (collision && active.role === 'caller') return;
+    if (collision) await active.pc.setLocalDescription({ type: 'rollback' });
     await active.pc.setRemoteDescription(signal.payload);
     const answer = await active.pc.createAnswer();
     await active.pc.setLocalDescription(answer);
@@ -92,8 +97,8 @@ async function handleSignal(signal) {
     showCall('Connected');
     for (const candidate of pendingIce) await active.pc.addIceCandidate(candidate);
     pendingIce = [];
-  } else if (signal.signal_type === 'answer' && active.role === 'caller') {
-    if (!active.pc || active.pc.remoteDescription) return;
+  } else if (signal.signal_type === 'answer') {
+    if (!active.pc || active.pc.signalingState !== 'have-local-offer') return;
     await active.pc.setRemoteDescription(signal.payload);
     showCall('Connected');
     for (const candidate of pendingIce) await active.pc.addIceCandidate(candidate);
@@ -136,8 +141,35 @@ async function attachSignalListener() {
   if (error) throw error;
   for (const signal of existing || []) await handleSignal(signal);
 }
+async function refreshTurnCredentials() {
+  if (!active?.pc) return;
+  try {
+    const config = await loadRtcConfiguration();
+    if (!config.expiresAt || !config.iceServers.some(server => server.username && server.credential)) {
+      throw new Error('TURN credentials could not be renewed.');
+    }
+    active.pc.setConfiguration({ ...active.pc.getConfiguration(), iceServers: config.iceServers });
+    if (active.pc.signalingState === 'stable') {
+      const offer = await active.pc.createOffer({ iceRestart: true });
+      await active.pc.setLocalDescription(offer);
+      await publish('offer', offer);
+    }
+    scheduleTurnRefresh(config.expiresAt);
+  } catch (error) {
+    console.error('[FaceHUB] TURN credential refresh failed:', error);
+    if (active) turnRefreshTimer = setTimeout(() => refreshTurnCredentials(), 15000);
+  }
+}
+function scheduleTurnRefresh(expiresAt) {
+  if (turnRefreshTimer) clearTimeout(turnRefreshTimer);
+  if (!expiresAt) return;
+  const delay = Math.max(15000, expiresAt * 1000 - Date.now() - 90000);
+  turnRefreshTimer = setTimeout(() => refreshTurnCredentials(), delay);
+}
 async function createPeerConnection() {
-  const pc = new RTCPeerConnection(await loadRtcConfiguration());
+  const config = await loadRtcConfiguration();
+  const pc = new RTCPeerConnection(config);
+  scheduleTurnRefresh(config.expiresAt);
   active.pc = pc;
   remoteStream = new MediaStream();
   byId('fh-call-remote').srcObject = remoteStream;
@@ -153,6 +185,8 @@ async function createPeerConnection() {
   return pc;
 }
 async function cleanup() {
+  if (turnRefreshTimer) clearTimeout(turnRefreshTimer);
+  turnRefreshTimer = null;
   if (signalChannel) await supabase.removeChannel(signalChannel);
   signalChannel = null;
   if (active?.pc) active.pc.close();
