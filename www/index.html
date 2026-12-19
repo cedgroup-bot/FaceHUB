@@ -1578,9 +1578,9 @@
         }
         return;
       }
-      if (source === 'feed' && !item.isPostRepost && !item.isPageRepost) {
+      if (source === 'feed' && !item.isPageRepost) {
         try {
-          await window.FaceHUB.api.createPostRepost(id, quote);
+          await window.FaceHUB.api.createPostRepost(item.isPostRepost ? item.sourcePostId : id, quote);
           closeRepostModal();
           await faceHubRefreshFeed();
           showToast('Reposted to your Feed');
