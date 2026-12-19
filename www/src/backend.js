@@ -1936,3 +1936,72 @@ export async function restoreFriendRequest(requestId) {
   if (error) throw error;
   if (!data) throw new Error('The undo window has expired.');
 }
+
+
+// Affinity / Close Friends — all records are scoped to the authenticated account.
+export async function loadAffinity() {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const userId = authData.user?.id;
+  if (!userId) throw new Error('Sign in to view Affinity.');
+  const [familiarityResult, slotsResult, requestsResult] = await Promise.all([
+    supabase.from('affinity_familiarity').select('friend_id, points').eq('owner_id', userId),
+    supabase.from('affinity_slots').select('role, friend_id, created_at').eq('owner_id', userId),
+    supabase.from('affinity_requests').select('id, sender_id, recipient_id, role, status, created_at')
+      .or('sender_id.eq.' + userId + ',recipient_id.eq.' + userId).order('created_at', { ascending: false }).limit(100)
+  ]);
+  if (familiarityResult.error) throw familiarityResult.error;
+  if (slotsResult.error) throw slotsResult.error;
+  if (requestsResult.error) throw requestsResult.error;
+  const ids = [...new Set([
+    ...(familiarityResult.data || []).map(row => row.friend_id),
+    ...(slotsResult.data || []).map(row => row.friend_id),
+    ...(requestsResult.data || []).flatMap(row => [row.sender_id, row.recipient_id]).filter(id => id !== userId)
+  ])];
+  const { data: profiles, error: profilesError } = ids.length
+    ? await supabase.from('profiles').select('id, display_name, username, avatar_url').in('id', ids)
+    : { data: [], error: null };
+  if (profilesError) throw profilesError;
+  const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
+  const familiarity = (familiarityResult.data || []).map(row => ({
+    friendId: row.friend_id, points: row.points, profile: byId.get(row.friend_id) || null
+  }));
+  const slots = (slotsResult.data || []).map(row => ({
+    role: row.role, friendId: row.friend_id, createdAt: row.created_at, profile: byId.get(row.friend_id) || null
+  }));
+  const requests = (requestsResult.data || []).map(row => ({
+    id: row.id, senderId: row.sender_id, recipientId: row.recipient_id,
+    role: row.role, status: row.status, createdAt: row.created_at,
+    profile: byId.get(row.sender_id === userId ? row.recipient_id : row.sender_id) || null,
+    direction: row.sender_id === userId ? 'sent' : 'received'
+  }));
+  return { userId, familiarity, slots, requests };
+}
+
+export async function addAffinityPoints(friendId, eventType, sourceId) {
+  const { data, error } = await supabase.rpc('add_affinity_points', {
+    p_friend_id: friendId, p_event_type: eventType, p_source_id: sourceId
+  });
+  if (error) throw error;
+  return Number(data || 0);
+}
+
+export async function sendAffinityRequest(friendId, role) {
+  const { data, error } = await supabase.rpc('send_affinity_request', {
+    p_recipient_id: friendId, p_role: role
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function respondAffinityRequest(requestId, accept) {
+  const { error } = await supabase.rpc('respond_affinity_request', {
+    p_request_id: requestId, p_accept: !!accept
+  });
+  if (error) throw error;
+}
+
+export async function removeAffinitySlot(friendId) {
+  const { error } = await supabase.rpc('remove_affinity_slot', { p_friend_id: friendId });
+  if (error) throw error;
+}
