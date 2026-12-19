@@ -68,7 +68,7 @@ begin
     select 1 from public.posts where id = 'c9000000-0000-4000-8000-000000000093'
       and author_id = 'a9000000-0000-4000-8000-000000000091'
   ) then
-    raise exception 'A different account deleted another user\'s Feed post';
+    raise exception 'A different account deleted another user''s Feed post';
   end if;
 end;
 $test$;
