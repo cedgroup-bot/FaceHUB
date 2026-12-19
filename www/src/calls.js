@@ -265,6 +265,10 @@ async function switchCallCamera() {
     });
     const nextTrack = nextStream.getVideoTracks()[0];
     if (!nextTrack) throw new Error('The selected camera did not provide a video track.');
+    const actualFacing = nextTrack.getSettings?.().facingMode;
+    if (actualFacing && currentFacing && actualFacing === currentFacing) {
+      throw new Error('Android did not switch to the other camera. Check that both cameras are available.');
+    }
     nextTrack.enabled = wasEnabled;
     const sender = active.pc.getSenders().find(item => item.track?.kind === 'video');
     if (!sender) throw new Error('The video call has no active camera sender.');
@@ -273,7 +277,7 @@ async function switchCallCamera() {
     localStream.addTrack(nextTrack);
     currentTrack.stop();
     byId('fh-call-local').srcObject = localStream;
-    active.cameraFacingMode = nextFacing;
+    active.cameraFacingMode = actualFacing || nextFacing;
     const control = byId('fh-call-switch-camera');
     if (control) {
       control.title = nextFacing === 'environment' ? 'Switch to front camera' : 'Switch to back camera';
