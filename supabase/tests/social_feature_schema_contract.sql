@@ -18,6 +18,7 @@ begin
     ('pages', 'cta_label'),
     ('pages', 'cta_url'),
     ('channels', 'sign_messages'),
+    ('page_posts', 'updated_at'),
     ('call_sessions', 'id'),
     ('call_sessions', 'conversation_id'),
     ('call_sessions', 'caller_id'),
