@@ -96,6 +96,13 @@ begin
     raise exception 'Invited member could not read conversation messages';
   end if;
 
+  delete from public.messages
+  where conversation_id = 'd6700000-0000-4000-8000-000000000067';
+  get diagnostics affected = row_count;
+  if affected <> 0 then
+    raise exception 'A member deleted a message sent by another account';
+  end if;
+
   delete from public.conversations where id = 'd6700000-0000-4000-8000-000000000067';
   get diagnostics affected = row_count;
   if affected <> 0 then
