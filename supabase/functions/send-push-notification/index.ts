@@ -29,7 +29,7 @@ Deno.serve(async req => {
     .eq("id", notification_id).maybeSingle();
   if (notificationError || !notification) return json({ error: "Notification not found" }, 404);
   const [{ data: devices, error: devicesError }, { data: actor }] = await Promise.all([
-    service.from("push_devices").select("token,platform").eq("user_id", notification.recipient_id),
+    service.from("push_devices").select("token,platform").eq("user_id", notification.recipient_id).eq("platform", "android"),
     service.from("profiles").select("display_name").eq("id", notification.actor_id).maybeSingle()
   ]);
   if (devicesError) return json({ error: "Could not load recipient devices" }, 500);
