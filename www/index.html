@@ -544,6 +544,7 @@
         <input id="login-email-input" type="email" autocomplete="email" placeholder="Email address" class="w-full px-4 py-2.5 rounded-xl bg-white/90 text-gray-900 text-sm focus:outline-none" />
         <input id="login-password-input" type="password" autocomplete="current-password" placeholder="Password" class="w-full px-4 py-2.5 rounded-xl bg-white/90 text-gray-900 text-sm focus:outline-none" />
         <p id="login-error" class="hidden text-xs text-amber-100" role="alert"></p>
+        <button id="login-retry-btn" onclick="retryFaceHubStartup()" class="hidden w-full py-2 rounded-xl border border-white/60 text-white text-xs font-bold">Retry connection</button>
         <button id="login-submit-btn" onclick="performLogin()" class="w-full py-2.5 rounded-xl bg-white text-fh-blue font-extrabold text-sm shadow hover:bg-blue-50 transition">Log In</button>
         <button id="login-mode-btn" onclick="toggleAuthMode()" class="w-full py-1.5 text-xs font-semibold text-blue-100">Create a new account</button>
         <button id="forgot-password-btn" onclick="requestPasswordReset()" class="w-full py-1.5 text-xs font-semibold text-white underline underline-offset-2">Forgot password?</button>
@@ -3407,13 +3408,49 @@
       }
     })();
 
+    async function retryFaceHubStartup() {
+      const button = document.getElementById('login-retry-btn');
+      const errorEl = document.getElementById('login-error');
+      if (!window.FaceHUB?.api?.retryAuth) {
+        if (errorEl) {
+          errorEl.textContent = 'FaceHUB services are still loading. Restart the app and try again.';
+          errorEl.classList.remove('hidden');
+        }
+        return;
+      }
+      if (button) { button.disabled = true; button.textContent = 'Reconnecting...'; }
+      try {
+        await window.FaceHUB.api.retryAuth();
+        if (errorEl) errorEl.classList.add('hidden');
+      } catch (error) {
+        if (errorEl) {
+          errorEl.textContent = 'Still unable to reach FaceHUB. Your saved session has not been intentionally signed out. Check your connection and retry.';
+          errorEl.classList.remove('hidden');
+        }
+      } finally {
+        if (button) { button.disabled = false; button.textContent = 'Retry connection'; }
+      }
+    }
+    window.retryFaceHubStartup = retryFaceHubStartup;
+
     window.addEventListener('facehub:backend-error', event => {
       console.error('[FaceHUB] Backend startup error:', event.detail?.message || 'Unknown error');
+      const hasRestoredSession = !!window.FaceHUB?.runtime?.session?.user;
+      const login = document.getElementById('login-screen');
+      if (!hasRestoredSession && login) login.classList.remove('hidden');
       const errorEl = document.getElementById('login-error');
       if (errorEl) {
-        errorEl.textContent = 'Could not connect to FaceHUB services. Check your internet connection and try again.';
+        errorEl.textContent = hasRestoredSession
+          ? 'You are still signed in. Some online features are temporarily unavailable.'
+          : 'Could not connect to FaceHUB services. Check your internet connection, then retry.';
         errorEl.classList.remove('hidden');
       }
+      const retry = document.getElementById('login-retry-btn');
+      if (retry) retry.classList.toggle('hidden', hasRestoredSession);
+    });
+    window.addEventListener('facehub:backend-ready', () => {
+      const retry = document.getElementById('login-retry-btn');
+      if (retry) retry.classList.add('hidden');
     });
   </script>
   <script src="./friends-system.js"></script>
