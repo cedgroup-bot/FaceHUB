@@ -688,36 +688,19 @@ export async function createConversation(memberIds, title = '') {
   if (userError) throw userError;
   const user = userData.user;
   if (!user) throw new Error('Sign in before starting a conversation.');
+
   const requestedIds = Array.isArray(memberIds) ? memberIds : [];
-  const ids = [...new Set([user.id, ...requestedIds.filter(id => typeof id === 'string' && id && id !== user.id)])];
-  if (ids.length < 2) throw new Error('Choose at least one other person to message.');
+  const ids = [...new Set(requestedIds.filter(id => typeof id === 'string' && id && id !== user.id))];
+  if (!ids.length) throw new Error('Choose at least one other person to message.');
 
-  // Do not request INSERT ... RETURNING here. The conversations SELECT policy
-  // requires membership, but memberships are created immediately after this
-  // insert. RETURNING therefore evaluates SELECT RLS too early and rejects a
-  // valid creator insert before they can add themselves as a member.
-  const conversationId = crypto.randomUUID();
-  const { error } = await supabase.from('conversations').insert({
-    id: conversationId,
-    kind: ids.length > 2 ? 'group' : 'direct',
-    title: title || null,
-    created_by: user.id
-  });
-  if (error) throw error;
-
-  const membership = await supabase.from('conversation_members').insert(ids.map(id => ({
-    conversation_id: conversationId,
-    user_id: id,
-    role: id === user.id ? 'owner' : 'member'
-  })));
-  if (membership.error) {
-    // A creator-only DELETE policy permits safe rollback without exposing
-    // deletion of conversations owned by another account.
-    const rollback = await supabase.from('conversations').delete()
-      .eq('id', conversationId).eq('created_by', user.id);
-    if (rollback.error) console.error('[FaceHUB] Conversation rollback failed:', rollback.error.message);
-    throw membership.error;
-  }
+  // The RPC inserts the conversation and every initial membership in one
+  // database transaction. A failed member insert cannot leave an orphan row.
+  const { data: conversationId, error: createError } = await supabase.rpc(
+    'create_messenger_conversation',
+    { p_member_ids: ids, p_title: title || null }
+  );
+  if (createError) throw createError;
+  if (!conversationId) throw new Error('The conversation could not be created.');
 
   const { data: conversation, error: readError } = await supabase.from('conversations')
     .select('id, kind, title, created_at')
