@@ -416,8 +416,11 @@ export async function togglePostReaction(postId, reaction = 'like') {
       .update({ reaction }).eq('post_id', postId).eq('user_id', userId);
     if (updated.error) throw updated.error;
   } else {
-    const inserted = await supabase.from('post_reactions')
-      .insert({ post_id: postId, user_id: userId, reaction });
+    // Conflict-safe insert also covers two devices reacting at the same time.
+    const inserted = await supabase.from('post_reactions').upsert(
+      { post_id: postId, user_id: userId, reaction },
+      { onConflict: 'post_id,user_id' }
+    );
     if (inserted.error) throw inserted.error;
   }
   const { data: post, error: postError } = await supabase.from('posts')
