@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, feat/background-push-notifications]
 
 concurrency:
   group: android-debug-${{ github.ref }}
