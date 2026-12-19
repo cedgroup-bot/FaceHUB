@@ -17,7 +17,22 @@ begin
     ('pages', 'cta_type'),
     ('pages', 'cta_label'),
     ('pages', 'cta_url'),
-    ('channels', 'sign_messages')
+    ('channels', 'sign_messages'),
+    ('call_sessions', 'id'),
+    ('call_sessions', 'conversation_id'),
+    ('call_sessions', 'caller_id'),
+    ('call_sessions', 'callee_id'),
+    ('call_sessions', 'call_type'),
+    ('call_sessions', 'status'),
+    ('call_sessions', 'created_at'),
+    ('call_sessions', 'answered_at'),
+    ('call_sessions', 'ended_at'),
+    ('call_signals', 'id'),
+    ('call_signals', 'call_id'),
+    ('call_signals', 'sender_id'),
+    ('call_signals', 'signal_type'),
+    ('call_signals', 'payload'),
+    ('call_signals', 'created_at')
   ) as required(table_name, column_name)
   where not exists (
     select 1
