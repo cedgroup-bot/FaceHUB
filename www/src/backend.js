@@ -1787,11 +1787,67 @@ export async function unblockFriendUser(targetUserId) {
 }
 
 export async function getFriendHubProfile(targetUserId) {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user?.id) throw new Error('Sign in to view profiles.');
+  if (!targetUserId) throw new Error('Profile not found.');
+  if (targetUserId !== authData.user.id) {
+    const { error: viewError } = await supabase.rpc('record_profile_view', { target_profile_id: targetUserId });
+    if (viewError) throw viewError;
+  }
   const { data, error } = await supabase.from('profiles')
     .select('id, display_name, bio, avatar_url, cover_url, location, work, education, hometown, created_at')
     .eq('id', targetUserId).single();
   if (error) throw error;
   return data;
+}
+
+export async function getProfileViewSettings() {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const userId = authData.user?.id;
+  if (!userId) throw new Error('Sign in to manage profile privacy.');
+  const { data, error } = await supabase.from('profile_view_settings')
+    .select('history_enabled, share_visits').eq('user_id', userId).maybeSingle();
+  if (error) throw error;
+  return data || { history_enabled: false, share_visits: false };
+}
+
+export async function updateProfileViewSettings(changes) {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const userId = authData.user?.id;
+  if (!userId) throw new Error('Sign in to manage profile privacy.');
+  const current = await getProfileViewSettings();
+  const next = {
+    user_id: userId,
+    history_enabled: changes?.history_enabled ?? current.history_enabled,
+    share_visits: changes?.share_visits ?? current.share_visits,
+    updated_at: new Date().toISOString()
+  };
+  const { error } = await supabase.from('profile_view_settings').upsert(next, { onConflict: 'user_id' });
+  if (error) throw error;
+  return { history_enabled: next.history_enabled, share_visits: next.share_visits };
+}
+
+export async function getProfileViewHistory() {
+  const { data, error } = await supabase.from('profile_views')
+    .select('viewer_id, last_viewed_at, view_count')
+    .order('last_viewed_at', { ascending: false }).limit(200);
+  if (error) throw error;
+  const ids = [...new Set((data || []).map(row => row.viewer_id))];
+  if (!ids.length) return [];
+  const { data: profiles, error: profilesError } = await supabase.from('profiles')
+    .select('id, display_name, avatar_url').in('id', ids);
+  if (profilesError) throw profilesError;
+  const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
+  return (data || []).map(row => ({ ...row, profile: byId.get(row.viewer_id) }))
+    .filter(row => !!row.profile);
+}
+
+export async function clearProfileViewHistory() {
+  const { error } = await supabase.rpc('clear_my_profile_view_history');
+  if (error) throw error;
 }
 
 export async function restoreFriendRequest(requestId) {
