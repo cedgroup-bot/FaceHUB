@@ -312,6 +312,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     const repostProfileById = new Map((repostProfiles || []).map(profile => [profile.id, profile]));
     const cards = await Promise.all((personalReposts || []).map(async row => {
       const source = row.source;
+      if (!source?.page) return null;
       const profile = repostProfileById.get(row.user_id);
       let media = null;
       if (source.media_path) {
