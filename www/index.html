@@ -3250,23 +3250,15 @@
 
       if (login) login.classList.remove('hidden');
       const stillCurrent = () => generation === faceHubSessionGeneration;
+      // The session passed here is already issued by Supabase Auth. The app
+      // module confirms restored sessions before calling this handler; login
+      // returns a fresh session directly. Do not perform a second getSession()
+      // read here: a transient storage/refresh failure must not turn a valid
+      // sign-in into a local logout.
       try {
-        session = await window.FaceHUB.api.confirmSession(userId);
-        if (!stillCurrent()) return;
-        try {
-          await window.FaceHUB.api.startMessengerPresence(userId);
-        } catch (presenceError) {
-          console.warn('[FaceHUB] Messenger presence is temporarily unavailable:', presenceError.message);
-        }
-      } catch (authError) {
-        if (stillCurrent()) {
-          faceHubActiveSessionId = null;
-          state.loggedIn = false;
-          if (window.FaceHUB?.runtime) window.FaceHUB.runtime.session = null;
-          if (login) login.classList.remove('hidden');
-          renderFeed(); renderVideos(); renderChatsList(); syncProfileRefs(); renderNotifView();
-        }
-        throw authError;
+        await window.FaceHUB.api.startMessengerPresence(userId);
+      } catch (presenceError) {
+        console.warn('[FaceHUB] Messenger presence is temporarily unavailable:', presenceError.message);
       }
       const user = session.user;
 
@@ -3400,8 +3392,8 @@
       try {
         applyTheme(localStorage.getItem(THEME_KEY) || 'light');
         syncDataSaverUI();
-        const login = document.getElementById('login-screen');
-        if (login && !state.loggedIn) login.classList.remove('hidden');
+        // Keep login hidden while Supabase restores the persisted session.
+        // faceHubHandleSession reveals it only after a definitive no-session result.
         updateBadges();
         syncProfileRefs();
         switchTab(getSavedActiveTab());
