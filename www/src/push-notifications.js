@@ -6,17 +6,23 @@ const listenerHandles = new Map();
 let activeUserId = null;
 let currentToken = null;
 let registrationInFlight = null;
+let listenerInstallInFlight = null;
+let tokenRegistrationInFlight = null;
 
 async function installListeners() {
+  if (listenerInstallInFlight) return listenerInstallInFlight;
+  listenerInstallInFlight = (async () => {
   const listeners = [
     ['registration', async token => {
       currentToken = token.value;
       if (!activeUserId || !currentToken) return;
-      const { error } = await supabase.rpc('register_push_device', {
+      tokenRegistrationInFlight = supabase.rpc('register_push_device', {
         p_token: currentToken,
         p_platform: Capacitor.getPlatform()
-      });
-      if (error) console.warn('[FaceHUB] Push token registration failed:', error.message);
+      }).then(({ error }) => {
+        if (error) console.warn('[FaceHUB] Push token registration failed:', error.message);
+      }).finally(() => { tokenRegistrationInFlight = null; });
+      await tokenRegistrationInFlight;
     }],
     ['registrationError', error => {
       console.warn('[FaceHUB] Native push registration failed:', error);
@@ -35,6 +41,12 @@ async function installListeners() {
     if (listenerHandles.has(eventName)) continue;
     const handle = await PushNotifications.addListener(eventName, callback);
     listenerHandles.set(eventName, handle);
+  }
+  })();
+  try {
+    await listenerInstallInFlight;
+  } finally {
+    listenerInstallInFlight = null;
   }
 }
 
@@ -83,7 +95,9 @@ export async function unregisterCurrentPushDevice() {
   activeUserId = null;
   if (!currentToken) return;
 
+  if (tokenRegistrationInFlight) await tokenRegistrationInFlight;
   const tokenToRemove = currentToken;
+  if (!tokenToRemove) return;
   const { error } = await supabase.rpc('unregister_push_device', { p_token: tokenToRemove });
   if (error) throw error;
   currentToken = null;
