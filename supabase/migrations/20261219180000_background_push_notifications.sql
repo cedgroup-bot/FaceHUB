@@ -42,7 +42,7 @@ language plpgsql
 security definer
 set search_path = ''
 set row_security = off
-as $
+as $$
 begin
   if auth.uid() is null then raise exception 'Authentication required'; end if;
   if p_token is null or length(p_token) < 20 or length(p_token) > 4096 then raise exception 'Invalid push token'; end if;
@@ -54,7 +54,7 @@ begin
     platform = excluded.platform,
     last_seen_at = pg_catalog.now();
 end;
-$;
+$$;
 
 create or replace function public.unregister_push_device(p_token text)
 returns void
@@ -62,12 +62,12 @@ language plpgsql
 security definer
 set search_path = ''
 set row_security = off
-as $
+as $$
 begin
   if auth.uid() is null then raise exception 'Authentication required'; end if;
   delete from public.push_devices where token = p_token and user_id = auth.uid();
 end;
-$;
+$$;
 revoke all on function public.register_push_device(text,text) from public, anon;
 grant execute on function public.register_push_device(text,text) to authenticated;
 revoke all on function public.unregister_push_device(text) from public, anon;
@@ -145,7 +145,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 begin
   if new.follower_id <> new.following_id then
     insert into public.notifications(recipient_id, actor_id, kind, entity_type, entity_id, body)
@@ -153,7 +153,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 drop trigger if exists facehub_notify_user_follow_push on public.follows;
 create trigger facehub_notify_user_follow_push
 after insert on public.follows
@@ -164,7 +164,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare v_owner uuid;
 begin
   select p.created_by into v_owner from public.pages p where p.id = new.page_id;
@@ -174,7 +174,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 drop trigger if exists facehub_notify_page_follow_push on public.page_followers;
 create trigger facehub_notify_page_follow_push
 after insert on public.page_followers
@@ -185,7 +185,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare v_owner uuid;
 begin
   if new.role <> 'member' then return new; end if;
@@ -196,7 +196,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 drop trigger if exists facehub_notify_channel_follow_push on public.channel_members;
 create trigger facehub_notify_channel_follow_push
 after insert on public.channel_members
@@ -207,7 +207,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare v_recipient uuid; v_post_id uuid;
 begin
   select pp.author_id, pp.id into v_recipient, v_post_id
@@ -218,7 +218,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 drop trigger if exists facehub_notify_page_post_comment_push on public.page_post_comments;
 create trigger facehub_notify_page_post_comment_push
 after insert on public.page_post_comments
@@ -229,7 +229,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare v_recipient uuid;
 begin
   select pp.author_id into v_recipient from public.page_posts pp where pp.id = new.post_id;
@@ -239,7 +239,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 drop trigger if exists facehub_notify_page_post_reaction_push on public.page_post_reactions;
 create trigger facehub_notify_page_post_reaction_push
 after insert on public.page_post_reactions
@@ -250,7 +250,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 begin
   insert into public.notifications(recipient_id, actor_id, kind, entity_type, entity_id, body)
   select cm.user_id, new.author_id, 'channel', 'channel', new.channel_id, left(coalesce(new.body, 'New Channel update'), 200)
@@ -258,7 +258,7 @@ begin
   where cm.channel_id = new.channel_id and cm.user_id <> new.author_id;
   return new;
 end;
-$;
+$$;
 drop trigger if exists facehub_notify_channel_broadcast_push on public.channel_messages;
 create trigger facehub_notify_channel_broadcast_push
 after insert on public.channel_messages
