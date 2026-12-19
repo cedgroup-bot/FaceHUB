@@ -110,7 +110,7 @@ export async function ensureProfile(user, fallbackName = '') {
 
 export async function getProfile(userId) {
   const { data, error } = await supabase.from('profiles')
-    .select('id, display_name, bio, avatar_url, cover_url, location, website, work, education, hometown, relationship, status_note, created_at')
+    .select('id, display_name, username, bio, avatar_url, cover_url, location, website, work, education, hometown, relationship, status_note, created_at')
     .eq('id', userId).maybeSingle();
   if (error) throw error;
   return data;
@@ -830,7 +830,7 @@ export async function updateProfile(fields) {
   if (userError) throw userError;
   const user = userData.user;
   if (!user) throw new Error('Sign in before editing your profile.');
-  const allowed = ['display_name','bio','avatar_url','cover_url','location','website','work','education','hometown','relationship','status_note'];
+  const allowed = ['display_name','username','bio','avatar_url','cover_url','location','website','work','education','hometown','relationship','status_note'];
   const patch = Object.fromEntries(Object.entries(fields).filter(([key]) => allowed.includes(key)));
   const { data, error } = await supabase.from('profiles').update(patch)
     .eq('id', user.id).select().single();
@@ -1686,7 +1686,7 @@ export async function loadFriendsHubData() {
     supabase.from('blocked_users').select('blocked_id, created_at')
       .eq('blocker_id', userId).order('created_at', { ascending: false }),
     supabase.from('follows').select('following_id').eq('follower_id', userId),
-    supabase.from('profiles').select('id, display_name, bio, avatar_url, cover_url, location, work, education, hometown, created_at')
+    supabase.from('profiles').select('id, display_name, username, bio, avatar_url, cover_url, location, work, education, hometown, created_at')
       .neq('id', userId).order('display_name', { ascending: true }).limit(200)
   ]);
   if (requestsResult.error) throw requestsResult.error;
@@ -1702,7 +1702,7 @@ export async function loadFriendsHubData() {
   ])];
   const { data: fullProfiles, error: fullProfilesError } = profileIds.length
     ? await supabase.from('profiles')
-        .select('id, display_name, bio, avatar_url, cover_url, location, work, education, hometown, created_at')
+        .select('id, display_name, username, bio, avatar_url, cover_url, location, work, education, hometown, created_at')
         .in('id', profileIds)
     : { data: [], error: null };
   if (fullProfilesError) throw fullProfilesError;
