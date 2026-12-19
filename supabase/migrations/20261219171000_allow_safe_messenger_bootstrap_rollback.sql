@@ -6,6 +6,7 @@ language sql
 stable
 security definer
 set search_path = ''
+set row_security = off
 as $function$
   select
     exists (
