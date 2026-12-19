@@ -10,6 +10,14 @@ on conflict (id) do nothing;
 
 do $test$
 begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'messages'
+  ) then
+    raise exception 'public.messages must be enabled for Supabase Realtime';
+  end if;
   if has_function_privilege('anon', 'private.is_conversation_creator(uuid)', 'EXECUTE') then
     raise exception 'anon must not execute private.is_conversation_creator';
   end if;
