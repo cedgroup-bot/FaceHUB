@@ -3248,7 +3248,9 @@
         return;
       }
 
-      if (login) login.classList.remove('hidden');
+      // A valid Supabase session is authoritative. Dismiss the login
+      // overlay immediately; profile and feature data load independently below.
+      if (login) login.classList.add('hidden');
       const stillCurrent = () => generation === faceHubSessionGeneration;
       // The session passed here is already issued by Supabase Auth. The app
       // module confirms restored sessions before calling this handler; login
