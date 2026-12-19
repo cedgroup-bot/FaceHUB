@@ -10,6 +10,7 @@ insert into public.follows(follower_id,following_id) values
 ('b2220000-0000-4000-8000-000000000002','a1110000-0000-4000-8000-000000000001') on conflict do nothing;
 insert into public.stories(id,user_id,media_path,expires_at,visibility) values
 ('d4440000-0000-4000-8000-000000000004','a1110000-0000-4000-8000-000000000001',null,now()+interval '1 hour','public'),
+('bbbb0000-0000-4000-8000-00000000000b','a1110000-0000-4000-8000-000000000001',null,now()+interval '1 hour','public'),
 ('e5550000-0000-4000-8000-000000000005','a1110000-0000-4000-8000-000000000001',null,now()+interval '1 hour','friends'),
 ('f6660000-0000-4000-8000-000000000006','a1110000-0000-4000-8000-000000000001',null,now()+interval '1 hour','custom'),
 ('77770000-0000-4000-8000-000000000007','a1110000-0000-4000-8000-000000000001',null,now()+interval '1 hour','public'),
@@ -69,6 +70,12 @@ update public.stories set archived_at=now() where id='e5550000-0000-4000-8000-00
 do $test$ begin
  if (select archived_at from public.stories where id='e5550000-0000-4000-8000-000000000005') is not null then raise exception 'Non-owner archived Story'; end if;
 end $test$;
+delete from public.stories where id='d4440000-0000-4000-8000-000000000004';
+do $test$ begin
+ if not exists(select 1 from public.stories where id='d4440000-0000-4000-8000-000000000004') then
+   raise exception 'A mutual friend deleted another user\'s public Story';
+ end if;
+end $test$;
 do $test$ declare denied boolean:=false; begin
  begin insert into public.story_reactions(story_id,user_id,emoji) values('e5550000-0000-4000-8000-000000000005','a1110000-0000-4000-8000-000000000001','🔥'); exception when insufficient_privilege then denied:=true; end;
  if not denied then raise exception 'User impersonated Story owner in reaction'; end if;
@@ -82,6 +89,10 @@ end $test$;
 
 select set_config('request.jwt.claim.sub','c3330000-0000-4000-8000-000000000003',true);
 do $test$ declare denied boolean:=false; begin
+ delete from public.stories where id='d4440000-0000-4000-8000-000000000004';
+ if not exists(select 1 from public.stories where id='d4440000-0000-4000-8000-000000000004') then
+   raise exception 'An outsider deleted another user\'s public Story';
+ end if;
  if exists(select 1 from public.stories where id='e5550000-0000-4000-8000-000000000005') then raise exception 'Outsider can read Friends Story'; end if;
  if exists(select 1 from public.stories where id='99990000-0000-4000-8000-000000000009') then raise exception 'Outsider can read private cloud text Story'; end if;
  if exists(select 1 from public.stories where id='f6660000-0000-4000-8000-000000000006') then raise exception 'Outsider can read a custom-audience Story'; end if;
@@ -113,6 +124,12 @@ end $test$;
 update public.stories set archived_at=now() where id='e5550000-0000-4000-8000-000000000005';
 do $test$ begin
  if (select archived_at from public.stories where id='e5550000-0000-4000-8000-000000000005') is null then raise exception 'Owner cannot archive own Story'; end if;
+end $test$;
+delete from public.stories where id='bbbb0000-0000-4000-8000-00000000000b';
+do $test$ begin
+ if exists(select 1 from public.stories where id='bbbb0000-0000-4000-8000-00000000000b') then
+   raise exception 'Story owner could not delete their own Story';
+ end if;
 end $test$;
 reset role;
 rollback;
