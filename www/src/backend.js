@@ -314,9 +314,10 @@ const FACEHUB_POST_MEDIA_EXTENSIONS = new Map([
 function resolveFeedMediaType(file) {
   const suppliedType = String(file?.type || '').toLowerCase().split(';')[0].trim();
   const extension = String(file?.name || '').split('.').pop().toLowerCase();
+  const canInferMime = !suppliedType || suppliedType === 'application/octet-stream';
   const mimeType = FACEHUB_POST_MEDIA_TYPES.has(suppliedType)
     ? suppliedType
-    : FACEHUB_POST_MEDIA_EXTENSIONS.get(extension);
+    : (canInferMime ? FACEHUB_POST_MEDIA_EXTENSIONS.get(extension) : null);
   if (!mimeType) {
     throw new Error('This photo or video format is not supported. Use JPG, PNG, WebP, AVIF, MP4, WebM, or MOV.');
   }
