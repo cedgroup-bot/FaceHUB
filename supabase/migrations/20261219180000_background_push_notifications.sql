@@ -133,6 +133,68 @@ create trigger facehub_notify_friend_request_push
 after insert or update of status on public.friend_requests
 for each row execute function private.notify_friend_request_push_event();
 
+create or replace function private.notify_user_follow_push_event()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+begin
+  if new.follower_id <> new.following_id then
+    insert into public.notifications(recipient_id, actor_id, kind, entity_type, entity_id, body)
+    values (new.following_id, new.follower_id, 'follow', 'profile', new.follower_id, 'started following you');
+  end if;
+  return new;
+end;
+$;
+drop trigger if exists facehub_notify_user_follow_push on public.follows;
+create trigger facehub_notify_user_follow_push
+after insert on public.follows
+for each row execute function private.notify_user_follow_push_event();
+
+create or replace function private.notify_page_follow_push_event()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare v_owner uuid;
+begin
+  select p.created_by into v_owner from public.pages p where p.id = new.page_id;
+  if v_owner is not null and v_owner <> new.user_id then
+    insert into public.notifications(recipient_id, actor_id, kind, entity_type, entity_id, body)
+    values (v_owner, new.user_id, 'page_follow', 'page', new.page_id, 'followed your Page');
+  end if;
+  return new;
+end;
+$;
+drop trigger if exists facehub_notify_page_follow_push on public.page_followers;
+create trigger facehub_notify_page_follow_push
+after insert on public.page_followers
+for each row execute function private.notify_page_follow_push_event();
+
+create or replace function private.notify_channel_follow_push_event()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare v_owner uuid;
+begin
+  if new.role <> 'member' then return new; end if;
+  select c.created_by into v_owner from public.channels c where c.id = new.channel_id;
+  if v_owner is not null and v_owner <> new.user_id then
+    insert into public.notifications(recipient_id, actor_id, kind, entity_type, entity_id, body)
+    values (v_owner, new.user_id, 'channel_follow', 'channel', new.channel_id, 'subscribed to your Channel');
+  end if;
+  return new;
+end;
+$;
+drop trigger if exists facehub_notify_channel_follow_push on public.channel_members;
+create trigger facehub_notify_channel_follow_push
+after insert on public.channel_members
+for each row execute function private.notify_channel_follow_push_event();
+
 create or replace function private.notify_page_post_comment_push_event()
 returns trigger
 language plpgsql
