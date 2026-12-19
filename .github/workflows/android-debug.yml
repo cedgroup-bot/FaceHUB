@@ -185,11 +185,11 @@ jobs:
           if ! grep -q "com.google.firebase:firebase-messaging" "$APP_GRADLE"; then
             cat >> "$APP_GRADLE" <<'GRADLE'
 
-dependencies {
-    implementation platform('com.google.firebase:firebase-bom:34.7.0')
-    implementation 'com.google.firebase:firebase-messaging'
-}
-GRADLE
+          dependencies {
+              implementation platform('com.google.firebase:firebase-bom:34.7.0')
+              implementation 'com.google.firebase:firebase-messaging'
+          }
+          GRADLE
           fi
           echo "Firebase Messaging SDK dependency configured for the native background service."
 
