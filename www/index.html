@@ -1311,6 +1311,8 @@
       if (!button) return;
       const reaction = PAGE_REACTIONS.find(item => item.type === post.myReaction);
       button.classList.toggle('text-fh-blue', !!post.myReaction);
+      button.setAttribute('aria-expanded', 'false');
+      button.parentElement?.querySelector('[role="group"][aria-label="Choose a reaction"]')?.remove();
       button.innerHTML = '<i class="' + (post.myReaction ? 'fa-solid' : 'fa-regular') + ' fa-thumbs-up"></i><span>' +
         esc(reaction?.label || 'Like') + ' · ' + Number(post.likes || 0) + '</span>';
     }
