@@ -110,7 +110,7 @@ export async function ensureProfile(user, fallbackName = '') {
 
 export async function getProfile(userId) {
   const { data, error } = await supabase.from('profiles')
-    .select('id, display_name, bio, avatar_url, cover_url, location, website, work, education, hometown, relationship, status_note, created_at')
+    .select('id, display_name, username, bio, avatar_url, cover_url, location, website, work, education, hometown, relationship, status_note, created_at')
     .eq('id', userId).maybeSingle();
   if (error) throw error;
   return data;
@@ -348,14 +348,58 @@ export async function unfollowUser(targetUserId) {
   if (error) throw error;
 }
 
-export async function searchProfiles(searchText, limit = 20) {
-  const term = searchText.trim();
-  if (!term) return [];
-  const { data, error } = await supabase.from('profiles')
-    .select('id, display_name, bio, avatar_url')
-    .ilike('display_name', `%${term}%`).limit(limit);
-  if (error) throw error;
-  return data || [];
+export async function searchProfiles(searchText, limit = 20, offset = 0) {
+  const rawTerm = String(searchText || '').trim();
+  const term = rawTerm.replace(/^@+/, '').replace(/[,%()"'\\\\]/g, ' ').replace(/\\s+/g, ' ').trim();
+  if (term.length < 2) return [];
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const userId = authData.user?.id;
+  if (!userId) throw new Error('Sign in to search FaceHUB members.');
+  const safeLimit = Math.max(1, Math.min(Number(limit) || 20, 50));
+  const safeOffset = Math.max(0, Math.min(Number(offset) || 0, 100000));
+  const pattern = '%' + term + '%';
+  const [profilesResult, blocksResult, relationshipsResult] = await Promise.all([
+    supabase.from('profiles')
+      .select('id, display_name, username, bio, avatar_url')
+      .neq('id', userId)
+      .or('display_name.ilike.' + pattern + ',username.ilike.' + pattern)
+      .order('display_name', { ascending: true })
+      .range(safeOffset, safeOffset + safeLimit - 1),
+    supabase.from('blocked_users').select('blocked_id').eq('blocker_id', userId),
+    supabase.from('friend_requests')
+      .select('id, requester_id, recipient_id, status')
+      .or('requester_id.eq.' + userId + ',recipient_id.eq.' + userId)
+      .in('status', ['pending', 'accepted'])
+  ]);
+  if (profilesResult.error) throw profilesResult.error;
+  if (blocksResult.error) throw blocksResult.error;
+  if (relationshipsResult.error) throw relationshipsResult.error;
+  const rawProfiles = profilesResult.data || [];
+  const blockedIds = new Set((blocksResult.data || []).map(row => row.blocked_id));
+  const profiles = rawProfiles.filter(profile => !blockedIds.has(profile.id));
+  const mutualResult = profiles.length
+    ? await supabase.rpc('get_friend_mutual_counts', { p_target_ids: profiles.map(profile => profile.id) })
+    : { data: [], error: null };
+  if (mutualResult.error) throw mutualResult.error;
+  const mutualById = new Map((mutualResult.data || []).map(row => [row.target_user_id, Number(row.mutual_count || 0)]));
+  const relationshipByTarget = new Map();
+  for (const relation of relationshipsResult.data || []) {
+    const targetId = relation.requester_id === userId ? relation.recipient_id : relation.requester_id;
+    if (profiles.some(profile => profile.id === targetId)) relationshipByTarget.set(targetId, {
+      request_id: relation.id,
+      status: relation.status,
+      direction: relation.requester_id === userId ? 'outgoing' : 'incoming'
+    });
+  }
+  const results = profiles.map(profile => ({
+    ...profile,
+    mutual_count: mutualById.get(profile.id) || 0,
+    relationship: relationshipByTarget.get(profile.id) || { status: 'none', direction: null }
+  }));
+  results.hasMore = rawProfiles.length === safeLimit;
+  results.nextOffset = safeOffset + rawProfiles.length;
+  return results;
 }
 
 export async function loadStoryFriends() {
@@ -778,7 +822,7 @@ export async function updateProfile(fields) {
   if (userError) throw userError;
   const user = userData.user;
   if (!user) throw new Error('Sign in before editing your profile.');
-  const allowed = ['display_name','bio','avatar_url','cover_url','location','website','work','education','hometown','relationship','status_note'];
+  const allowed = ['display_name','username','bio','avatar_url','cover_url','location','website','work','education','hometown','relationship','status_note'];
   const patch = Object.fromEntries(Object.entries(fields).filter(([key]) => allowed.includes(key)));
   const { data, error } = await supabase.from('profiles').update(patch)
     .eq('id', user.id).select().single();
