@@ -91,13 +91,15 @@ public class ChatBubblePlugin extends Plugin {
         builder.setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle(title)
                 .setContentText(body)
-                .setStyle(new Notification.MessagingStyle(new Notification.MessagingStyle.Message(
-                        body, System.currentTimeMillis(), title)))
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setAutoCancel(true)
                 .setContentIntent(content)
-                .setShortcutId(shortcutId)
                 .setGroup("facehub-messages");
+        if (Build.VERSION.SDK_INT >= 24) {
+            builder.setStyle(new Notification.MessagingStyle(
+                    new Notification.MessagingStyle.Message(body, System.currentTimeMillis(), title)));
+        }
+        if (Build.VERSION.SDK_INT >= 26) builder.setShortcutId(shortcutId);
 
         if (Build.VERSION.SDK_INT >= 28) {
             builder.setLocusId(new android.content.LocusId(shortcutId));
