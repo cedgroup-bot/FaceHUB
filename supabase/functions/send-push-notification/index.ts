@@ -77,12 +77,18 @@ Deno.serve(async req => {
       body: JSON.stringify({
         message: {
           token: device.token,
-          notification: { title, body, ...(notification.kind === 'call' ? { sound: 'default' } : {}) },
+          notification: { title, body },
           data: {
             notification_id: notification.id, kind: notification.kind,
             entity_type: notification.entity_type || "", entity_id: notification.entity_id || ""
           },
-          android: { priority: "high", notification: { channel_id: "facehub_notifications" } }
+          android: {
+            priority: "high",
+            notification: {
+              channel_id: notification.kind === "call" ? "facehub_calls" : "facehub_notifications",
+              ...(notification.kind === "call" ? { sound: "default", default_sound: true, visibility: "public" } : {})
+            }
+          }
         }
       })
     });
