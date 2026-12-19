@@ -77,7 +77,7 @@ Deno.serve(async req => {
       body: JSON.stringify({
         message: {
           token: device.token,
-          notification: { title, body },
+          notification: { title, body, ...(notification.kind === 'call' ? { sound: 'default' } : {}) },
           data: {
             notification_id: notification.id, kind: notification.kind,
             entity_type: notification.entity_type || "", entity_id: notification.entity_id || ""
