@@ -1849,6 +1849,32 @@ export async function getFriendHubProfile(targetUserId) {
   return data;
 }
 
+export async function loadFriendProfilePosts(targetUserId, limit = 30) {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const currentUserId = authData.user?.id;
+  if (!currentUserId) throw new Error('Sign in to view posts.');
+  if (!targetUserId) throw new Error('Profile not found.');
+  const safeLimit = Math.max(1, Math.min(Number(limit) || 30, 50));
+  // Post RLS is authoritative; this query cannot expose posts the viewer cannot read.
+  const { data: posts, error } = await supabase.from('posts')
+    .select('id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, position), post_reactions(user_id, reaction), comments(id)')
+    .eq('author_id', targetUserId).order('created_at', { ascending: false }).limit(safeLimit);
+  if (error) throw error;
+  return await Promise.all((posts || []).map(async post => {
+    const mediaRows = [...(post.post_media || [])].sort((a, b) => a.position - b.position);
+    const media = await Promise.all(mediaRows.map(async item => {
+      const { data: signed, error: signedError } = await supabase.storage.from('facehub-media').createSignedUrl(item.storage_path, 3600);
+      if (signedError) throw signedError;
+      return { type: item.media_type, url: signed.signedUrl };
+    }));
+    const reactions = post.post_reactions || [];
+    return { id: post.id, authorId: post.author_id, text: post.body || '', createdAt: post.created_at,
+      time: new Date(post.created_at).toLocaleString(), visibility: post.visibility, media, likes: reactions.length,
+      liked: reactions.some(item => item.user_id === currentUserId && item.reaction === 'like'),
+      commentCount: (post.comments || []).length, isOwn: post.author_id === currentUserId };
+  }));
+}
 export async function getProfileViewSettings() {
   const { data: authData, error: authError } = await supabase.auth.getUser();
   if (authError) throw authError;
