@@ -46,6 +46,10 @@ begin
 end;
 $test$;
 
+-- Sender can upload only beneath their own UID folder.
+insert into storage.objects (bucket_id, name)
+values ('facehub-media', 'a6800000-0000-4000-8000-000000000068/messages/d6800000-0000-4000-8000-000000000068/sender-upload.jpg');
+
 select set_config('request.jwt.claim.sub', 'b6800000-0000-4000-8000-000000000068', true);
 do $test$
 begin
@@ -63,6 +67,43 @@ begin
   ) then
     raise exception 'Conversation recipient can read an unattached sender-owned media object';
   end if;
+
+  -- Storage's protect_delete trigger prevents direct SQL DELETE. Verify the
+  -- facehub-media delete policy is explicitly restricted to the object's owner
+  -- UID folder, rather than incorrectly rejecting every authenticated delete
+  -- policy (including the valid owner-only policy).
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'storage'
+      and tablename = 'objects'
+      and policyname = 'facehub_media_delete_own'
+      and cmd = 'DELETE'
+      and roles @> array['authenticated']::name[]
+      and qual ilike '%facehub-media%'
+      and qual ilike '%foldername%'
+      and qual ilike '%auth.uid%'
+  ) then
+    raise exception 'Messenger media delete policy is missing or is not owner-folder scoped';
+  end if;
+  if exists (
+    select 1 from pg_policies
+    where schemaname = 'storage'
+      and tablename = 'objects'
+      and cmd in ('DELETE', 'ALL')
+      and (roles @> array['authenticated']::name[] or roles @> array['public']::name[])
+      and qual ilike '%facehub-media%'
+      and policyname <> 'facehub_media_delete_own'
+  ) then
+    raise exception 'An additional authenticated/public DELETE policy may bypass Messenger media owner-folder restrictions';
+  end if;
+
+  begin
+    insert into storage.objects (bucket_id, name)
+    values ('facehub-media', 'a6800000-0000-4000-8000-000000000068/messages/forged-recipient-upload.jpg');
+    raise exception 'Recipient unexpectedly uploaded into sender UID folder';
+  exception when insufficient_privilege then
+    null;
+  end;
 end;
 $test$;
 
@@ -83,6 +124,17 @@ begin
   ) then
     raise exception 'Unrelated account can read another user-owned media object';
   end if;
+
+  -- The same owner-folder policy applies to unrelated accounts; direct SQL
+  -- cannot exercise Storage's API-level DELETE authorization trigger.
+
+  begin
+    insert into storage.objects (bucket_id, name)
+    values ('facehub-media', 'a6800000-0000-4000-8000-000000000068/messages/forged-outsider-upload.jpg');
+    raise exception 'Unrelated account unexpectedly uploaded into sender UID folder';
+  exception when insufficient_privilege then
+    null;
+  end;
 end;
 $test$;
 
