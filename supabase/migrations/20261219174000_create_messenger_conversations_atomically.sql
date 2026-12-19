@@ -94,3 +94,6 @@ drop policy if exists conversations_delete_creator_uninitialized on public.conve
 drop trigger if exists guard_conversation_bootstrap_delete on public.conversations;
 drop function if exists private.guard_conversation_bootstrap_delete();
 drop function if exists private.is_uninitialized_conversation(uuid);
+
+-- Conversation deletion is not exposed to client sessions. Keep it server-controlled.
+revoke delete on table public.conversations from anon, authenticated;
