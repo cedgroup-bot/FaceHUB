@@ -109,9 +109,15 @@ function queueAuthEvent(event, session) {
       const eventUserId = session?.user?.id || null;
       if (eventUserId) {
         if (runtime.session?.user?.id === eventUserId) return;
+        const previousUserId = lastAppliedSessionId;
         runtime.session = session;
         lastAppliedSessionId = eventUserId;
         hasAppliedInitialSession = true;
+        // Keep device-token ownership aligned with the auth event even when
+        // session confirmation is temporarily unavailable.
+        syncPushRegistration(eventUserId, previousUserId).catch(pushError => {
+          console.warn('[FaceHUB] Push registration is not ready:', pushError.message || pushError);
+        });
         watchIncomingCalls();
         if (typeof window.faceHubHandleSession === 'function') {
           await window.faceHubHandleSession(session);
