@@ -800,6 +800,20 @@ export async function markMessengerConversationRead(conversationId) {
   if (error) throw error;
 }
 
+export async function getConversationCallTarget(conversationId) {
+  if (!conversationId) return null;
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const userId = authData.user?.id;
+  if (!userId) throw new Error('Sign in before calling.');
+  const { data: members, error } = await supabase.from('conversation_members')
+    .select('user_id').eq('conversation_id', conversationId);
+  if (error) throw error;
+  const uniqueIds = [...new Set((members || []).map(row => row.user_id).filter(Boolean))];
+  if (uniqueIds.length !== 2 || !uniqueIds.includes(userId)) return null;
+  return uniqueIds.find(id => id !== userId) || null;
+}
+
 export async function loadMessages(conversationId, limit = 100) {
   const { data: currentUserData, error: currentUserError } = await supabase.auth.getUser();
   if (currentUserError) throw currentUserError;
