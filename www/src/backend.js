@@ -985,6 +985,56 @@ export async function loadMessages(conversationId, limit = 100) {
 }
 
 
+export async function loadCallHistory(conversationId, limit = 100) {
+  if (!conversationId) return [];
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  if (!userData.user) return [];
+  const { data, error } = await supabase.from('call_sessions')
+    .select('id, conversation_id, caller_id, callee_id, call_type, status, created_at, answered_at, ended_at')
+    .eq('conversation_id', conversationId)
+    .order('created_at', { ascending: true })
+    .limit(limit);
+  if (error) throw error;
+  return (data || []).map(call => {
+    const start = call.answered_at ? new Date(call.answered_at).getTime() : 0;
+    const end = call.ended_at ? new Date(call.ended_at).getTime() : 0;
+    return {
+      ...call,
+      from: call.caller_id === userData.user.id ? 'me' : 'them',
+      durationSeconds: start && end > start ? Math.floor((end - start) / 1000) : 0
+    };
+  });
+}
+
+export function watchConversationCalls(conversationId, onCalls) {
+  if (!conversationId || typeof onCalls !== 'function') return () => {};
+  let active = true;
+  let generation = 0;
+  const refresh = async () => {
+    const current = ++generation;
+    try {
+      const calls = await loadCallHistory(conversationId);
+      if (active && current === generation) onCalls(calls);
+    } catch (error) {
+      if (active) console.warn('[FaceHUB] Could not refresh Messenger call history:', error.message || error);
+    }
+  };
+  const channel = supabase.channel('facehub:conversation-calls:' + conversationId)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'call_sessions', filter: 'conversation_id=eq.' + conversationId }, refresh)
+    .subscribe(status => {
+      if (status === 'SUBSCRIBED') refresh();
+      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        console.warn('[FaceHUB] Messenger call-history channel status:', status);
+      }
+    });
+  return () => {
+    active = false;
+    generation++;
+    supabase.removeChannel(channel).catch(error => console.warn('[FaceHUB] Could not close call-history channel:', error.message || error));
+  };
+}
+
 export function watchConversationMessages(conversationId, onMessages) {
   if (!conversationId || typeof onMessages !== 'function') return () => {};
   let active = true;
