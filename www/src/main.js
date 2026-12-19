@@ -10,9 +10,9 @@ window.FaceHUB.api = { signUp, signIn, signOut: faceHubSignOut, confirmSession, 
 
 
 async function faceHubSignOut() {
-  // Remove this device's recipient mapping before invalidating the user's session.
-  try { await unregisterCurrentPushDevice(); }
-  catch (error) { console.warn('[FaceHUB] Push token cleanup deferred:', error.message || error); }
+  // Fail closed: do not sign out while this device is still registered to the
+  // current account, otherwise private notifications may continue arriving.
+  await unregisterCurrentPushDevice();
   return signOut();
 }
 
