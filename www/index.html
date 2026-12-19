@@ -2802,6 +2802,41 @@
       }
     }
 
+    // Open a tapped Messenger push only after the signed-in session is available.
+    // The conversation is reloaded through the authenticated API (and its RLS
+    // membership checks) rather than trusting notification text or cached data.
+    let lastPushConversationOpen = null;
+    window.addEventListener('facehub:push-opened', async event => {
+      const data = event.detail?.data || {};
+      if (data.kind === 'call' && data.entity_type === 'call' && data.entity_id) {
+        // main.js starts watchIncomingCalls() after auth restore; that watcher
+        // queries still-ringing calls, so the call prompt is recovered safely.
+        switchTab('messenger');
+        return;
+      }
+      if (data.kind !== 'message' || data.entity_type !== 'conversation' || !data.entity_id) return;
+      const conversationId = String(data.entity_id);
+      const userId = window.FaceHUB?.runtime?.session?.user?.id;
+      if (!userId || lastPushConversationOpen === conversationId) return;
+      lastPushConversationOpen = conversationId;
+      try {
+        switchTab('messenger');
+        await faceHubLoadConversations();
+        if (window.FaceHUB?.runtime?.session?.user?.id !== userId) return;
+        const chat = state.chats.find(item => item.id === conversationId);
+        if (!chat) {
+          showToast('This conversation is unavailable or you no longer have access.');
+          return;
+        }
+        await openChatThread(conversationId);
+      } catch (error) {
+        console.warn('[FaceHUB] Could not open the conversation from its notification:', error);
+        showToast('Could not open this conversation. Please try Messenger.');
+      } finally {
+        if (lastPushConversationOpen === conversationId) lastPushConversationOpen = null;
+      }
+    });
+
     window.addEventListener('facehub:open-url', event => {
       try {
         const url = new URL(event.detail?.url || '');
