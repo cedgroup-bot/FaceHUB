@@ -507,6 +507,9 @@
           </label>
         </div>
         <input id="ep-name" type="text" placeholder="Full Name" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
+        <label for="ep-username" class="block text-[11px] font-bold text-gray-500">Username</label>
+        <input id="ep-username" type="text" minlength="3" maxlength="30" autocomplete="username" placeholder="@your.username" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
+        <p class="text-[10px] text-gray-500">3–30 characters. Letters, numbers, periods and underscores. Other people can find you using this username.</p>
         <textarea id="ep-bio" rows="2" placeholder="Bio" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs resize-none"></textarea>
         <input id="ep-work" type="text" placeholder="Work" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
         <input id="ep-education" type="text" placeholder="Education" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
@@ -587,7 +590,7 @@
     function createDefaultState() {
       return {
         loggedIn: false,
-        profile: { name: '', avatar: '', cover: '', bio: '', statusNote: '', work: '', education: '', livesIn: '', hometown: '', relationship: '', joined: '', friendsCount: 0 },
+        profile: { name: '', username: '', avatar: '', cover: '', bio: '', statusNote: '', work: '', education: '', livesIn: '', hometown: '', relationship: '', joined: '', friendsCount: 0 },
         stories: [], posts: [], videos: [], chats: [], notifications: [],
         page: { name: '', category: '', bio: '', followers: 0, reach: [], themeColor: '#1877F2', roles: [], posts: [] },
         channel: { name: '', handle: '', description: '', isPublic: true, signMessages: true, silentDefault: false, subscribers: [], messages: [] }
@@ -1837,6 +1840,7 @@
           </div>
           <div class="pt-12 px-4 pb-3 space-y-2">
             <h3 class="text-lg font-extrabold">${esc(p.name)}</h3>
+            ${p.username ? `<p class="text-xs text-gray-500">@${esc(p.username)}</p>` : ''}
             <p class="text-xs text-gray-600 dark:text-gray-300">${esc(p.bio)}</p>
             <div class="flex items-center gap-4 text-xs font-semibold pt-1">
               <span><b>${p.friendsCount}</b> <span class="text-gray-500 font-normal">Friends</span></span>
@@ -1876,9 +1880,15 @@
       } catch (error) { showToast(error.message || 'Could not clear status note'); }
     }
 
-    function openEditProfileModal() {
+    async function openEditProfileModal() {
       const p = state.profile;
       document.getElementById('ep-name').value = p.name;
+      document.getElementById('ep-username').value = p.username || '';
+      try {
+        const current = await window.FaceHUB.api.getProfile(window.FaceHUB.runtime.session.user.id);
+        p.username = current?.username || p.username || '';
+        document.getElementById('ep-username').value = p.username;
+      } catch (error) { showToast(error.message || 'Could not load your username'); }
       document.getElementById('ep-bio').value = p.bio;
       document.getElementById('ep-work').value = p.work;
       document.getElementById('ep-education').value = p.education;
@@ -1907,6 +1917,7 @@
       try {
         const profile = await window.FaceHUB.api.updateProfile({
           display_name: displayName,
+          username: document.getElementById('ep-username').value.trim().replace(/^@+/, '') || null,
           bio,
           work: document.getElementById('ep-work').value.trim(),
           education: document.getElementById('ep-education').value.trim(),
@@ -1915,6 +1926,7 @@
           relationship: document.getElementById('ep-relationship').value.trim()
         });
         p.name = profile.display_name;
+        p.username = profile.username || '';
         p.bio = profile.bio || '';
         p.work = profile.work || '';
         p.education = profile.education || '';
@@ -3248,6 +3260,7 @@
         const profile = await window.FaceHUB.api.ensureProfile(user);
         if (!stillCurrent()) return;
         state.profile.name = profile.display_name || user.email?.split('@')[0] || 'FaceHUB member';
+        state.profile.username = profile.username || '';
         state.profile.avatar = profile.avatar_url || DEFAULT_AVATAR;
         state.profile.cover = profile.cover_url || DEFAULT_COVER;
         state.profile.bio = profile.bio || '';
@@ -3395,6 +3408,7 @@
     });
   </script>
   <script src="./friends-system.js"></script>
+  <script src="./friends-search.js"></script>
   <script src="./channel-enhanced.js"></script>
   <script type="module" src="./assets/facehub-app.js" onerror="(function(){var e=document.getElementById('login-error');if(e){e.textContent='FaceHUB could not load its app services. Check your connection, then restart the app.';e.classList.remove('hidden');}var l=document.getElementById('login-screen');if(l)l.classList.remove('hidden');})()"></script>
   <script>
