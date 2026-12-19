@@ -133,6 +133,68 @@ create trigger facehub_notify_friend_request_push
 after insert or update of status on public.friend_requests
 for each row execute function private.notify_friend_request_push_event();
 
+create or replace function private.notify_page_post_comment_push_event()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare v_recipient uuid; v_post_id uuid;
+begin
+  select pp.author_id, pp.id into v_recipient, v_post_id
+  from public.page_posts pp where pp.id = new.post_id;
+  if v_recipient is not null and v_recipient <> new.author_id then
+    insert into public.notifications(recipient_id, actor_id, kind, entity_type, entity_id, body)
+    values (v_recipient, new.author_id, 'comment', 'page_post', v_post_id, left(new.body, 200));
+  end if;
+  return new;
+end;
+$;
+drop trigger if exists facehub_notify_page_post_comment_push on public.page_post_comments;
+create trigger facehub_notify_page_post_comment_push
+after insert on public.page_post_comments
+for each row execute function private.notify_page_post_comment_push_event();
+
+create or replace function private.notify_page_post_reaction_push_event()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare v_recipient uuid;
+begin
+  select pp.author_id into v_recipient from public.page_posts pp where pp.id = new.post_id;
+  if v_recipient is not null and v_recipient <> new.user_id then
+    insert into public.notifications(recipient_id, actor_id, kind, entity_type, entity_id, body)
+    values (v_recipient, new.user_id, 'reaction', 'page_post', new.post_id, 'reacted to your Page post');
+  end if;
+  return new;
+end;
+$;
+drop trigger if exists facehub_notify_page_post_reaction_push on public.page_post_reactions;
+create trigger facehub_notify_page_post_reaction_push
+after insert on public.page_post_reactions
+for each row execute function private.notify_page_post_reaction_push_event();
+
+create or replace function private.notify_channel_broadcast_push_event()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+begin
+  insert into public.notifications(recipient_id, actor_id, kind, entity_type, entity_id, body)
+  select cm.user_id, new.author_id, 'channel', 'channel', new.channel_id, left(coalesce(new.body, 'New Channel update'), 200)
+  from public.channel_members cm
+  where cm.channel_id = new.channel_id and cm.user_id <> new.author_id;
+  return new;
+end;
+$;
+drop trigger if exists facehub_notify_channel_broadcast_push on public.channel_messages;
+create trigger facehub_notify_channel_broadcast_push
+after insert on public.channel_messages
+for each row execute function private.notify_channel_broadcast_push_event();
+
 create or replace function private.notify_incoming_call_push_event()
 returns trigger
 language plpgsql
