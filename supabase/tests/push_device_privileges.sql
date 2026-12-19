@@ -16,6 +16,11 @@ begin
     end if;
   end loop;
 
+  if not has_table_privilege('service_role', 'public.push_devices', 'SELECT')
+     or not has_table_privilege('service_role', 'public.push_devices', 'DELETE') then
+    raise exception 'service_role must retain read/delete access for the FCM sender';
+  end if;
+
   if not has_function_privilege('authenticated', 'public.register_push_device(text,text)', 'EXECUTE') then
     raise exception 'authenticated must be able to register its own push token through the RPC';
   end if;
