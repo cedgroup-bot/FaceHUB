@@ -781,6 +781,76 @@ export async function loadConversations() {
   }));
 }
 
+export async function getConversation(conversationId) {
+  const id = String(conversationId || '').trim();
+  if (!id) return null;
+  // Reuse the membership-filtered inbox query; never bypass conversation RLS.
+  const conversations = await loadConversations();
+  return conversations.find(conversation => conversation.id === id) || null;
+}
+
+function isSemiannualMemoryDate(createdAt, now = new Date()) {
+  const created = new Date(createdAt);
+  if (!Number.isFinite(created.getTime())) return false;
+  const monthDelta = (now.getFullYear() - created.getFullYear()) * 12
+    + (now.getMonth() - created.getMonth());
+  if (monthDelta < 6 || monthDelta % 6 !== 0) return false;
+  const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  return now.getDate() === Math.min(created.getDate(), lastDay);
+}
+
+function formatMemoryAge(months) {
+  const years = Math.floor(months / 12);
+  const remainder = months % 12;
+  if (years && remainder) return years + (years === 1 ? ' year, ' : ' years, ') + remainder + ' months ago';
+  if (years) return years + (years === 1 ? ' year ago' : ' years ago');
+  return months + ' months ago';
+}
+
+// Return only the signed-in user's own posts on a six-month anniversary.
+// This keeps resurfacing private memories private and excludes other users'
+// posts even if they were once visible in the feed.
+export async function loadMemories({ limit = 500 } = {}) {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const user = authData.user;
+  if (!user) return [];
+  const now = new Date();
+  const { data: posts, error } = await supabase.from('posts')
+    .select('id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, mime_type, position), post_reactions(user_id, reaction), comments(id)')
+    .eq('author_id', user.id)
+    .order('created_at', { ascending: false })
+    .limit(Math.max(1, Math.min(Number(limit) || 500, 500)));
+  if (error) throw error;
+  const profile = await getProfile(user.id);
+  const memories = [];
+  for (const post of posts || []) {
+    if (!isSemiannualMemoryDate(post.created_at, now)) continue;
+    const created = new Date(post.created_at);
+    const months = (now.getFullYear() - created.getFullYear()) * 12
+      + (now.getMonth() - created.getMonth());
+    const firstMedia = (post.post_media || []).slice().sort((a, b) => a.position - b.position)[0];
+    let media = null;
+    if (firstMedia) {
+      const { data: signed, error: signedError } = await supabase.storage
+        .from('facehub-media').createSignedUrl(firstMedia.storage_path, 3600);
+      if (signedError) throw signedError;
+      media = { type: firstMedia.media_type, url: signed.signedUrl, storagePath: firstMedia.storage_path };
+    }
+    memories.push({
+      id: post.id, createdAt: post.created_at,
+      author: profile?.display_name || 'You', avatar: profile?.avatar_url || '',
+      time: new Date(post.created_at).toLocaleString(), text: post.body, media,
+      likes: (post.post_reactions || []).length,
+      liked: (post.post_reactions || []).some(reaction => reaction.user_id === user.id),
+      shares: 0, reposts: 0, bookmarked: false, isOwn: true, authorId: user.id,
+      comments: post.comments || [], visibility: post.visibility,
+      memoryAgeMonths: months, memoryAgeLabel: formatMemoryAge(months)
+    });
+  }
+  return memories;
+}
+
 export async function loadMessages(conversationId, limit = 100) {
   const { data: currentUserData, error: currentUserError } = await supabase.auth.getUser();
   if (currentUserError) throw currentUserError;
