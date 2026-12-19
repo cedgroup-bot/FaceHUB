@@ -29,6 +29,13 @@ values (true, encode(extensions.gen_random_bytes(32), 'hex'))
 on conflict (singleton) do nothing;
 revoke all on private.push_webhook_config from public, anon, authenticated;
 
+alter table public.notifications drop constraint if exists notifications_kind_check;
+alter table public.notifications add constraint notifications_kind_check
+check (kind = any (array[
+  'follow','reaction','comment','message','mention','system',
+  'friend_request','friend_accepted','call','channel','page_follow','channel_follow'
+]::text[]));
+
 create or replace function public.register_push_device(p_token text, p_platform text)
 returns void
 language plpgsql
