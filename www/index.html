@@ -695,12 +695,14 @@
     }
 
     async function retrySavedMedia(element, storagePath) {
-      if (!element || !storagePath || element.dataset.mediaRetrying === 'true' || element.dataset.mediaRetried === 'true') return;
+      if (!element || !storagePath || element.dataset.mediaRetrying === 'true') return;
+      const attempts = Number(element.dataset.mediaRetryCount || 0);
+      if (attempts >= 3) return;
       element.dataset.mediaRetrying = 'true';
+      element.dataset.mediaRetryCount = String(attempts + 1);
       try {
         const freshUrl = await window.FaceHUB?.api?.refreshMediaUrl?.(storagePath);
         if (!freshUrl) throw new Error('Could not refresh media URL.');
-        element.dataset.mediaRetried = 'true';
         element.src = freshUrl;
         if (element.tagName === 'VIDEO') element.load();
       } catch (error) {
@@ -728,9 +730,9 @@
         </button>`;
       }
       if (media.type === 'video') {
-        return `<video src="${media.url}" controls playsinline preload="metadata" onerror="retrySavedMedia(this,'${storagePath}')" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="${classes || 'w-full rounded-xl bg-black max-h-80'}"></video>`;
+        return `<video src="${media.url}" controls playsinline preload="metadata" onerror="retrySavedMedia(this,'${storagePath}')" onloadedmetadata="this.dataset.mediaRetryCount='0';captureFaceHubVideoThumbnail(this)" class="${classes || 'w-full rounded-xl bg-black max-h-80'}"></video>`;
       }
-      return `<img src="${media.url}" onclick="openLightbox('${media.url}')" onerror="retrySavedMedia(this,'${storagePath}')" class="${classes || 'w-full rounded-xl object-cover max-h-96 cursor-pointer'}" />`;
+      return `<img src="${media.url}" onclick="openLightbox('${media.url}')" onload="this.dataset.mediaRetryCount='0'" onerror="retrySavedMedia(this,'${storagePath}')" class="${classes || 'w-full rounded-xl object-cover max-h-96 cursor-pointer'}" />`;
     }
 
     // Capture a representative frame with a separate muted probe; never seek the visible player.
