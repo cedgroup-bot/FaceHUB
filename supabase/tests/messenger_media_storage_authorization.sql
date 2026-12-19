@@ -46,6 +46,10 @@ begin
 end;
 $test$;
 
+-- Sender can upload only beneath their own UID folder.
+insert into storage.objects (bucket_id, name)
+values ('facehub-media', 'a6800000-0000-4000-8000-000000000068/messages/d6800000-0000-4000-8000-000000000068/sender-upload.jpg');
+
 select set_config('request.jwt.claim.sub', 'b6800000-0000-4000-8000-000000000068', true);
 do $test$
 begin
@@ -63,6 +67,26 @@ begin
   ) then
     raise exception 'Conversation recipient can read an unattached sender-owned media object';
   end if;
+
+  -- Conversation membership grants read access, not permission to delete the sender's object.
+  delete from storage.objects
+  where bucket_id = 'facehub-media'
+    and name = 'a6800000-0000-4000-8000-000000000068/messages/d6800000-0000-4000-8000-000000000068/photo.jpg';
+  if not exists (
+    select 1 from storage.objects
+    where bucket_id = 'facehub-media'
+      and name = 'a6800000-0000-4000-8000-000000000068/messages/d6800000-0000-4000-8000-000000000068/photo.jpg'
+  ) then
+    raise exception 'Conversation recipient unexpectedly deleted sender-owned media';
+  end if;
+
+  begin
+    insert into storage.objects (bucket_id, name)
+    values ('facehub-media', 'a6800000-0000-4000-8000-000000000068/messages/forged-recipient-upload.jpg');
+    raise exception 'Recipient unexpectedly uploaded into sender UID folder';
+  exception when insufficient_privilege then
+    null;
+  end;
 end;
 $test$;
 
@@ -83,6 +107,25 @@ begin
   ) then
     raise exception 'Unrelated account can read another user-owned media object';
   end if;
+
+  delete from storage.objects
+  where bucket_id = 'facehub-media'
+    and name = 'a6800000-0000-4000-8000-000000000068/messages/d6800000-0000-4000-8000-000000000068/photo.jpg';
+  if not exists (
+    select 1 from storage.objects
+    where bucket_id = 'facehub-media'
+      and name = 'a6800000-0000-4000-8000-000000000068/messages/d6800000-0000-4000-8000-000000000068/photo.jpg'
+  ) then
+    raise exception 'Unrelated account unexpectedly deleted another user media';
+  end if;
+
+  begin
+    insert into storage.objects (bucket_id, name)
+    values ('facehub-media', 'a6800000-0000-4000-8000-000000000068/messages/forged-outsider-upload.jpg');
+    raise exception 'Unrelated account unexpectedly uploaded into sender UID folder';
+  exception when insufficient_privilege then
+    null;
+  end;
 end;
 $test$;
 
