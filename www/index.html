@@ -879,6 +879,8 @@
     window.addEventListener('blur', pauseAllVideos);
 
     // ==================== FEED & STORIES ====================
+    let faceHubMemories = [];
+
     let pendingFeedMedia = null;
     let pendingFeedFile = null;
     let authMode = 'signin';
@@ -928,6 +930,11 @@
     function fhSaveStories(){localStorage.setItem(fhAccountStorageKey(FH_STORY_KEY),JSON.stringify(fhLocalStories));localStorage.setItem(fhAccountStorageKey(FH_ARCHIVE_KEY),JSON.stringify(fhArchivedStories));localStorage.setItem(fhAccountStorageKey(FH_VIEWED_KEY),JSON.stringify([...fhViewed]));}
     function fhExpireStories(){const now=Date.now();fhLocalStories=fhLocalStories.filter(x=>{if(x.expiresAt>now)return true;fhArchivedStories.push(x);return false;});fhSaveStories();}
     function fhMe(){return {id:window.FaceHUB?.runtime?.session?.user?.id||'local-me',author:state.profile?.name||'You',avatar:state.profile?.avatar||DEFAULT_AVATAR};}
+    function openMemoriesFeed(){
+      const target=document.getElementById('feed-list');
+      if(target) target.scrollIntoView({behavior:'smooth',block:'start'});
+    }
+
     function renderStories(){
       fhExpireStories();const strip=document.getElementById('stories-strip');if(!strip)return;
       const remote=(state.stories||[]).map((x,i)=>({...x,id:x.id||'remote-'+i,createdAt:x.createdAt||Date.now(),expiresAt:x.expiresAt||Date.now()+86400000,media:x.media||{type:'image',url:x.media_url||x.url},isRemote:true}));
@@ -942,7 +949,12 @@
         const idx=storyDisplayList.indexOf(x);
         return '<button onclick="openStoryViewer('+idx+')" class="fh-story-card '+(viewed?'viewed':'')+'">'+preview+'<div class="shade"></div><img class="avatar" src="'+esc(x.avatar||DEFAULT_AVATAR)+'"><span class="name">'+esc(x.author||'FaceHUB member')+'</span></button>';
       }).join('');
-      strip.innerHTML=create+cards;
+      const memory=faceHubMemories[0];
+      const memoryPreview=memory?.media?.url
+        ? '<img class="cover" src="'+esc(memory.media.url)+'" loading="lazy">'
+        : '<div class="w-full h-full flex items-center justify-center bg-gradient-to-br from-blue-600 to-violet-700 text-white"><i class="fa-solid fa-clock-rotate-left text-3xl"></i></div>';
+      const memoryCard=memory?'<button type="button" onclick="openMemoriesFeed()" class="fh-story-card"><div class="w-full h-full">'+memoryPreview+'</div><div class="shade"></div><span class="absolute top-2 left-2 w-8 h-8 rounded-full bg-white text-blue-600 flex items-center justify-center shadow"><i class="fa-solid fa-clock-rotate-left"></i></span><span class="name">Memories</span></button>':'';
+      strip.innerHTML=create+memoryCard+cards;
     }
     function openStoryCreator(){storyMode='text';document.getElementById('story-create-modal').classList.remove('hidden');setStoryMode('text');}
     function closeStoryCreator(){document.getElementById('story-create-modal').classList.add('hidden');if(storyVideoUrl){URL.revokeObjectURL(storyVideoUrl);storyVideoUrl=null;}}
@@ -1102,11 +1114,23 @@
       const list = document.getElementById('feed-list');
       if (!list) return;
       const filtered = state.posts.filter(p => !globalQuery || (p.text || '').toLowerCase().includes(globalQuery) || (p.author || '').toLowerCase().includes(globalQuery));
+      const memorySection = faceHubMemories.length ? \`
+        <section class="bg-blue-50 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900 rounded-2xl p-3 space-y-3 mb-3">
+          <div class="flex items-center gap-2">
+            <span class="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center"><i class="fa-solid fa-clock-rotate-left"></i></span>
+            <div class="min-w-0"><h3 class="text-sm font-extrabold">On This Day</h3><p class="text-[11px] text-gray-500 dark:text-gray-400">Your posts from past six-month and yearly anniversaries</p></div>
+          </div>
+          \${faceHubMemories.map(memory => \`
+            <div class="space-y-1">
+              <p class="text-[11px] font-semibold text-blue-700 dark:text-blue-300"><i class="fa-solid fa-calendar-day mr-1"></i>\${esc(memory.memoryAgeLabel || 'A memory from the past')}</p>
+              \${renderPostCardHTML({...memory, isOwn:true}, 'memory')}
+            </div>\`).join('')}
+        </section>\` : '';
       if (!filtered.length) {
-        list.innerHTML = `<div class="bg-white dark:bg-fh-darkCard p-8 text-center text-xs text-gray-500">No posts match your search.</div>`;
+        list.innerHTML = memorySection + `<div class="bg-white dark:bg-fh-darkCard p-8 text-center text-xs text-gray-500">No posts match your search.</div>`;
         return;
       }
-      list.innerHTML = filtered.map(p => renderPostCardHTML(p, 'feed')).join('');
+      list.innerHTML = memorySection + filtered.map(p => renderPostCardHTML(p, 'feed')).join('');
     }
 
     const PAGE_REACTIONS = [
@@ -3325,7 +3349,15 @@
     async function faceHubRefreshFeed() {
       const userId = window.FaceHUB.runtime.session?.user?.id;
       if (!userId) return;
-      const posts = await window.FaceHUB.api.loadFeed();
+      const [posts, memories] = await Promise.all([
+        window.FaceHUB.api.loadFeed(),
+        typeof window.FaceHUB.api.loadMemories === 'function'
+          ? window.FaceHUB.api.loadMemories().catch(error => {
+              console.warn('[FaceHUB] Memories could not be loaded:', error.message || error);
+              return [];
+            })
+          : Promise.resolve([])
+      ]);
       if (window.FaceHUB.runtime.session?.user?.id !== userId) return;
       state.posts = posts.map(post => ({ ...post, isOwn: post.authorId === userId }));
       state.videos = state.posts.filter(post => !post.isPagePost && post.media?.type === 'video').map(post => ({
@@ -3334,7 +3366,9 @@
         shares: post.shares, reposts: post.reposts, bookmarked: post.bookmarked,
         followed: post.followed, comments: post.comments
       }));
+      faceHubMemories = memories;
       renderFeed();
+      renderStories();
       renderVideos();
       updateBadges();
     }
