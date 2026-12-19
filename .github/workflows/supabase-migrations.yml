@@ -50,6 +50,7 @@ jobs:
           node --check www/src/calls.js
           deno check supabase/functions/page-media-cleanup/index.ts
           deno check supabase/functions/messenger-turn-credentials/index.ts
+          deno check supabase/functions/send-push-notification/index.ts
           deno test supabase/functions/messenger-turn-credentials/turn-credentials_test.ts
 
       - name: Verify CLI and Docker
@@ -83,6 +84,14 @@ jobs:
           set -euo pipefail
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/notifications_realtime_publication.sql
+
+      - name: Verify push-device token privilege boundaries
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/push_device_privileges.sql
 
       - name: Run Friends request and blocking authorization tests
         env:
