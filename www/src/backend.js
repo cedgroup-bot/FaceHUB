@@ -1084,7 +1084,16 @@ export async function uploadProfileImage(file, kind = 'avatar') {
   if (userError) throw userError;
   const user = userData.user;
   if (!user) throw new Error('Sign in before uploading profile images.');
-  if (!file.type.startsWith('image/')) throw new Error('Choose an image file.');
+  const isCover = kind === 'cover';
+  const imageType = String(file.type || '').startsWith('image/');
+  const videoType = ['video/mp4', 'video/webm', 'video/quicktime'].includes(String(file.type || '').toLowerCase());
+  if (!imageType && !(isCover && videoType)) {
+    throw new Error(isCover ? 'Choose an image or MP4, WebM, or MOV video for your cover.' : 'Choose an image file for your profile photo.');
+  }
+  const maxBytes = isCover && videoType ? 100 * 1024 * 1024 : 10 * 1024 * 1024;
+  if (!Number.isFinite(file.size) || file.size <= 0 || file.size > maxBytes) {
+    throw new Error(isCover && videoType ? 'Video covers must be 100 MB or smaller.' : 'Profile images must be 10 MB or smaller.');
+  }
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
   const path = `${user.id}/profile/${kind}-${crypto.randomUUID()}-${safeName}`;
   const { error } = await supabase.storage.from('facehub-avatars').upload(path, file, {

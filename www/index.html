@@ -504,7 +504,7 @@
           </label>
           <label class="py-2 px-3 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs font-semibold text-center cursor-pointer">
             Change Cover
-            <input type="file" accept="image/*" class="hidden" onchange="uploadProfilePhoto(event, 'cover')" />
+            <input type="file" accept="image/*,video/mp4,video/webm,video/quicktime" class="hidden" onchange="uploadProfilePhoto(event, 'cover')" />
           </label>
         </div>
         <input id="ep-name" type="text" placeholder="Full Name" class="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs" />
@@ -1848,6 +1848,14 @@
     }
 
     // ---- PROFILE VIEW ----
+    function renderProfileCover(url) {
+      if (!url) return '';
+      const isVideo = /\.(mp4|webm|mov)(?:[?#]|$)/i.test(String(url));
+      return isVideo
+        ? `<video src="${esc(url)}" class="w-full h-full object-cover" autoplay muted loop playsinline preload="metadata"></video>`
+        : `<img src="${esc(url)}" onerror="this.src='${DEFAULT_COVER}'" class="w-full h-full object-cover" />`;
+    }
+
     function renderProfileView() {
       const p = state.profile;
       const myPosts = state.posts.filter(x => x.isOwn && !x.repostOf);
@@ -1882,7 +1890,7 @@
         ${subHeader(p.name, `<button onclick="openEditProfileModal()" class="px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-900/20 text-fh-blue text-xs font-bold">Edit</button>`)}
         <div class="bg-white dark:bg-fh-darkCard shadow-sm">
           <div class="relative h-36 bg-gray-300 dark:bg-gray-800">
-            <img src="${p.cover || DEFAULT_COVER}" onerror="this.src='${DEFAULT_COVER}'" class="w-full h-full object-cover" />
+            ${renderProfileCover(p.cover || DEFAULT_COVER)}
             <div class="absolute -bottom-10 left-4">
               <img src="${p.avatar || DEFAULT_AVATAR}" onerror="this.src='${DEFAULT_AVATAR}'" class="w-20 h-20 rounded-full object-cover border-4 border-white dark:border-fh-darkCard shadow" />
             </div>
