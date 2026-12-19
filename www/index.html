@@ -372,7 +372,7 @@
           <div class="flex items-center gap-1 shrink-0">
             <button onclick="toggleStoryPause()" class="w-8 h-8" aria-label="Pause or play"><i id="story-pause-icon" class="fa-solid fa-pause"></i></button>
             <button id="story-mute-btn" onclick="toggleStoryMute()" class="w-8 h-8 hidden"><i id="story-mute-icon" class="fa-solid fa-volume-xmark"></i></button>
-            <button onclick="storyOverflow()" class="w-8 h-8 text-lg">⋯</button>
+            <button id="story-overflow-trigger" onclick="storyOverflow()" class="hidden w-8 h-8 text-lg" aria-label="Your Story options">⋯</button>
             <button onclick="closeStoryViewer()" class="w-8 h-8 text-2xl">×</button>
           </div>
         </div>
@@ -1035,7 +1035,12 @@
     function openStoryViewer(idx){if(!storyDisplayList.length)renderStories();if(idx<0||idx>=storyDisplayList.length)return;currentStoryIdx=idx;storyPaused=false;document.getElementById('story-viewer').classList.remove('hidden');renderCurrentStory();}
     function fhCurrentStory(){return storyDisplayList[currentStoryIdx];}
     function renderCurrentStory(){clearTimeout(storyTimeout);const x=fhCurrentStory();if(!x)return closeStoryViewer();const m=x.media||{};document.getElementById('story-viewer-avatar').src=x.avatar||DEFAULT_AVATAR;document.getElementById('story-viewer-name').textContent=x.author||'FaceHUB member';document.getElementById('story-viewer-time').textContent=x.isMemory?(x.memoryAgeLabel+' · On This Day'):(x.createdAt?new Date(x.createdAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):x.time||'');
-      const owner=x.userId===fhMe().id&&!x.isMemory;document.getElementById('story-owner-actions').classList.toggle('hidden',!owner);document.getElementById('story-reply-actions').classList.toggle('hidden',owner||x.isMemory);document.getElementById('story-viewer-count').textContent=(x.views||[]).length;
+      const owner=!!fhMe().id&&x.userId===fhMe().id&&!x.isMemory;
+      document.getElementById('story-owner-actions').classList.toggle('hidden',!owner);
+      document.getElementById('story-overflow-trigger').classList.toggle('hidden',!owner);
+      document.getElementById('story-overflow-sheet').classList.add('hidden');
+      document.getElementById('story-reply-actions').classList.toggle('hidden',owner||x.isMemory);
+      document.getElementById('story-viewer-count').textContent=(x.views||[]).length;
       const media=document.getElementById('story-viewer-media');if(m.type==='text'){media.innerHTML='<div class="w-full h-full flex items-center justify-center p-8 text-center text-white text-3xl font-extrabold" style="background:'+ (x.background||fhGradients[0])+'">'+esc(x.text||'')+'</div>';storyRemaining=5000;}
       else if(m.type==='video'){media.innerHTML='<video id="fh-story-video" src="'+m.url+'" class="max-w-full max-h-full" playsinline autoplay></video>';const v=document.getElementById('fh-story-video');v.onended=nextStory;v.ontimeupdate=()=>{if(v.currentTime>=20)nextStory();};const soundBtn=document.getElementById('story-mute-btn');soundBtn.classList.remove('hidden');v.muted=true;document.getElementById('story-mute-icon').className='fa-solid fa-volume-xmark';soundBtn.title='Tap to turn video sound on';v.play().catch(()=>{});storyRemaining=20000;}
       else{media.innerHTML='<div class="relative w-full h-full flex items-center justify-center"><img src="'+m.url+'" class="max-w-full max-h-full object-contain"><div class="absolute bottom-10 left-5 right-5 text-center text-white text-xl font-bold drop-shadow">'+esc(x.caption||'')+'</div></div>';storyRemaining=5000;document.getElementById('story-mute-btn').classList.add('hidden');}
@@ -1068,10 +1073,15 @@
     async function reactToStory(emoji){const x=fhCurrentStory();if(!x)return;if(x.isMemory){showToast('Memories are read-only.');return;}try{if(x.isRemote){await window.FaceHUB.api.reactToStory(x.id,emoji);}else{x.reactions=x.reactions||[];x.reactions.push({emoji,from:fhMe().author,at:Date.now()});fhSaveStories();}const b=document.createElement('span');b.className='fh-burst';b.textContent=emoji;document.getElementById('story-viewer-media').appendChild(b);setTimeout(()=>b.remove(),900);}catch(e){showToast(e?.message||'Could not send reaction.');}}
     async function sendStoryReply(){const input=document.getElementById('story-reply-input'),msg=input.value.trim();if(!msg)return;const x=fhCurrentStory();if(!x)return;if(x.isMemory){showToast('Memories are read-only.');return;}try{if(x.isRemote){await window.FaceHUB.api.replyToStory(x.id,msg);}else{x.replies=x.replies||[];x.replies.push({text:msg,from:fhMe().author,at:Date.now()});fhSaveStories();}input.value='';showToast(x.isRemote?'Reply sent.':'Reply saved on this device.');}catch(e){showToast(e?.message||'Could not send story reply.');}}
     async function showStoryViewers(){const x=fhCurrentStory();if(!x)return;const list=document.getElementById('story-viewers-list');list.innerHTML='<p class="text-gray-500">Loading…</p>';document.getElementById('story-viewers-sheet').classList.remove('hidden');try{const engagement=x.isRemote?await window.FaceHUB.api.loadStoryEngagement(x.id):{views:x.views||[]};const views=engagement.views||[];document.getElementById('story-viewer-count').textContent=views.length;list.innerHTML=views.length?views.map(v=>'<div class="py-2">'+esc(v.name||'FaceHUB member')+'</div>').join(''):'<p class="text-gray-500">No viewers yet.</p>';}catch(e){list.innerHTML='<p class="text-red-500">'+esc(e?.message||'Could not load viewers.')+'</p>';}}
-    function storyOverflow(){document.getElementById('story-overflow-sheet').classList.remove('hidden');}
+    function storyOverflow(){
+      const x=fhCurrentStory();
+      if(!x||x.isMemory||!fhMe().id||x.userId!==fhMe().id){showToast('Only the person who posted this Story can manage it.');return;}
+      document.getElementById('story-overflow-sheet').classList.remove('hidden');
+    }
     async function deleteCurrentStory(){
       const x=fhCurrentStory();if(!x)return;
       if(x.isMemory){showToast('Memories do not change your original post.');return;}
+      if(!fhMe().id||x.userId!==fhMe().id){showToast('Only the person who posted this Story can delete it.');return;}
       if(!confirm('Delete this story? This cannot be undone.'))return;
       const btn=document.querySelector('#story-overflow-sheet button[onclick="deleteCurrentStory()"]');
       if(btn){btn.disabled=true;btn.textContent='Deleting...';}
@@ -1088,7 +1098,7 @@
       }catch(e){console.error('[FaceHUB] Story deletion failed:',e);showToast(e?.message||'Could not delete story.');}
       finally{if(btn){btn.disabled=false;btn.textContent='Delete story';}}
     }
-    async function archiveCurrentStory(){const x=fhCurrentStory();if(!x)return;if(x.isMemory){showToast('Memories cannot be archived as stories.');return;}try{if(x.isRemote){await window.FaceHUB.api.archiveStory(x.id);state.stories=await window.FaceHUB.api.loadStories();}else{fhLocalStories=fhLocalStories.filter(y=>y.id!==x.id);fhArchivedStories.unshift(x);fhSaveStories();}document.getElementById('story-overflow-sheet').classList.add('hidden');closeStoryViewer();renderStories();showToast('Story archived.');}catch(e){showToast(e?.message||'Could not archive story.');}}
+    async function archiveCurrentStory(){const x=fhCurrentStory();if(!x)return;if(x.isMemory){showToast('Memories cannot be archived as stories.');return;}if(!fhMe().id||x.userId!==fhMe().id){showToast('Only the person who posted this Story can archive it.');return;}try{if(x.isRemote){await window.FaceHUB.api.archiveStory(x.id);state.stories=await window.FaceHUB.api.loadStories();}else{fhLocalStories=fhLocalStories.filter(y=>y.id!==x.id);fhArchivedStories.unshift(x);fhSaveStories();}document.getElementById('story-overflow-sheet').classList.add('hidden');closeStoryViewer();renderStories();showToast('Story archived.');}catch(e){showToast(e?.message||'Could not archive story.');}}
     async function addStory(event){const file=event.target.files?.[0];if(!file)return;if(file.type.startsWith('image/')){openStoryCreator();setStoryMode('photo');document.getElementById('story-photo-file').files=event.target.files;}else if(file.type.startsWith('video/')){openStoryCreator();setStoryMode('video');document.getElementById('story-video-file').files=event.target.files;}else showToast('Choose a photo or video.');}
         function handleComposerMedia(event) {
       const file = event.target.files && event.target.files[0];
@@ -1295,15 +1305,37 @@
       else chooseFeedPostReaction(postId, reaction);
     }
 
+    // Keep the Feed mounted while reactions are persisted; only the affected control changes.
+    function updateFeedReactionButton(post) {
+      const button = document.getElementById('feed-reaction-' + post.id);
+      if (!button) return;
+      const reaction = PAGE_REACTIONS.find(item => item.type === post.myReaction);
+      button.classList.toggle('text-fh-blue', !!post.myReaction);
+      button.setAttribute('aria-expanded', 'false');
+      button.parentElement?.querySelector('[role="group"][aria-label="Choose a reaction"]')?.remove();
+      button.innerHTML = '<i class="' + (post.myReaction ? 'fa-solid' : 'fa-regular') + ' fa-thumbs-up"></i><span>' +
+        esc(reaction?.label || 'Like') + ' · ' + Number(post.likes || 0) + '</span>';
+    }
+
     async function chooseFeedPostReaction(postId, reaction) {
       if (pageReactionPending.has(postId)) return;
+      const post = state.posts.find(item => item.id === postId);
+      if (!post) return;
+      const previous = { myReaction: post.myReaction || (post.liked ? 'like' : null), liked: !!post.liked, likes: Number(post.likes || 0) };
+      const next = previous.myReaction === reaction ? null : reaction;
       pageReactionPending.add(postId);
       pageReactionPickerOpen.delete(postId);
-      renderFeed();
+      post.myReaction = next;
+      post.liked = !!next;
+      post.likes = Math.max(0, previous.likes + (previous.myReaction ? (next ? 0 : -1) : (next ? 1 : 0)));
+      updateFeedReactionButton(post);
       try {
         await window.FaceHUB.api.togglePostReaction(postId, reaction);
-        await faceHubRefreshFeed();
       } catch (error) {
+        post.myReaction = previous.myReaction;
+        post.liked = previous.liked;
+        post.likes = previous.likes;
+        updateFeedReactionButton(post);
         showToast(error.message || 'Could not react to post');
       } finally {
         pageReactionPending.delete(postId);
@@ -1320,27 +1352,28 @@
     async function toggleFeedPagePostLike(postId, reaction = 'like') {
       const post = state.posts.find(item => item.id === postId && item.isPagePost);
       if (!post || pageReactionPending.has(postId)) return;
+      const previous = {
+        reaction: post.myReaction || (post.liked ? 'like' : null),
+        liked: !!post.liked,
+        likes: Number(post.likes || 0)
+      };
+      const next = previous.reaction === reaction ? null : reaction;
       pageReactionPending.add(postId);
-      const previousReaction = post.myReaction || (post.liked ? 'like' : null);
-      const selectedReaction = previousReaction === reaction ? null : reaction;
-      post.myReaction = selectedReaction;
-      post.liked = Boolean(selectedReaction);
       pageReactionPickerOpen.delete(postId);
-      renderFeed();
+      post.myReaction = next;
+      post.liked = !!next;
+      post.likes = Math.max(0, previous.likes + (previous.reaction ? (next ? 0 : -1) : (next ? 1 : 0)));
+      updateFeedReactionButton(post);
       try {
         await window.FaceHUB.api.setPagePostReaction(postId, reaction);
-        const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
-        post.myReaction = engagement.myReaction || null;
-        post.liked = Boolean(post.myReaction);
-        post.likes = engagement.reactionCount;
-        post.commentCount = engagement.commentCount;
       } catch (error) {
-        post.myReaction = previousReaction;
-        post.liked = Boolean(previousReaction);
+        post.myReaction = previous.reaction;
+        post.liked = previous.liked;
+        post.likes = previous.likes;
+        updateFeedReactionButton(post);
         showToast(error.message || 'Could not react to Page post');
       } finally {
         pageReactionPending.delete(postId);
-        renderFeed();
       }
     }
 
@@ -1371,7 +1404,7 @@
           <div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500">
             <div class="relative flex-1">
               ${pageReactionPickerOpen.has(p.id) ? renderFeedReactionPicker(p.id, p.myReaction) : ''}
-              <button onpointerdown="startFeedReactionPress(event,'${p.id}')" onpointerup="clearFeedReactionPress('${p.id}')" onpointerleave="clearFeedReactionPress('${p.id}')" onpointercancel="clearFeedReactionPress('${p.id}')" oncontextmenu="event.preventDefault()" onclick="handleFeedReactionTap(event,'${p.id}')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(p.id)}" class="w-full py-1.5 font-semibold ${p.liked ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${(PAGE_REACTIONS.find(r => r.type === p.myReaction)?.label) || (p.liked ? 'Liked' : 'Like')} (${p.likes})</button>
+              <button id="feed-reaction-${p.id}" onpointerdown="startFeedReactionPress(event,'${p.id}')" onpointerup="clearFeedReactionPress('${p.id}')" onpointerleave="clearFeedReactionPress('${p.id}')" onpointercancel="clearFeedReactionPress('${p.id}')" oncontextmenu="event.preventDefault()" onclick="handleFeedReactionTap(event,'${p.id}')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(p.id)}" class="w-full py-1.5 font-semibold ${p.liked ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${(PAGE_REACTIONS.find(r => r.type === p.myReaction)?.label) || (p.liked ? 'Liked' : 'Like')} (${p.likes})</button>
             </div>
             <button onclick="openPublicPage('${p.pageId}')" class="flex-1 py-1.5 font-semibold"><i class="fa-regular fa-comment mr-1"></i>Comment (${p.commentCount})</button>
             <button onclick="openRepostModal('feed','${p.id}')" class="flex-1 py-1.5 font-semibold"><i class="fa-solid fa-retweet mr-1"></i>Repost (${p.reposts||0})</button>
@@ -1386,7 +1419,7 @@
           ${p.repostOf.postId ? `<button onclick="openSharedPagePost('${p.repostOf.postId}')" class="text-[11px] font-bold text-fh-blue">View original Page post</button>` : ''}
         </div>` : '';
       return `
-        <article class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm fade-in space-y-2.5">
+        <article id="feed-post-${p.id}" class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm fade-in space-y-2.5">
           <div class="flex items-start justify-between gap-2">
             <div class="flex items-center gap-2.5">
               <img src="${p.avatar || DEFAULT_AVATAR}" alt="" class="w-10 h-10 rounded-full object-cover cursor-pointer" onclick="openFaceHubFriendProfile('${p.authorId || ''}')" />
@@ -1413,7 +1446,7 @@
           </div>` : `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500 dark:text-gray-400">
             <div class="relative flex-1">
               ${pageReactionPickerOpen.has(p.id) ? renderFeedReactionPicker(p.id, p.myReaction) : ''}
-              <button onpointerdown="startFeedReactionPress(event,'${p.id}')" onpointerup="clearFeedReactionPress('${p.id}')" onpointerleave="clearFeedReactionPress('${p.id}')" onpointercancel="clearFeedReactionPress('${p.id}')" oncontextmenu="event.preventDefault()" onclick="handleFeedReactionTap(event,'${p.id}')" class="w-full py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5 ${p.liked ? 'text-fh-blue' : ''}" ${pageReactionPending.has(p.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(p.id)}">
+              <button id="feed-reaction-${p.id}" onpointerdown="startFeedReactionPress(event,'${p.id}')" onpointerup="clearFeedReactionPress('${p.id}')" onpointerleave="clearFeedReactionPress('${p.id}')" onpointercancel="clearFeedReactionPress('${p.id}')" oncontextmenu="event.preventDefault()" onclick="handleFeedReactionTap(event,'${p.id}')" class="w-full py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5 ${p.liked ? 'text-fh-blue' : ''}" ${pageReactionPending.has(p.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(p.id)}">
                 <i class="${p.liked ? 'fa-solid' : 'fa-regular'} fa-thumbs-up"></i><span>${(PAGE_REACTIONS.find(r => r.type === p.myReaction)?.label) || 'Like'} · ${p.likes}</span>
               </button>
             </div>
@@ -1423,8 +1456,8 @@
             <button onclick="openRepostModal('feed','${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5">
               <i class="fa-solid fa-retweet"></i><span>${p.reposts || 0}</span>
             </button>
-            <button onclick="shareFeedPost('${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5">
-              <i class="fa-solid fa-share"></i><span>${p.shares || 0}</span>
+            <button onclick="openSharePostMessenger('${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5">
+              <i class="fa-brands fa-facebook-messenger"></i><span>Send</span>
             </button>
           </div>`}
         </article>`;
@@ -1437,13 +1470,73 @@
       } catch (error) { showToast(error.message || 'Could not react to post'); }
     }
 
-    function shareFeedPost(id) {
-      const p = state.posts.find(x => x.id === id);
-      if (!p) return;
-      p.shares = (p.shares || 0) + 1;
-      saveState();
+    function openSharePostMessenger(id) {
+      const post = state.posts.find(item => item.id === id);
+      if (!post) return showToast('This post is no longer available.');
+      if (!state.chats.length) return showToast('Start a Messenger conversation before sharing.');
+      const source = post.isPostRepost ? (post.sourcePostId || post.id) : post.id;
+      const canPreview = post.visibility === 'public';
+      const item = {
+        type: post.media ? 'post' : 'note',
+        id: source,
+        author: post.author || 'FaceHUB member',
+        text: canPreview ? String(post.text || '').trim() : 'A post was shared with you. Tap to open it in FaceHUB.'
+      };
+      if (!item.text) item.text = post.media ? 'Photo or video post' : 'Shared a FaceHUB post';
+      const modal = document.createElement('div');
+      modal.id = 'share-post-messenger-modal';
+      modal.className = 'fixed inset-0 z-[120] bg-black/60 flex items-end sm:items-center justify-center p-3';
+      modal.innerHTML = `
+        <div class="w-full max-w-md max-h-[80vh] overflow-hidden rounded-2xl bg-white dark:bg-fh-darkCard shadow-2xl">
+          <div class="flex items-center justify-between p-4 border-b border-gray-200 dark:border-fh-darkBorder">
+            <h3 class="font-bold text-base">Send in Messenger</h3>
+            <button type="button" onclick="closeSharePostMessenger()" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="p-3 border-b border-gray-100 dark:border-fh-darkBorder"><p class="text-xs font-bold">${esc(item.author)}</p><p class="text-xs text-gray-500 line-clamp-2">${esc(item.text)}</p></div>
+          <div class="overflow-y-auto max-h-[55vh] divide-y divide-gray-100 dark:divide-fh-darkBorder">
+            ${state.chats.map(chat => `<button type="button" onclick="sendSharedPostToConversation('${chat.id}')" class="w-full flex items-center gap-3 p-3 text-left hover:bg-gray-50 dark:hover:bg-gray-800"><img src="${esc(chat.avatar || DEFAULT_AVATAR)}" class="w-10 h-10 rounded-full object-cover"><span class="font-semibold text-sm">${esc(chat.name)}</span><i class="fa-solid fa-paper-plane ml-auto text-fh-blue"></i></button>`).join('')}
+          </div>
+        </div>`;
+      document.getElementById('share-post-messenger-modal')?.remove();
+      document.body.appendChild(modal);
+      window.faceHubPendingSharedItem = item;
+    }
+
+    function closeSharePostMessenger() {
+      document.getElementById('share-post-messenger-modal')?.remove();
+      window.faceHubPendingSharedItem = null;
+    }
+
+    async function sendSharedPostToConversation(conversationId) {
+      const item = window.faceHubPendingSharedItem;
+      if (!item) return;
+      const chat = state.chats.find(entry => entry.id === conversationId);
+      if (!chat) return showToast('Conversation is no longer available.');
+      try {
+        await window.FaceHUB.api.sendMessage(conversationId, '', null, item);
+        closeSharePostMessenger();
+        await faceHubLoadConversations();
+        if (activeChatId === conversationId) await openChatThread(conversationId);
+        showToast('Shared in ' + chat.name);
+      } catch (error) {
+        showToast(error.message || 'Could not share in Messenger');
+      }
+    }
+
+    async function openSharedFeedPost(id) {
+      if (activeTab !== 'feed') switchTab('feed');
+      let post = state.posts.find(item => item.id === id || item.sourcePostId === id);
+      if (!post) {
+        try {
+          post = await window.FaceHUB.api.loadPostById(id);
+          state.posts.unshift(post);
+        } catch (error) {
+          showToast(error.message || 'This shared post is unavailable.');
+          return;
+        }
+      }
       renderFeed();
-      showToast('Post link shared!');
+      requestAnimationFrame(() => document.getElementById('feed-post-' + post.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
     }
 
     async function removePostRepost(id) {
@@ -1464,6 +1557,9 @@
     }
 
     async function deleteFeedPost(id) {
+      const post=state.posts.find(item=>item.id===id);
+      if(!post||!post.isOwn){showToast('Only the person who published this post can delete it.');return;}
+      if(!confirm('Delete your post? This cannot be undone.'))return;
       try {
         await window.FaceHUB.api.deletePost(id);
         await faceHubRefreshFeed();
@@ -1872,6 +1968,7 @@
         if (generation !== messageOpenGeneration || activeChatId !== id) return;
         chat.messages = messages.map(message => ({
           id: message.id, from: message.from, text: message.body, created_at: message.created_at,
+          sharedItem: message.sharedItem || null,
           time: new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           media: message.mediaUrl ? { type: message.media_type || 'image', url: message.mediaUrl } : null
         }));
@@ -1949,11 +2046,17 @@
               ? `<video src="${m.media.url}" controls playsinline class="w-48 max-w-full rounded-xl bg-black mb-1"></video>`
               : `<img src="${m.media.url}" onclick="openLightbox('${m.media.url}')" class="w-48 max-w-full rounded-xl cursor-pointer mb-1 object-cover" />`)
           : '';
+        const sharedHtml = m.sharedItem ? `
+          <button type="button" onclick="openSharedFeedPost('${m.sharedItem.id}')" class="block w-full text-left rounded-xl overflow-hidden border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white my-1">
+            <div class="px-3 pt-2 text-[10px] font-bold text-fh-blue"><i class="fa-solid fa-share mr-1"></i>Shared ${m.sharedItem.type === 'note' ? 'note' : 'post'}</div>
+            <div class="px-3 pb-3 pt-1"><p class="text-xs font-bold">${esc(m.sharedItem.author || 'FaceHUB member')}</p><p class="text-xs mt-1 whitespace-pre-line">${esc(m.sharedItem.text || '')}</p><span class="text-[10px] text-fh-blue mt-2 inline-block">View in Feed <i class="fa-solid fa-arrow-up-right-from-square ml-1"></i></span></div>
+          </button>` : '';
         return `
           <div class="flex ${isMe ? 'justify-end' : 'justify-start'} group">
             <div class="max-w-[78%] rounded-2xl px-3 py-2 text-xs shadow-sm ${isMe ? 'bg-fh-blue text-white rounded-br-md' : 'bg-white dark:bg-fh-darkCard rounded-bl-md'}">
               ${mediaHtml}
-              ${m.text ? `<p>${esc(m.text)}</p>` : ''}
+              ${sharedHtml}
+              ${m.text && !m.sharedItem ? `<p>${esc(m.text)}</p>` : ''}
               <div class="flex items-center justify-end gap-2 mt-1 text-[9px] ${isMe ? 'text-blue-100' : 'text-gray-400'}">
                 <span>${esc(m.time)}</span>
                 ${isMe ? `<button onclick="deleteChatMessage('${m.id}')" class="hover:text-red-400"><i class="fa-solid fa-trash"></i></button>` : ''}
