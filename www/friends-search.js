@@ -29,6 +29,11 @@
     panel.innerHTML = '<div style="font-weight:800;font-size:15px;margin:0 0 9px">People on FaceHUB</div>' + rows.map(person => {
       const name = esc(person.display_name || 'FaceHUB member');
       const username = person.username ? '@' + esc(person.username) : '';
+      const relation = person.relationship || { status: 'none' };
+      const action = relation.status === 'accepted' ? '<button disabled style="border:0;border-radius:8px;padding:9px 11px;background:#e4e6eb;color:#1c1e21;font-weight:800;font-size:11px">Friends</button>' :
+        relation.status === 'pending' && relation.direction === 'outgoing' ? '<button disabled style="border:0;border-radius:8px;padding:9px 11px;background:#e4e6eb;color:#1c1e21;font-weight:800;font-size:11px">Request Sent</button>' :
+        relation.status === 'pending' && relation.direction === 'incoming' ? '<button data-accept="' + esc(relation.request_id) + '" style="border:0;border-radius:8px;padding:9px 11px;background:#0866ff;color:white;font-weight:800;font-size:11px">Accept</button>' :
+        '<button data-add="' + esc(person.id) + '" style="border:0;border-radius:8px;padding:9px 11px;background:#0866ff;color:white;font-weight:800;font-size:11px">Add Friend</button>';
       const avatar = person.avatar_url
         ? '<img src="' + esc(person.avatar_url) + '" alt="" loading="lazy" style="width:48px;height:48px;border-radius:50%;object-fit:cover">'
         : '<span style="width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:#dbeafe;color:#1557b0;font-weight:800">' + esc((person.display_name || 'FH').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase()) + '</span>';
@@ -37,9 +42,21 @@
         '<div style="min-width:0;flex:1"><div style="font-weight:800;font-size:13px">' + name + '</div>' +
         '<div style="font-size:11px;color:#65676b">' + username + '</div>' +
         '<div style="font-size:11px;color:#65676b">' + Number(person.mutual_count || 0) + ' mutual friends</div></div>' +
-        '<button data-add="' + esc(person.id) + '" style="border:0;border-radius:8px;padding:9px 11px;background:#0866ff;color:white;font-weight:800;font-size:11px">Add Friend</button></article>';
+        action + '</article>';
     }).join('');
     panel.querySelectorAll('[data-profile]').forEach(button => button.addEventListener('click', () => window.fhFriendsProfile(button.dataset.profile)));
+    panel.querySelectorAll('[data-accept]').forEach(button => button.addEventListener('click', async () => {
+      button.disabled = true; button.textContent = 'Accepting…';
+      try {
+        await window.FaceHUB.api.respondFriendRequest(button.dataset.accept, 'confirm');
+        button.textContent = 'Friends';
+        button.style.background = '#e4e6eb'; button.style.color = '#1c1e21';
+        if (typeof window.fhFriendsRefresh === 'function') window.fhFriendsRefresh();
+      } catch (error) {
+        button.disabled = false; button.textContent = 'Accept';
+        showMessage(error && error.message ? error.message : 'Could not accept request.');
+      }
+    }));
     panel.querySelectorAll('[data-add]').forEach(button => button.addEventListener('click', async () => {
       button.disabled = true; button.textContent = 'Sending…';
       try {
