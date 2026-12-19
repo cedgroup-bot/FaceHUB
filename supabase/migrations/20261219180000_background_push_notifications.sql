@@ -140,24 +140,8 @@ create trigger facehub_notify_friend_request_push
 after insert or update of status on public.friend_requests
 for each row execute function private.notify_friend_request_push_event();
 
-create or replace function private.notify_user_follow_push_event()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if new.follower_id <> new.following_id then
-    insert into public.notifications(recipient_id, actor_id, kind, entity_type, entity_id, body)
-    values (new.following_id, new.follower_id, 'follow', 'profile', new.follower_id, 'started following you');
-  end if;
-  return new;
-end;
-$$;
-drop trigger if exists facehub_notify_user_follow_push on public.follows;
-create trigger facehub_notify_user_follow_push
-after insert on public.follows
-for each row execute function private.notify_user_follow_push_event();
+-- Existing facehub_notify_follow trigger already inserts the follow notification.
+-- The notification dispatch trigger above sends its push without duplicating the row.
 
 create or replace function private.notify_page_follow_push_event()
 returns trigger
