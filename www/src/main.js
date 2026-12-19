@@ -1,12 +1,20 @@
 import { App } from '@capacitor/app';
+import { syncPushRegistration, unregisterCurrentPushDevice } from './push-notifications.js';
 import { watchIncomingCalls, stopWatchingIncomingCalls, startCall } from './calls.js';
-import { getSession, confirmSession, watchAuth, signUp, signIn, signOut, sendPasswordReset, updatePassword, ensureProfile, getProfile, loadFeed, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadFriendsHubData, sendFriendRequest, respondFriendRequest, cancelFriendRequest, unfriendUser, blockFriendUser, unblockFriendUser, getFriendHubProfile, getUserFollowCounts, loadFriendProfilePosts, getProfileViewSettings, updateProfileViewSettings, getProfileViewHistory, clearProfileViewHistory, restoreFriendRequest, loadAffinity, addAffinityPoints, sendAffinityRequest, respondAffinityRequest, removeAffinitySlot, loadStories, loadStoryFriends, createStory, createTextStory, reactToStory, replyToStory, recordStoryView, archiveStory, loadStoryEngagement, loadStoryArchive, deleteStory, loadNotifications, watchNotifications, markNotificationsRead, createConversation, loadConversations, getConversationCallTarget, loadMessages, markMessengerConversationRead, watchConversationMessages, watchMessengerInbox, sendMessage, deleteMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, searchPublicPages, loadFollowedPages, loadPublicPageById, loadPagePostById, createPage, deletePage, createPagePost, createPagePostRepost, deletePagePostRepost, addPageAdmin, removePageAdmin, uploadPageBranding, updatePageSettings, setPagePostPinned, updatePagePost, deletePagePost, loadPagePostEngagement, setPagePostReaction, addPagePostComment, updatePagePostComment, deletePagePostComment, retryPageMediaCleanup, followPage, unfollowPage, loadChannelDashboard, listPublicChannels, joinPublicChannel, leaveChannel, createChannel, deleteChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, updateChannelMessage, startMessengerPresence, stopMessengerPresence, supabase } from './backend.js';
+import { getSession, confirmSession, watchAuth, signUp, signIn, signOut, sendPasswordReset, updatePassword, ensureProfile, getProfile, loadFeed, loadMemories, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadFriendsHubData, sendFriendRequest, respondFriendRequest, cancelFriendRequest, unfriendUser, blockFriendUser, unblockFriendUser, getFriendHubProfile, getUserFollowCounts, loadFriendProfilePosts, getProfileViewSettings, updateProfileViewSettings, getProfileViewHistory, clearProfileViewHistory, restoreFriendRequest, loadAffinity, addAffinityPoints, sendAffinityRequest, respondAffinityRequest, removeAffinitySlot, loadStories, loadStoryFriends, createStory, createTextStory, reactToStory, replyToStory, recordStoryView, archiveStory, loadStoryEngagement, loadStoryArchive, deleteStory, loadNotifications, watchNotifications, markNotificationsRead, createConversation, loadConversations, getConversation, getConversationCallTarget, markMessengerConversationRead, loadMessages, watchConversationMessages, loadCallHistory, watchConversationCalls, watchMessengerInbox, sendMessage, deleteMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, searchPublicPages, loadFollowedPages, loadPublicPageById, loadPagePostById, createPage, deletePage, createPagePost, createPagePostRepost, deletePagePostRepost, createPostRepost, deletePostRepost, addPageAdmin, removePageAdmin, uploadPageBranding, updatePageSettings, setPagePostPinned, updatePagePost, deletePagePost, loadPagePostEngagement, setPagePostReaction, addPagePostComment, updatePagePostComment, deletePagePostComment, retryPageMediaCleanup, followPage, unfollowPage, loadChannelDashboard, listPublicChannels, joinPublicChannel, leaveChannel, createChannel, deleteChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, updateChannelMessage, startMessengerPresence, stopMessengerPresence, supabase } from './backend.js';
 
 const runtime = { ready: false, session: null, error: null };
 window.FaceHUB = window.FaceHUB || {};
 window.FaceHUB.runtime = runtime;
-window.FaceHUB.api = { signUp, signIn, signOut, confirmSession, retryAuth: retryAuthBootstrap, sendPasswordReset, updatePassword, ensureProfile, getProfile, loadFeed, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadFriendsHubData, sendFriendRequest, respondFriendRequest, cancelFriendRequest, unfriendUser, blockFriendUser, unblockFriendUser, getFriendHubProfile, loadFriendProfilePosts, getProfileViewSettings, updateProfileViewSettings, getProfileViewHistory, clearProfileViewHistory, restoreFriendRequest, loadAffinity, addAffinityPoints, sendAffinityRequest, respondAffinityRequest, removeAffinitySlot, loadStories, loadStoryFriends, createStory, createTextStory, reactToStory, replyToStory, recordStoryView, archiveStory, loadStoryEngagement, loadStoryArchive, deleteStory, loadNotifications, watchNotifications, markNotificationsRead, createConversation, loadConversations, loadMessages, watchConversationMessages, watchMessengerInbox, sendMessage, deleteMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, loadFollowedPages, loadPublicPageById, loadPagePostById, createPage, createPagePost, createPagePostRepost, deletePagePostRepost, addPageAdmin, removePageAdmin, uploadPageBranding, updatePageSettings, setPagePostPinned, updatePagePost, deletePagePost, loadPagePostEngagement, setPagePostReaction, addPagePostComment, updatePagePostComment, deletePagePostComment, retryPageMediaCleanup, followPage, unfollowPage, loadChannelDashboard, listPublicChannels, joinPublicChannel, leaveChannel, createChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, updateChannelMessage, startMessengerPresence, stopMessengerPresence, supabase };
+window.FaceHUB.api = { signUp, signIn, signOut: faceHubSignOut, confirmSession, retryAuth: retryAuthBootstrap, sendPasswordReset, updatePassword, ensureProfile, getProfile, getUserFollowCounts, loadFeed, loadMemories, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadFriendsHubData, sendFriendRequest, respondFriendRequest, cancelFriendRequest, unfriendUser, blockFriendUser, unblockFriendUser, getFriendHubProfile, loadFriendProfilePosts, getProfileViewSettings, updateProfileViewSettings, getProfileViewHistory, clearProfileViewHistory, restoreFriendRequest, loadAffinity, addAffinityPoints, sendAffinityRequest, respondAffinityRequest, removeAffinitySlot, loadStories, loadStoryFriends, createStory, createTextStory, reactToStory, replyToStory, recordStoryView, archiveStory, loadStoryEngagement, loadStoryArchive, deleteStory, loadNotifications, watchNotifications, markNotificationsRead, createConversation, loadConversations, getConversation, getConversationCallTarget, markMessengerConversationRead, loadMessages, watchConversationMessages, loadCallHistory, watchConversationCalls, watchMessengerInbox, sendMessage, deleteMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, searchPublicPages, deletePage, deleteChannel, loadFollowedPages, loadPublicPageById, loadPagePostById, createPage, createPagePost, createPagePostRepost, deletePagePostRepost, createPostRepost, deletePostRepost, addPageAdmin, removePageAdmin, uploadPageBranding, updatePageSettings, setPagePostPinned, updatePagePost, deletePagePost, loadPagePostEngagement, setPagePostReaction, addPagePostComment, updatePagePostComment, deletePagePostComment, retryPageMediaCleanup, followPage, unfollowPage, loadChannelDashboard, listPublicChannels, joinPublicChannel, leaveChannel, createChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, updateChannelMessage, startMessengerPresence, stopMessengerPresence, supabase };
 
+
+async function faceHubSignOut() {
+  // Fail closed: do not sign out while this device is still registered to the
+  // current account, otherwise private notifications may continue arriving.
+  await unregisterCurrentPushDevice();
+  return signOut();
+}
 
 function dispatchFaceHubUrl(url) {
   if (!url) return;
@@ -14,9 +22,49 @@ function dispatchFaceHubUrl(url) {
 }
 App.addListener('appUrlOpen', event => dispatchFaceHubUrl(event.url));
 App.addListener('appStateChange', ({ isActive }) => {
+  const userId = runtime.session?.user?.id;
+  if (userId) {
+    const presenceTask = isActive
+      ? startMessengerPresence(userId)
+      : stopMessengerPresence();
+    Promise.resolve(presenceTask).catch(error => {
+      console.warn('[FaceHUB] Messenger presence lifecycle update failed:', error.message || error);
+    });
+  }
   if (isActive && runtime.session?.user) {
+    // Re-sync the device token when the app returns. This repairs transient
+    // registration/network failures without waiting for a fresh login.
+    syncPushRegistration(runtime.session.user.id).catch(error => {
+      console.warn('[FaceHUB] Push registration retry deferred:', error.message || error);
+    });
     retryPageMediaCleanup().catch(error => {
       console.warn('[FaceHUB] Page media cleanup retry deferred:', error.message);
+    });
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  const userId = runtime.session?.user?.id;
+  if (!userId) return;
+  const task = document.visibilityState === 'visible'
+    ? startMessengerPresence(userId)
+    : stopMessengerPresence();
+  Promise.resolve(task).catch(error => {
+    console.warn('[FaceHUB] Messenger tab presence update failed:', error.message || error);
+  });
+});
+
+window.addEventListener('online', () => {
+  const userId = runtime.session?.user?.id;
+  if (!userId) return;
+  // Recover push registration and online presence after Wi-Fi/mobile-data
+  // returns, even if the user never backgrounds or relaunches the app.
+  syncPushRegistration(userId).catch(error => {
+    console.warn('[FaceHUB] Push registration retry after network recovery failed:', error.message || error);
+  });
+  if (document.visibilityState === 'visible') {
+    startMessengerPresence(userId).catch(error => {
+      console.warn('[FaceHUB] Presence reconnect after network recovery failed:', error.message || error);
     });
   }
 });
@@ -42,6 +90,9 @@ async function applySession(session, eventGeneration, { skipConfirmation = false
   hasAppliedInitialSession = true;
   lastAppliedSessionId = userId;
   runtime.session = session || null;
+  syncPushRegistration(userId).catch(error => {
+    console.warn('[FaceHUB] Push registration is not ready:', error.message || error);
+  });
   if (session?.user) watchIncomingCalls(); else stopWatchingIncomingCalls();
 
   if (typeof window.faceHubHandleSession === 'function') {
@@ -100,6 +151,11 @@ function queueAuthEvent(event, session) {
         runtime.session = session;
         lastAppliedSessionId = eventUserId;
         hasAppliedInitialSession = true;
+        // Keep device-token ownership aligned with the auth event even when
+        // session confirmation is temporarily unavailable.
+        syncPushRegistration(eventUserId).catch(pushError => {
+          console.warn('[FaceHUB] Push registration is not ready:', pushError.message || pushError);
+        });
         watchIncomingCalls();
         if (typeof window.faceHubHandleSession === 'function') {
           await window.faceHubHandleSession(session);

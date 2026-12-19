@@ -2,7 +2,7 @@ name: FaceHUB Supabase Migration Tests
 
 on:
   pull_request:
-    branches: [main, integration/friends-after-messenger, feat/friends-global-name-username-search]
+    branches: [main, feat/background-push-notifications, integration/friends-after-messenger, feat/friends-global-name-username-search]
     paths:
       - "supabase/**"
       - "www/**"
@@ -48,8 +48,10 @@ jobs:
           node --check www/friends-system.js
           node --check www/friends-search.js
           node --check www/src/calls.js
+          node scripts/audit-messenger-api.mjs
           deno check supabase/functions/page-media-cleanup/index.ts
           deno check supabase/functions/messenger-turn-credentials/index.ts
+          deno check --node-modules-dir=auto supabase/functions/send-push-notification/index.ts
           deno test supabase/functions/messenger-turn-credentials/turn-credentials_test.ts
 
       - name: Verify CLI and Docker
@@ -83,6 +85,14 @@ jobs:
           set -euo pipefail
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/notifications_realtime_publication.sql
+
+      - name: Verify push-device token privilege boundaries
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/push_device_privileges.sql
 
       - name: Run Friends request and blocking authorization tests
         env:
@@ -123,6 +133,14 @@ jobs:
           set -euo pipefail
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/messenger_conversation_membership_rls.sql
+
+      - name: Run Messenger recipient-only push notification tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/messenger_message_push_notifications.sql
 
       - name: Run Messenger media Storage authorization tests
         env:
@@ -200,6 +218,22 @@ jobs:
           set -euo pipefail
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/page_post_reposts.sql
+
+      - name: Run persistent Feed repost schema and RLS contract tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/persistent_feed_reposts.sql
+
+      - name: Verify advisor security and foreign-key index regressions
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/advisor_security_and_fk_indexes.sql
 
       - name: Run Page media cleanup queue authorization tests
         env:

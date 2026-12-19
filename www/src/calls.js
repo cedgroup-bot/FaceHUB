@@ -7,7 +7,69 @@ let localStream = null;
 let remoteStream = null;
 let pendingIce = [];
 let turnRefreshTimer = null;
+let connectionTimer = null;
 const handledIncomingCalls = new Set();
+const handledSignalIds = new Set();
+let ringtoneContext = null;
+let ringtoneTimer = null;
+let ringtoneOscillators = [];
+
+function stopCallTone() {
+  if (ringtoneTimer) clearInterval(ringtoneTimer);
+  ringtoneTimer = null;
+  for (const oscillator of ringtoneOscillators) {
+    try { oscillator.stop(); } catch {}
+    try { oscillator.disconnect(); } catch {}
+  }
+  ringtoneOscillators = [];
+  if (ringtoneContext && ringtoneContext.state !== 'closed') {
+    ringtoneContext.close().catch(() => {});
+  }
+  ringtoneContext = null;
+}
+
+async function startCallTone(mode) {
+  stopCallTone();
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return false;
+  try {
+    ringtoneContext = new AudioContextClass();
+    await ringtoneContext.resume();
+    const context = ringtoneContext;
+    const frequencies = mode === 'incoming' ? [440, 480] : [440, 480];
+    const burstMs = mode === 'incoming' ? 1800 : 2000;
+    const pauseMs = mode === 'incoming' ? 1400 : 4000;
+    const ring = () => {
+      if (context !== ringtoneContext || context.state === 'closed') return;
+      const gain = context.createGain();
+      gain.gain.setValueAtTime(0.0001, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.12, context.currentTime + 0.04);
+      gain.gain.setValueAtTime(0.12, context.currentTime + burstMs / 1000 - 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + burstMs / 1000);
+      gain.connect(context.destination);
+      for (const frequency of frequencies) {
+        const oscillator = context.createOscillator();
+        oscillator.type = 'sine';
+        oscillator.frequency.value = frequency;
+        oscillator.connect(gain);
+        oscillator.start();
+        oscillator.stop(context.currentTime + burstMs / 1000 + 0.02);
+        ringtoneOscillators.push(oscillator);
+      }
+      setTimeout(() => {
+        ringtoneOscillators = [];
+        try { gain.disconnect(); } catch {}
+      }, burstMs + 100);
+    };
+    ring();
+    ringtoneTimer = setInterval(ring, burstMs + pauseMs);
+    return true;
+  } catch (error) {
+    console.warn('[FaceHUB] Call audio could not start:', error);
+    stopCallTone();
+    return false;
+  }
+}
 const stunIceServers = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' }
@@ -51,7 +113,8 @@ function ensureCallUi() {
       </div>
       <div class="flex items-center gap-3">
         <button id="fh-call-mute" class="rounded-full bg-slate-700 w-12 h-12"><i class="fa-solid fa-microphone"></i></button>
-        <button id="fh-call-camera" class="rounded-full bg-slate-700 w-12 h-12"><i class="fa-solid fa-video"></i></button>
+        <button id="fh-call-camera" class="rounded-full bg-slate-700 w-12 h-12" title="Turn camera off" aria-label="Turn camera off"><i class="fa-solid fa-video"></i></button>
+        <button id="fh-call-switch-camera" class="rounded-full bg-slate-700 w-12 h-12" title="Switch front/back camera" aria-label="Switch front/back camera"><i class="fa-solid fa-camera-rotate"></i></button>
         <button id="fh-call-end" class="rounded-full bg-red-600 w-14 h-14"><i class="fa-solid fa-phone-slash"></i></button>
       </div>
     </div>`;
@@ -64,6 +127,14 @@ function ensureCallUi() {
   byId('fh-call-camera').onclick = () => {
     const track = localStream?.getVideoTracks()[0]; if (track) track.enabled = !track.enabled;
     byId('fh-call-camera').innerHTML = track?.enabled ? '<i class="fa-solid fa-video"></i>' : '<i class="fa-solid fa-video-slash"></i>';
+    byId('fh-call-camera').title = track?.enabled ? 'Turn camera off' : 'Turn camera on';
+    byId('fh-call-camera').setAttribute('aria-label', byId('fh-call-camera').title);
+  };
+  byId('fh-call-switch-camera').onclick = () => {
+    switchCallCamera().catch(error => {
+      console.error('[FaceHUB] Could not switch camera:', error);
+      notify(error.message || 'Could not switch camera. Check camera permissions.');
+    });
   };
 }
 function showCall(state) {
@@ -74,6 +145,7 @@ function showCall(state) {
   byId('fh-call-local').classList.toggle('hidden', !videoMode);
   byId('fh-call-audio').classList.toggle('hidden', videoMode);
   byId('fh-call-camera').classList.toggle('hidden', !videoMode);
+  byId('fh-call-switch-camera').classList.toggle('hidden', !videoMode);
   byId('fh-call-overlay').classList.remove('hidden');
 }
 function hideCall() { byId('fh-call-overlay')?.classList.add('hidden'); }
@@ -84,6 +156,10 @@ async function publish(type, payload = {}) {
 }
 async function handleSignal(signal) {
   if (!active || signal.sender_id === active.userId) return;
+  // A signal can arrive from Realtime and the post-subscription history replay.
+  // Process each persisted signal once to avoid duplicate SDP state transitions.
+  if (signal.id != null && handledSignalIds.has(signal.id)) return;
+  if (signal.id != null) handledSignalIds.add(signal.id);
   if (signal.signal_type === 'offer') {
     if (!active.pc) return;
     const collision = active.pc.signalingState !== 'stable';
@@ -94,13 +170,13 @@ async function handleSignal(signal) {
     const answer = await active.pc.createAnswer();
     await active.pc.setLocalDescription(answer);
     await publish('answer', answer);
-    showCall('Connected');
+    showCall('Connecting…');
     for (const candidate of pendingIce) await active.pc.addIceCandidate(candidate);
     pendingIce = [];
   } else if (signal.signal_type === 'answer') {
     if (!active.pc || active.pc.signalingState !== 'have-local-offer') return;
     await active.pc.setRemoteDescription(signal.payload);
-    showCall('Connected');
+    showCall('Connecting…');
     for (const candidate of pendingIce) await active.pc.addIceCandidate(candidate);
     pendingIce = [];
   } else if (signal.signal_type === 'ice' && signal.payload?.candidate) {
@@ -166,6 +242,56 @@ function scheduleTurnRefresh(expiresAt) {
   const delay = Math.max(15000, expiresAt * 1000 - Date.now() - 90000);
   turnRefreshTimer = setTimeout(() => refreshTurnCredentials(), delay);
 }
+let cameraSwitchInProgress = false;
+async function switchCallCamera() {
+  if (!active || active.type !== 'video' || !localStream || !active.pc) {
+    throw new Error('Camera switching is available during video calls only.');
+  }
+  if (cameraSwitchInProgress) return;
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error('Camera switching is not supported on this device.');
+  }
+  const currentTrack = localStream.getVideoTracks()[0];
+  if (!currentTrack) throw new Error('The current camera is not available.');
+  cameraSwitchInProgress = true;
+  const wasEnabled = currentTrack.enabled;
+  const currentFacing = active.cameraFacingMode || currentTrack.getSettings?.().facingMode || 'user';
+  const nextFacing = currentFacing === 'environment' ? 'user' : 'environment';
+  let nextStream = null;
+  try {
+    nextStream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: nextFacing } }
+    });
+    const nextTrack = nextStream.getVideoTracks()[0];
+    if (!nextTrack) throw new Error('The selected camera did not provide a video track.');
+    const actualFacing = nextTrack.getSettings?.().facingMode;
+    if (actualFacing && currentFacing && actualFacing === currentFacing) {
+      throw new Error('Android did not switch to the other camera. Check that both cameras are available.');
+    }
+    nextTrack.enabled = wasEnabled;
+    const sender = active.pc.getSenders().find(item => item.track?.kind === 'video');
+    if (!sender) throw new Error('The video call has no active camera sender.');
+    await sender.replaceTrack(nextTrack);
+    localStream.removeTrack(currentTrack);
+    localStream.addTrack(nextTrack);
+    currentTrack.stop();
+    byId('fh-call-local').srcObject = localStream;
+    active.cameraFacingMode = actualFacing || nextFacing;
+    const control = byId('fh-call-switch-camera');
+    if (control) {
+      control.title = nextFacing === 'environment' ? 'Switch to front camera' : 'Switch to back camera';
+      control.setAttribute('aria-label', control.title);
+    }
+    nextStream.getTracks().filter(track => track !== nextTrack).forEach(track => track.stop());
+    notify(nextFacing === 'environment' ? 'Back camera selected.' : 'Front camera selected.');
+  } catch (error) {
+    nextStream?.getTracks().forEach(track => track.stop());
+    throw error;
+  } finally {
+    cameraSwitchInProgress = false;
+  }
+}
 async function createPeerConnection() {
   const config = await loadRtcConfiguration();
   const pc = new RTCPeerConnection(config);
@@ -176,26 +302,56 @@ async function createPeerConnection() {
   pc.ontrack = event => { event.streams[0]?.getTracks().forEach(track => remoteStream.addTrack(track)); };
   pc.onicecandidate = event => { if (event.candidate) publish('ice', event.candidate.toJSON()).catch(console.error); };
   pc.onconnectionstatechange = () => {
-    if (['failed','disconnected'].includes(pc.connectionState)) { showCall('Reconnecting…'); }
-    if (pc.connectionState === 'connected') showCall('Connected');
+    if (pc.connectionState === 'connected') {
+      if (connectionTimer) clearTimeout(connectionTimer);
+      connectionTimer = null;
+      stopCallTone();
+      showCall('Connected');
+    } else if (pc.connectionState === 'failed') {
+      showCall('Call connection failed');
+      finishCall('failed').catch(error => console.error('[FaceHUB] Failed to close disconnected call:', error));
+    } else if (pc.connectionState === 'disconnected' || pc.connectionState === 'connecting') {
+      showCall('Connecting…');
+    }
   };
-  localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: active.type === 'video' });
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: active.type === 'video' });
+  } catch (error) {
+    const reason = error?.name === 'NotAllowedError' || error?.name === 'PermissionDeniedError'
+      ? 'Allow microphone' + (active.type === 'video' ? ' and camera' : '') + ' access to make this call.'
+      : error?.name === 'NotFoundError'
+        ? 'A required microphone or camera was not found on this device.'
+        : 'Could not start the microphone' + (active.type === 'video' ? ' or camera' : '') + '.';
+    throw new Error(reason);
+  }
   byId('fh-call-local').srcObject = localStream;
   localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+  if (connectionTimer) clearTimeout(connectionTimer);
+  connectionTimer = setTimeout(() => {
+    if (active && active.pc && active.pc.connectionState !== 'connected') {
+      notify('Call could not connect. Check your network and TURN relay configuration, then try again.');
+      finishCall('failed').catch(error => console.error('[FaceHUB] Call timeout cleanup failed:', error));
+    }
+  }, 45000);
   return pc;
 }
 async function cleanup() {
+  stopCallTone();
   if (turnRefreshTimer) clearTimeout(turnRefreshTimer);
+  if (connectionTimer) clearTimeout(connectionTimer);
+  connectionTimer = null;
   turnRefreshTimer = null;
   if (signalChannel) await supabase.removeChannel(signalChannel);
   signalChannel = null;
   if (active?.pc) active.pc.close();
   localStream?.getTracks().forEach(track => track.stop());
   localStream = null; remoteStream = null; pendingIce = [];
-  active = null; hideCall();
+  active = null; handledSignalIds.clear(); hideCall();
 }
 export async function startCall(conversationId, calleeId, type = 'audio') {
   if (active) throw new Error('A call is already active.');
+  if (!conversationId || !calleeId) throw new Error('Choose a valid one-to-one conversation first.');
+  if (!['audio', 'video'].includes(type)) throw new Error('Choose a voice or video call.');
   if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) throw new Error('This device does not support WebRTC calling.');
   const { data: { user }, error } = await supabase.auth.getUser();
   if (error) throw error;
@@ -205,6 +361,7 @@ export async function startCall(conversationId, calleeId, type = 'audio') {
   }).select().single();
   if (callError) throw callError;
   active = { id: call.id, userId: user.id, role: 'caller', type };
+  await startCallTone('outgoing');
   try {
     showCall('Calling…');
     await attachSignalListener();
@@ -212,7 +369,10 @@ export async function startCall(conversationId, calleeId, type = 'audio') {
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     await publish('offer', offer);
-  } catch (error) { await finishCall('failed'); throw error; }
+  } catch (error) {
+    await finishCall('failed').catch(cleanupError => console.error('[FaceHUB] Failed call cleanup:', cleanupError));
+    throw error;
+  }
 }
 export async function answerCall(callId, type) {
   if (active) throw new Error('A call is already active.');
@@ -221,9 +381,13 @@ export async function answerCall(callId, type) {
   if (!user) throw new Error('Sign in before answering.');
   const { data: call, error: callError } = await supabase.from('call_sessions').select('*').eq('id', callId).eq('callee_id', user.id).eq('status','ringing').single();
   if (callError) throw callError;
-  const { error: updateError } = await supabase.from('call_sessions').update({ status: 'accepted', answered_at: new Date().toISOString() }).eq('id', callId).eq('callee_id', user.id);
+  const { data: accepted, error: updateError } = await supabase.from('call_sessions')
+    .update({ status: 'accepted', answered_at: new Date().toISOString() })
+    .eq('id', callId).eq('callee_id', user.id).eq('status', 'ringing')
+    .select('id').maybeSingle();
   if (updateError) throw updateError;
-  active = { id: call.id, userId: user.id, role: 'callee', type: type || call.call_type };
+  if (!accepted) throw new Error('This call was already answered, cancelled, or expired.');
+  active = { id: call.id, userId: user.id, role: 'callee', type: call.call_type };
   try {
     showCall('Joining…');
     await createPeerConnection();
@@ -235,12 +399,65 @@ export async function answerCall(callId, type) {
 }
 export async function finishCall(status = 'ended') {
   if (!active) return;
+  if (!['ended', 'failed'].includes(status)) throw new Error('Invalid call end state.');
   const call = active;
+  let signalError = null;
+  let updateError = null;
   try {
-    await publish(status === 'declined' ? 'decline' : 'end');
-    await supabase.from('call_sessions').update({ status, ended_at: new Date().toISOString() }).eq('id', call.id);
-  } finally { await cleanup(); }
+    // The database state transition is authoritative. A transient signaling
+    // failure must never leave a cancelled/failed call stuck as "ringing".
+    try { await publish('end'); } catch (error) { signalError = error; }
+    const result = await supabase.from('call_sessions')
+      .update({ status, ended_at: new Date().toISOString() })
+      .eq('id', call.id).in('status', ['ringing', 'accepted']);
+    updateError = result.error;
+  } finally {
+    await cleanup();
+  }
+  if (updateError) throw updateError;
+  if (signalError) console.warn('[FaceHUB] Call state ended, but the end signal could not be delivered:', signalError);
 }
+function requestIncomingCallAnswer(callId, caller, type) {
+  return new Promise(resolve => {
+    const existing = byId('fh-incoming-call');
+    existing?.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'fh-incoming-call';
+    overlay.className = 'fixed inset-0 z-[110] bg-slate-950/85 flex items-center justify-center p-5';
+    const safeCaller = String(caller || 'Someone').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+    overlay.innerHTML = `
+      <div class="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 text-slate-900 dark:text-white p-6 text-center shadow-2xl">
+        <div class="mx-auto mb-4 w-20 h-20 rounded-full bg-indigo-100 dark:bg-indigo-900 flex items-center justify-center text-indigo-600 dark:text-indigo-200 text-3xl">
+          <i class="fa-solid ${type === 'video' ? 'fa-video' : 'fa-phone'}"></i>
+        </div>
+        <p class="text-xs uppercase tracking-widest text-slate-500 mb-2">Incoming ${type === 'video' ? 'video' : 'voice'} call</p>
+        <h2 class="text-xl font-bold mb-6">${safeCaller}</h2>
+        <div class="grid grid-cols-2 gap-3">
+          <button id="fh-incoming-decline" class="rounded-2xl bg-red-600 text-white font-semibold py-3">Decline</button>
+          <button id="fh-incoming-answer" class="rounded-2xl bg-green-600 text-white font-semibold py-3">Answer</button>
+        </div>
+      </div>`;
+    document.body.append(overlay);
+    let settled = false;
+    let channel = null;
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(expiry);
+      if (channel) supabase.removeChannel(channel);
+      overlay.remove();
+      resolve(result);
+    };
+    const expiry = setTimeout(() => finish('missed'), 45000);
+    overlay.querySelector('#fh-incoming-answer').addEventListener('click', () => finish('answer'), { once: true });
+    overlay.querySelector('#fh-incoming-decline').addEventListener('click', () => finish('decline'), { once: true });
+    channel = supabase.channel('fh-incoming-state-' + callId)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'call_sessions', filter: 'id=eq.' + callId }, ({ new: updated }) => {
+        if (updated.status !== 'ringing') finish('cancelled');
+      }).subscribe();
+  });
+}
+
 async function handleIncomingCall(call, uid) {
   if (!uid || call.callee_id !== uid || call.status !== 'ringing' || handledIncomingCalls.has(call.id)) return;
   handledIncomingCalls.add(call.id);
@@ -252,16 +469,24 @@ async function handleIncomingCall(call, uid) {
     return;
   }
   const caller = (window.FaceHUB?.state?.chats || []).find(chat => chat.id === call.conversation_id)?.name || 'FaceHUB member';
-  const accept = window.confirm((caller || 'Someone') + ' is calling you. Answer ' + (call.call_type === 'video' ? 'video' : 'voice') + ' call?');
+  const prompt = requestIncomingCallAnswer(call.id, caller, call.call_type);
+  // A custom, non-blocking prompt lets the WebView keep playing the ringtone
+  // and receiving call-state updates while the user decides.
+  await startCallTone('incoming');
+  const accept = await prompt;
+  stopCallTone();
   try {
-    if (accept) await answerCall(call.id, call.call_type);
-    else {
+    if (accept === 'answer') await answerCall(call.id, call.call_type);
+    else if (accept === 'missed' || accept === 'decline') {
       const { error: signalError } = await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
       if (signalError) throw signalError;
-      const { error: updateError } = await supabase.from('call_sessions').update({ status: 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
+      const { error: updateError } = await supabase.from('call_sessions').update({ status: accept === 'missed' ? 'missed' : 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
       if (updateError) throw updateError;
     }
-  } catch (error) { notify(error.message || 'Could not answer call.'); }
+  } catch (error) {
+    handledIncomingCalls.delete(call.id);
+    notify(error.message || 'Could not answer call.');
+  }
 }
 export function watchIncomingCalls() {
   if (incomingChannel) supabase.removeChannel(incomingChannel);

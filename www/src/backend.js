@@ -137,6 +137,13 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
   if (followsError) throw followsError;
   const profileById = new Map((profiles || []).map(profile => [profile.id, profile]));
   const followingIds = new Set((follows || []).map(row => row.following_id));
+  const feedPostIds = (posts || []).map(post => post.id);
+  const { data: repostRows, error: repostRowsError } = feedPostIds.length
+    ? await supabase.from('post_reposts').select('source_post_id').in('source_post_id', feedPostIds)
+    : { data: [], error: null };
+  if (repostRowsError) throw repostRowsError;
+  const feedRepostCounts = new Map();
+  for (const row of repostRows || []) feedRepostCounts.set(row.source_post_id, (feedRepostCounts.get(row.source_post_id) || 0) + 1);
 
   const regularPosts = await Promise.all((posts || []).map(async post => {
     const author = profileById.get(post.author_id);
@@ -160,15 +167,51 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       likes: reactions.length,
       liked: reactions.some(reaction => reaction.user_id === currentUserId),
       shares: 0,
-      reposts: 0,
+      reposts: feedRepostCounts.get(post.id) || 0,
       bookmarked: (post.bookmarks || []).some(bookmark => bookmark.user_id === currentUserId),
-      isOwn: false,
+      isOwn: post.author_id === currentUserId,
       comments: post.comments || [],
       visibility: post.visibility,
       authorId: post.author_id,
       followed: followingIds.has(post.author_id)
     };
   }));
+
+  // Durable personal reposts of regular Feed posts. The source relation is
+  // filtered by the source post's RLS, so hidden/private posts cannot leak.
+  const { data: persistedReposts, error: persistedRepostsError } = await supabase.from('post_reposts')
+    .select('id, source_post_id, user_id, caption, created_at, source:posts!inner(id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, position))')
+    .order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
+  if (persistedRepostsError) throw persistedRepostsError;
+  const repostProfileIds = [...new Set((persistedReposts || []).flatMap(row => [row.user_id, row.source?.author_id]).filter(Boolean))];
+  const { data: persistedProfiles, error: persistedProfilesError } = repostProfileIds.length
+    ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', repostProfileIds)
+    : { data: [], error: null };
+  if (persistedProfilesError) throw persistedProfilesError;
+  const persistedProfileById = new Map((persistedProfiles || []).map(profile => [profile.id, profile]));
+  const postRepostCards = await Promise.all((persistedReposts || []).map(async row => {
+    const source = row.source;
+    if (!source) return null;
+    const reposter = persistedProfileById.get(row.user_id);
+    const originalAuthor = persistedProfileById.get(source.author_id);
+    const firstMedia = [...(source.post_media || [])].sort((a, b) => a.position - b.position)[0];
+    let media = null;
+    if (firstMedia) {
+      const { data: signed, error: signedError } = await supabase.storage.from('facehub-media')
+        .createSignedUrl(firstMedia.storage_path, 3600);
+      if (signedError) throw signedError;
+      media = { type: firstMedia.media_type, url: signed.signedUrl, storagePath: firstMedia.storage_path };
+    }
+    return {
+      id: row.id, sourcePostId: source.id, createdAt: row.created_at,
+      author: reposter?.display_name || 'FaceHUB member', avatar: reposter?.avatar_url || '',
+      authorId: row.user_id, time: new Date(row.created_at).toLocaleString(),
+      text: row.caption || '', isPostRepost: true, isOwn: row.user_id === currentUserId,
+      repostOf: { author: originalAuthor?.display_name || 'FaceHUB member', text: source.body || '', media },
+      likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false, comments: []
+    };
+  }));
+  const durablePostReposts = postRepostCards.filter(Boolean);
 
   const { data: followedPages, error: followedPagesError } = await supabase.from('page_followers')
     .select('page_id').eq('user_id', currentUserId);
@@ -226,7 +269,35 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       isOwn: row.user_id === currentUserId, comments: []
     };
   }));
-  return [...regularPosts, ...pagePosts, ...pageRepostCards].sort((a, b) => new Date(b.createdAt || b.time) - new Date(a.createdAt || a.time));
+  return [...regularPosts, ...pagePosts, ...pageRepostCards, ...durablePostReposts].sort((a, b) => new Date(b.createdAt || b.time) - new Date(a.createdAt || a.time));
+}
+
+export async function createPostRepost(sourcePostId, caption = '') {
+  const user = await currentFaceHubUser();
+  const sourceId = String(sourcePostId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sourceId)) {
+    throw new Error('The original post is invalid.');
+  }
+  const cleanCaption = String(caption || '').trim();
+  if (cleanCaption.length > 3000) throw new Error('Repost captions must be 3,000 characters or fewer.');
+  const { data, error } = await supabase.from('post_reposts')
+    .insert({ source_post_id: sourceId, user_id: user.id, caption: cleanCaption })
+    .select('id, source_post_id, created_at').single();
+  if (error?.code === '23505') throw new Error('You have already reposted this post.');
+  if (error) throw error;
+  return data;
+}
+
+export async function deletePostRepost(repostId) {
+  const id = String(repostId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(id)) {
+    throw new Error('The repost ID is invalid.');
+  }
+  const { data, error } = await supabase.from('post_reposts').delete()
+    .eq('id', id).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Repost not found or you do not have permission to remove it.');
+  return data;
 }
 
 export async function createPost({ body = '', visibility = 'public', files = [] } = {}) {
@@ -814,6 +885,76 @@ export async function getConversationCallTarget(conversationId) {
   return uniqueIds.find(id => id !== userId) || null;
 }
 
+export async function getConversation(conversationId) {
+  const id = String(conversationId || '').trim();
+  if (!id) return null;
+  // Reuse the membership-filtered inbox query; never bypass conversation RLS.
+  const conversations = await loadConversations();
+  return conversations.find(conversation => conversation.id === id) || null;
+}
+
+function isSemiannualMemoryDate(createdAt, now = new Date()) {
+  const created = new Date(createdAt);
+  if (!Number.isFinite(created.getTime())) return false;
+  const monthDelta = (now.getFullYear() - created.getFullYear()) * 12
+    + (now.getMonth() - created.getMonth());
+  if (monthDelta < 6 || monthDelta % 6 !== 0) return false;
+  const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  return now.getDate() === Math.min(created.getDate(), lastDay);
+}
+
+function formatMemoryAge(months) {
+  const years = Math.floor(months / 12);
+  const remainder = months % 12;
+  if (years && remainder) return years + (years === 1 ? ' year, ' : ' years, ') + remainder + ' months ago';
+  if (years) return years + (years === 1 ? ' year ago' : ' years ago');
+  return months + ' months ago';
+}
+
+// Return only the signed-in user's own posts on a six-month anniversary.
+// This keeps resurfacing private memories private and excludes other users'
+// posts even if they were once visible in the feed.
+export async function loadMemories({ limit = 500 } = {}) {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const user = authData.user;
+  if (!user) return [];
+  const now = new Date();
+  const { data: posts, error } = await supabase.from('posts')
+    .select('id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, mime_type, position), post_reactions(user_id, reaction), comments(id)')
+    .eq('author_id', user.id)
+    .order('created_at', { ascending: false })
+    .limit(Math.max(1, Math.min(Number(limit) || 500, 500)));
+  if (error) throw error;
+  const profile = await getProfile(user.id);
+  const memories = [];
+  for (const post of posts || []) {
+    if (!isSemiannualMemoryDate(post.created_at, now)) continue;
+    const created = new Date(post.created_at);
+    const months = (now.getFullYear() - created.getFullYear()) * 12
+      + (now.getMonth() - created.getMonth());
+    const firstMedia = (post.post_media || []).slice().sort((a, b) => a.position - b.position)[0];
+    let media = null;
+    if (firstMedia) {
+      const { data: signed, error: signedError } = await supabase.storage
+        .from('facehub-media').createSignedUrl(firstMedia.storage_path, 3600);
+      if (signedError) throw signedError;
+      media = { type: firstMedia.media_type, url: signed.signedUrl, storagePath: firstMedia.storage_path };
+    }
+    memories.push({
+      id: post.id, createdAt: post.created_at,
+      author: profile?.display_name || 'You', avatar: profile?.avatar_url || '',
+      time: new Date(post.created_at).toLocaleString(), text: post.body, media,
+      likes: (post.post_reactions || []).length,
+      liked: (post.post_reactions || []).some(reaction => reaction.user_id === user.id),
+      shares: 0, reposts: 0, bookmarked: false, isOwn: true, authorId: user.id,
+      comments: post.comments || [], visibility: post.visibility,
+      memoryAgeMonths: months, memoryAgeLabel: formatMemoryAge(months)
+    });
+  }
+  return memories;
+}
+
 export async function loadMessages(conversationId, limit = 100) {
   const { data: currentUserData, error: currentUserError } = await supabase.auth.getUser();
   if (currentUserError) throw currentUserError;
@@ -843,6 +984,56 @@ export async function loadMessages(conversationId, limit = 100) {
   }));
 }
 
+
+export async function loadCallHistory(conversationId, limit = 100) {
+  if (!conversationId) return [];
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  if (!userData.user) return [];
+  const { data, error } = await supabase.from('call_sessions')
+    .select('id, conversation_id, caller_id, callee_id, call_type, status, created_at, answered_at, ended_at')
+    .eq('conversation_id', conversationId)
+    .order('created_at', { ascending: true })
+    .limit(limit);
+  if (error) throw error;
+  return (data || []).map(call => {
+    const start = call.answered_at ? new Date(call.answered_at).getTime() : 0;
+    const end = call.ended_at ? new Date(call.ended_at).getTime() : 0;
+    return {
+      ...call,
+      from: call.caller_id === userData.user.id ? 'me' : 'them',
+      durationSeconds: start && end > start ? Math.floor((end - start) / 1000) : 0
+    };
+  });
+}
+
+export function watchConversationCalls(conversationId, onCalls) {
+  if (!conversationId || typeof onCalls !== 'function') return () => {};
+  let active = true;
+  let generation = 0;
+  const refresh = async () => {
+    const current = ++generation;
+    try {
+      const calls = await loadCallHistory(conversationId);
+      if (active && current === generation) onCalls(calls);
+    } catch (error) {
+      if (active) console.warn('[FaceHUB] Could not refresh Messenger call history:', error.message || error);
+    }
+  };
+  const channel = supabase.channel('facehub:conversation-calls:' + conversationId)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'call_sessions', filter: 'conversation_id=eq.' + conversationId }, refresh)
+    .subscribe(status => {
+      if (status === 'SUBSCRIBED') refresh();
+      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        console.warn('[FaceHUB] Messenger call-history channel status:', status);
+      }
+    });
+  return () => {
+    active = false;
+    generation++;
+    supabase.removeChannel(channel).catch(error => console.warn('[FaceHUB] Could not close call-history channel:', error.message || error));
+  };
+}
 
 export function watchConversationMessages(conversationId, onMessages) {
   if (!conversationId || typeof onMessages !== 'function') return () => {};

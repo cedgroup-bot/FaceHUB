@@ -1,0 +1,53 @@
+import { readFileSync } from 'node:fs';
+
+const main = readFileSync('www/src/main.js', 'utf8');
+const backend = readFileSync('www/src/backend.js', 'utf8');
+const html = readFileSync('www/index.html', 'utf8');
+const required = [
+  'getConversation',
+  'getConversationCallTarget',
+  'markMessengerConversationRead',
+  'loadCallHistory',
+  'watchConversationCalls',
+  'loadMessages',
+  'watchConversationMessages'
+];
+
+const importBlock = main.match(/import\s*\{([\s\S]*?)\}\s*from\s*['"]\.\/backend\.js['"]/);
+const apiBlock = main.match(/window\.FaceHUB\.api\s*=\s*\{([\s\S]*?)\};/);
+if (!importBlock || !apiBlock) throw new Error('Could not locate Messenger backend import or public API registration');
+
+for (const name of required) {
+  if (!new RegExp('\\b' + name + '\\b').test(importBlock[1])) {
+    throw new Error(name + ' is missing from main.js backend imports');
+  }
+  if (!new RegExp('\\b' + name + '\\b').test(apiBlock[1])) {
+    throw new Error(name + ' is missing from window.FaceHUB.api');
+  }
+  if (!backend.includes('function ' + name + '(') && !backend.includes('function ' + name + ' (') &&
+      !backend.includes('const ' + name + ' =') && !backend.includes('async function ' + name + '(')) {
+    throw new Error(name + ' has no implementation in backend.js');
+  }
+  if (html.includes('window.FaceHUB.api.' + name) && !apiBlock[1].includes(name)) {
+    throw new Error('HTML calls unregistered Messenger API: ' + name);
+  }
+}
+const lifecycle = [
+  ['foreground app resume', /isActive\s*\?\s*startMessengerPresence\(userId\)/],
+  ['background app pause', /:\s*stopMessengerPresence\(\)/],
+  ['browser visibility lifecycle', /document\.addEventListener\('visibilitychange'/],
+  ['network recovery retry', /window\.addEventListener\('online'/],
+  ['push registration retry', /syncPushRegistration\(userId\)/]
+];
+for (const [label, pattern] of lifecycle) {
+  if (!pattern.test(main)) throw new Error('Missing presence/push lifecycle handling: ' + label);
+}
+
+const push = readFileSync('supabase/functions/send-push-notification/index.ts', 'utf8');
+if (!/notification:\s*\{\s*title,\s*body\s*\}/.test(push)) {
+  throw new Error('FCM notification payload must include an OS-visible notification for background delivery');
+}
+if (!/channel_id:\s*notification\.kind\s*===\s*["']call["']\s*\?\s*["']facehub_calls["']/.test(push)) {
+  throw new Error('Incoming calls are not routed to the dedicated Android call notification channel');
+}
+console.log('Messenger API audit passed: ' + required.join(', '));
