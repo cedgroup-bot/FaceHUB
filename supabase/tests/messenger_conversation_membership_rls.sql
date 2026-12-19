@@ -30,11 +30,11 @@ begin
   if not has_function_privilege('authenticated', 'private.is_conversation_creator(uuid)', 'EXECUTE') then
     raise exception 'authenticated must execute private.is_conversation_creator';
   end if;
-  if has_function_privilege('anon', 'private.is_uninitialized_conversation(uuid)', 'EXECUTE') then
-    raise exception 'anon must not execute private.is_uninitialized_conversation';
+  if has_function_privilege('anon', 'public.create_messenger_conversation(uuid[],text)', 'EXECUTE') then
+    raise exception 'anon must not create Messenger conversations';
   end if;
-  if not has_function_privilege('authenticated', 'private.is_uninitialized_conversation(uuid)', 'EXECUTE') then
-    raise exception 'authenticated must execute private.is_uninitialized_conversation';
+  if not has_function_privilege('authenticated', 'public.create_messenger_conversation(uuid[],text)', 'EXECUTE') then
+    raise exception 'authenticated must create Messenger conversations';
   end if;
 end;
 $test$;
@@ -166,35 +166,29 @@ begin
 end;
 $test$;
 
--- Simulate a failed membership batch after the conversation row was inserted.
--- The invalid member FK aborts the whole INSERT; creator cleanup must then work.
-insert into public.conversations (id, kind, created_by)
-values ('e6700000-0000-4000-8000-000000000067', 'direct', 'a6700000-0000-4000-8000-000000000067');
-
+-- Atomic RPC creates the conversation and all memberships in one transaction.
 do $test$
-declare failed boolean := false; affected integer;
+declare new_conversation_id uuid; member_count integer;
 begin
-  begin
-    insert into public.conversation_members (conversation_id, user_id, role)
-    values ('e6700000-0000-4000-8000-000000000067', 'f6700000-0000-4000-8000-000000000067', 'member');
-  exception when foreign_key_violation then
-    failed := true;
-  end;
-  if not failed then
-    raise exception 'The failed-membership fixture did not fail as expected';
+  new_conversation_id := public.create_messenger_conversation(
+    array['b6700000-0000-4000-8000-000000000067'::uuid],
+    'Atomic Messenger test'
+  );
+
+  select count(*) into member_count
+  from public.conversation_members
+  where conversation_id = new_conversation_id;
+
+  if member_count <> 2 then
+    raise exception 'Atomic conversation creation did not create both memberships';
   end if;
 
-  delete from public.conversations where id = 'e6700000-0000-4000-8000-000000000067';
-  get diagnostics affected = row_count;
-  if affected <> 1 then
-    raise exception 'Creator could not roll back an uninitialized conversation';
-  end if;
-
-  if exists (
+  if not exists (
     select 1 from public.conversations
-    where id = 'e6700000-0000-4000-8000-000000000067'
+    where id = new_conversation_id
+      and created_by = 'a6700000-0000-4000-8000-000000000067'
   ) then
-    raise exception 'Failed conversation bootstrap left an orphan conversation';
+    raise exception 'Atomic conversation creation did not persist the creator-owned conversation';
   end if;
 end;
 $test$;
