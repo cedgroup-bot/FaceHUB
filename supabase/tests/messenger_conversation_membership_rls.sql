@@ -205,7 +205,7 @@ begin
   end if;
 
   -- The recipient can read the new thread and its messages under their own JWT.
-  select set_config('request.jwt.claim.sub', 'c6700000-0000-4000-8000-000000000067', true);
+  perform set_config('request.jwt.claim.sub', 'c6700000-0000-4000-8000-000000000067', true);
   if not exists (
     select 1 from public.conversations where id = new_conversation_id
   ) then
@@ -213,13 +213,34 @@ begin
   end if;
   insert into public.messages (conversation_id, sender_id, body)
   values (new_conversation_id, 'c6700000-0000-4000-8000-000000000067', 'Reply from non-friend recipient');
-  select set_config('request.jwt.claim.sub', 'a6700000-0000-4000-8000-000000000067', true);
+  perform set_config('request.jwt.claim.sub', 'a6700000-0000-4000-8000-000000000067', true);
   if not exists (
     select 1 from public.messages
     where conversation_id = new_conversation_id
       and sender_id = 'c6700000-0000-4000-8000-000000000067'
   ) then
     raise exception 'Original sender cannot receive the non-friend recipient reply';
+  end if;
+end;
+$test$;
+
+-- Group conversations retain the accepted-friend requirement.
+do $test$
+declare denied boolean := false;
+begin
+  begin
+    perform public.create_messenger_conversation(
+      array[
+        'b6700000-0000-4000-8000-000000000067'::uuid,
+        'c6700000-0000-4000-8000-000000000067'::uuid
+      ],
+      'Group with non-friend test'
+    );
+  exception when insufficient_privilege then
+    denied := true;
+  end;
+  if not denied then
+    raise exception 'Group conversation allowed a non-friend participant';
   end if;
 end;
 $test$;
@@ -242,27 +263,6 @@ begin
   end;
   if not denied then
     raise exception 'Conversation RPC allowed messaging a blocked account';
-  end if;
-end;
-$test$;
-
--- Group conversations retain the accepted-friend requirement.
-do $test$
-declare denied boolean := false;
-begin
-  begin
-    perform public.create_messenger_conversation(
-      array[
-        'b6700000-0000-4000-8000-000000000067'::uuid,
-        'c6700000-0000-4000-8000-000000000067'::uuid
-      ],
-      'Group with non-friend test'
-    );
-  exception when insufficient_privilege then
-    denied := true;
-  end;
-  if not denied then
-    raise exception 'Group conversation allowed a non-friend participant';
   end if;
 end;
 $test$;
