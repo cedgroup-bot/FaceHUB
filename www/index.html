@@ -3278,6 +3278,7 @@
 
     let faceHubActiveSessionId = undefined;
     let faceHubSessionGeneration = 0;
+    let activeNotificationWatch = null;
     let faceHubFirstRenderSignaled = false;
 
     function faceHubSignalFirstRender() {
@@ -3293,7 +3294,8 @@
     async function faceHubHandleSession(session) {
       const userId = session?.user?.id || null;
       if (faceHubActiveSessionId === userId) return;
-      // Stop the previous account's private message subscription before state is reset.
+      // Stop the previous account's private subscriptions before state is reset.
+      if (activeNotificationWatch) { activeNotificationWatch(); activeNotificationWatch = null; }
       messageOpenGeneration++;
       if (activeMessageWatch) { activeMessageWatch(); activeMessageWatch = null; }
       activeChatId = null;
@@ -3405,6 +3407,17 @@
         }));
         renderNotifView();
       });
+      if (stillCurrent()) {
+        activeNotificationWatch = window.FaceHUB.api.watchNotifications(userId, value => {
+          if (!stillCurrent()) return;
+          state.notifications = value.map(n => ({
+            id: n.id, text: `${n.actor} ${n.body}`, time: n.time, read: n.read,
+            target: n.kind === 'message' ? 'messenger' : 'feed'
+          }));
+          renderNotifView();
+          updateBadges();
+        });
+      }
       await safeLoad('Conversations', () => faceHubLoadConversations(), null);
       await safeLoad('Pages', () => window.FaceHUB.api.loadPageDashboard(), value => { state.page = value; });
       await safeLoad('Followed Pages', () => window.FaceHUB.api.loadFollowedPages(), value => { followedPages = value; });

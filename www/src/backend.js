@@ -676,6 +676,50 @@ export async function loadNotifications(limit = 30) {
   }));
 }
 
+export function watchNotifications(recipientId, onNotifications) {
+  if (!recipientId || typeof onNotifications !== 'function') return () => {};
+  let active = true;
+  let refreshGeneration = 0;
+
+  const refresh = async () => {
+    const generation = ++refreshGeneration;
+    try {
+      const notifications = await loadNotifications();
+      if (active && generation === refreshGeneration) onNotifications(notifications);
+    } catch (error) {
+      if (active) console.warn('[FaceHUB] Could not refresh notifications:', error.message || error);
+    }
+  };
+
+  const channel = supabase.channel('facehub:notifications:' + recipientId)
+    .on('postgres_changes', {
+      event: 'INSERT',
+      schema: 'public',
+      table: 'notifications',
+      filter: 'recipient_id=eq.' + recipientId
+    }, () => { refresh(); })
+    .on('postgres_changes', {
+      event: 'UPDATE',
+      schema: 'public',
+      table: 'notifications',
+      filter: 'recipient_id=eq.' + recipientId
+    }, () => { refresh(); })
+    .subscribe(status => {
+      if (status === 'SUBSCRIBED') refresh();
+      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        console.warn('[FaceHUB] Notifications channel status:', status);
+      }
+    });
+
+  return () => {
+    active = false;
+    refreshGeneration++;
+    supabase.removeChannel(channel).catch(error => {
+      console.warn('[FaceHUB] Could not close notifications channel:', error.message || error);
+    });
+  };
+}
+
 export async function markNotificationsRead(ids = null) {
   let query = supabase.from('notifications').update({ read_at: new Date().toISOString() }).is('read_at', null);
   if (ids?.length) query = query.in('id', ids);
