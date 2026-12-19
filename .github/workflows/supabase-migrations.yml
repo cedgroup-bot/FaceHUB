@@ -2,7 +2,7 @@ name: FaceHUB Supabase Migration Tests
 
 on:
   pull_request:
-    branches: [main, integration/friends-after-messenger, feat/friends-global-name-username-search]
+    branches: [main, feat/background-push-notifications, integration/friends-after-messenger, feat/friends-global-name-username-search]
     paths:
       - "supabase/**"
       - "www/**"
