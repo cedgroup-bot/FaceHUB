@@ -1612,6 +1612,18 @@
       status.classList.toggle('text-gray-400', !online);
     }
 
+    window.addEventListener('facehub:push-opened', event => {
+      const kind = event.detail?.data?.kind || '';
+      if (kind === 'message' || kind === 'call') {
+        switchTab('messenger');
+      } else if (kind === 'friend_request' || kind === 'friend_accepted') {
+        switchTab('menu');
+        openMenuSub('friends');
+      } else {
+        switchTab('feed');
+      }
+    });
+
     window.addEventListener('facehub:messenger-presence', event => {
       messengerOnlineUsers = Array.isArray(event.detail) ? event.detail : [];
       renderMessengerPeople();
