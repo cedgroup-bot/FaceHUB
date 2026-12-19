@@ -48,7 +48,6 @@ async function applySession(session, eventGeneration, { skipConfirmation = false
   const userId = session?.user?.id || null;
   if (hasAppliedInitialSession && userId === lastAppliedSessionId) return;
   hasAppliedInitialSession = true;
-  const previousUserId = lastAppliedSessionId;
   lastAppliedSessionId = userId;
   runtime.session = session || null;
   syncPushRegistration(userId).catch(error => {
@@ -109,7 +108,6 @@ function queueAuthEvent(event, session) {
       const eventUserId = session?.user?.id || null;
       if (eventUserId) {
         if (runtime.session?.user?.id === eventUserId) return;
-        const previousUserId = lastAppliedSessionId;
         runtime.session = session;
         lastAppliedSessionId = eventUserId;
         hasAppliedInitialSession = true;
