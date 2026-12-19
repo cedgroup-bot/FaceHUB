@@ -872,6 +872,17 @@ export async function sendMessage(conversationId, body, file = null) {
 }
 
 
+export async function deleteMessage(messageId) {
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  const userId = userData.user?.id;
+  if (!userId) throw new Error('Sign in before deleting messages.');
+  const { data, error } = await supabase.from('messages')
+    .delete().eq('id', messageId).eq('sender_id', userId).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Message not found or you do not have permission to delete it.');
+}
+
 export async function toggleBookmark(postId) {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
