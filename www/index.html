@@ -1442,7 +1442,7 @@
           </div>` : `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500 dark:text-gray-400">
             <div class="relative flex-1">
               ${pageReactionPickerOpen.has(p.id) ? renderFeedReactionPicker(p.id, p.myReaction) : ''}
-              <button onpointerdown="startFeedReactionPress(event,'${p.id}')" onpointerup="clearFeedReactionPress('${p.id}')" onpointerleave="clearFeedReactionPress('${p.id}')" onpointercancel="clearFeedReactionPress('${p.id}')" oncontextmenu="event.preventDefault()" onclick="handleFeedReactionTap(event,'${p.id}')" class="w-full py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5 ${p.liked ? 'text-fh-blue' : ''}" ${pageReactionPending.has(p.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(p.id)}">
+              <button id="feed-reaction-${p.id}" onpointerdown="startFeedReactionPress(event,'${p.id}')" onpointerup="clearFeedReactionPress('${p.id}')" onpointerleave="clearFeedReactionPress('${p.id}')" onpointercancel="clearFeedReactionPress('${p.id}')" oncontextmenu="event.preventDefault()" onclick="handleFeedReactionTap(event,'${p.id}')" class="w-full py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5 ${p.liked ? 'text-fh-blue' : ''}" ${pageReactionPending.has(p.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(p.id)}">
                 <i class="${p.liked ? 'fa-solid' : 'fa-regular'} fa-thumbs-up"></i><span>${(PAGE_REACTIONS.find(r => r.type === p.myReaction)?.label) || 'Like'} · ${p.likes}</span>
               </button>
             </div>
