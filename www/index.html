@@ -1730,9 +1730,16 @@
       const chat = state.chats.find(c => c.id === activeChatId);
       if (!chat) return showToast('Open a conversation before calling.');
       const currentId = window.FaceHUB?.runtime?.session?.user?.id;
-      const other = (chat.members || []).find(member => member.id !== currentId);
-      if (!other) return showToast('This call currently supports one-to-one conversations only.');
-      try { await window.FaceHUB.calls.startCall(activeChatId, other.id, type); }
+      const members = Array.isArray(chat.members) ? chat.members : [];
+      // userId is the direct-chat fallback for older in-memory chat objects;
+      // the full membership list remains authoritative for group detection.
+      const others = members.filter(member => member?.id && member.id !== currentId);
+      const otherId = others.length === 1 ? others[0].id
+        : (members.length === 0 && chat.userId && chat.userId !== currentId ? chat.userId : null);
+      if (!otherId || others.length > 1) {
+        return showToast('Voice and video calls are available in one-to-one conversations only.');
+      }
+      try { await window.FaceHUB.calls.startCall(activeChatId, otherId, type); }
       catch (error) { showToast(error.message || 'Could not start call.'); }
     }
 
@@ -3461,6 +3468,9 @@
           name: conversation.title || others.map(member => member.display_name).join(', ') || 'Conversation',
           avatar: others[0]?.avatar_url || DEFAULT_AVATAR,
           userId: others[0]?.id || null,
+          // Keep the authoritative membership list on the chat model. Call
+          // controls need it to distinguish a direct chat from a group chat.
+          members: Array.isArray(conversation.members) ? conversation.members : [],
           unread: chat.unread || 0,
           autoReply: false,
           messages: Array.isArray(chat.messages) ? chat.messages : []
