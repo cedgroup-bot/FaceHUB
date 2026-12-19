@@ -774,11 +774,44 @@ export async function loadConversations() {
     .select('id, display_name, avatar_url').in('id', userIds);
   if (profilesError) throw profilesError;
   const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
-  return (conversations || []).map(conversation => ({
-    ...conversation,
-    members: (memberships || []).filter(row => row.conversation_id === conversation.id)
-      .map(row => byId.get(row.user_id)).filter(Boolean)
-  }));
+  const { data: inboxSummary, error: summaryError } = await supabase.rpc('get_messenger_inbox_summary');
+  if (summaryError) throw summaryError;
+  const summaryById = new Map((inboxSummary || []).map(row => [row.conversation_id, row]));
+  return (conversations || []).map(conversation => {
+    const summary = summaryById.get(conversation.id) || {};
+    return {
+      ...conversation,
+      members: (memberships || []).filter(row => row.conversation_id === conversation.id)
+        .map(row => byId.get(row.user_id)).filter(Boolean),
+      unread_count: Number(summary.unread_count || 0),
+      last_message: summary.last_message_at ? {
+        body: summary.last_message_body || '',
+        media_type: summary.last_message_media_type || null,
+        created_at: summary.last_message_at,
+        sender_id: summary.last_sender_id || null
+      } : null
+    };
+  });
+}
+
+export async function markMessengerConversationRead(conversationId) {
+  if (!conversationId) return;
+  const { error } = await supabase.rpc('mark_messenger_conversation_read', { p_conversation_id: conversationId });
+  if (error) throw error;
+}
+
+export async function getConversationCallTarget(conversationId) {
+  if (!conversationId) return null;
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const userId = authData.user?.id;
+  if (!userId) throw new Error('Sign in before calling.');
+  const { data: members, error } = await supabase.from('conversation_members')
+    .select('user_id').eq('conversation_id', conversationId);
+  if (error) throw error;
+  const uniqueIds = [...new Set((members || []).map(row => row.user_id).filter(Boolean))];
+  if (uniqueIds.length !== 2 || !uniqueIds.includes(userId)) return null;
+  return uniqueIds.find(id => id !== userId) || null;
 }
 
 export async function loadMessages(conversationId, limit = 100) {
