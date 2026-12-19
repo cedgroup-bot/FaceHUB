@@ -783,11 +783,25 @@ export function watchConversationMessages(conversationId, onMessages) {
   };
 
   const channel = supabase.channel('facehub:conversation-messages:' + conversationId)
+    // INSERT and UPDATE support a conversation filter. Postgres Changes cannot
+    // filter DELETE events, so handle DELETE separately and reconcile through
+    // the membership-protected SELECT query in loadMessages().
     .on('postgres_changes', {
       event: 'INSERT',
       schema: 'public',
       table: 'messages',
       filter: 'conversation_id=eq.' + conversationId
+    }, () => { refresh(); })
+    .on('postgres_changes', {
+      event: 'UPDATE',
+      schema: 'public',
+      table: 'messages',
+      filter: 'conversation_id=eq.' + conversationId
+    }, () => { refresh(); })
+    .on('postgres_changes', {
+      event: 'DELETE',
+      schema: 'public',
+      table: 'messages'
     }, () => { refresh(); })
     .subscribe(status => {
       if (status === 'SUBSCRIBED') {
