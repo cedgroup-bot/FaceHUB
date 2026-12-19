@@ -20,6 +20,16 @@ values
 insert into public.messages(id,conversation_id,sender_id,body)
 values ('e5500000-0000-4000-8000-000000000555','d4400000-0000-4000-8000-000000000444','a1100000-0000-4000-8000-000000000111','hello');
 
+insert into public.conversations(id,kind,created_by)
+values ('d4400000-0000-4000-8000-000000000445','group','a1100000-0000-4000-8000-000000000111');
+insert into public.conversation_members(conversation_id,user_id)
+values
+ ('d4400000-0000-4000-8000-000000000445','a1100000-0000-4000-8000-000000000111'),
+ ('d4400000-0000-4000-8000-000000000445','b2200000-0000-4000-8000-000000000222'),
+ ('d4400000-0000-4000-8000-000000000445','c3300000-0000-4000-8000-000000000333');
+insert into public.messages(id,conversation_id,sender_id,body)
+values ('e5500000-0000-4000-8000-000000000556','d4400000-0000-4000-8000-000000000445','a1100000-0000-4000-8000-000000000111','group hello');
+
 insert into public.posts(id,author_id,body)
 values ('f6600000-0000-4000-8000-000000000666','b2200000-0000-4000-8000-000000000222','friend post');
 insert into public.post_reactions(post_id,user_id,reaction)
@@ -61,6 +71,15 @@ begin
   exception when raise_exception then blocked := true;
   end;
   if not blocked then raise exception 'Fabricated message UUID was awarded points'; end if;
+
+  blocked := false;
+  begin
+    perform public.add_affinity_points(
+      'b2200000-0000-4000-8000-000000000222','message',
+      'e5500000-0000-4000-8000-000000000556');
+  exception when raise_exception then blocked := true;
+  end;
+  if not blocked then raise exception 'Group message was accepted as a direct-message Affinity event'; end if;
 
   blocked := false;
   begin
