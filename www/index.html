@@ -211,7 +211,6 @@
             <div class="flex items-center gap-1.5 shrink-0">
               <button onclick="startMessengerCall('audio')" title="Voice call" class="w-8 h-8 rounded-full hover:bg-blue-50 dark:hover:bg-blue-900/20 text-fh-blue flex items-center justify-center"><i class="fa-solid fa-phone text-xs"></i></button>
               <button onclick="startMessengerCall('video')" title="Video call" class="w-8 h-8 rounded-full hover:bg-blue-50 dark:hover:bg-blue-900/20 text-fh-blue flex items-center justify-center"><i class="fa-solid fa-video text-xs"></i></button>
-              <button onclick="clearActiveChat()" title="Clear chat" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>
             </div>
           </div>
 
@@ -1695,7 +1694,7 @@
               ${m.text ? `<p>${esc(m.text)}</p>` : ''}
               <div class="flex items-center justify-end gap-2 mt-1 text-[9px] ${isMe ? 'text-blue-100' : 'text-gray-400'}">
                 <span>${esc(m.time)}</span>
-                <button onclick="deleteChatMessage('${m.id}')" class="hover:text-red-400"><i class="fa-solid fa-trash"></i></button>
+                ${isMe ? `<button onclick="deleteChatMessage('${m.id}')" class="hover:text-red-400"><i class="fa-solid fa-trash"></i></button>` : ''}
               </div>
             </div>
           </div>`;
@@ -1751,21 +1750,17 @@
       } catch (error) { showToast(error.message || 'Could not send message'); }
     }
 
-    function deleteChatMessage(msgId) {
+    async function deleteChatMessage(msgId) {
       const chat = state.chats.find(c => c.id === activeChatId);
       if (!chat) return;
-      chat.messages = chat.messages.filter(m => m.id !== msgId);
-      saveState();
-      renderChatMessages();
-    }
-
-    function clearActiveChat() {
-      const chat = state.chats.find(c => c.id === activeChatId);
-      if (!chat) return;
-      chat.messages = [];
-      saveState();
-      renderChatMessages();
-      showToast('Chat cleared');
+      try {
+        await window.FaceHUB.api.deleteMessage(msgId);
+        chat.messages = chat.messages.filter(m => m.id !== msgId);
+        renderChatMessages();
+        renderChatsList();
+      } catch (error) {
+        showToast(error.message || 'Could not delete message');
+      }
     }
 
     function openNewChatModal() { document.getElementById('new-chat-modal').classList.remove('hidden'); }
