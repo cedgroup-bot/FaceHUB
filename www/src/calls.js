@@ -201,6 +201,8 @@ async function cleanup() {
 }
 export async function startCall(conversationId, calleeId, type = 'audio') {
   if (active) throw new Error('A call is already active.');
+  if (!conversationId || !calleeId) throw new Error('Choose a valid one-to-one conversation first.');
+  if (!['audio', 'video'].includes(type)) throw new Error('Choose a voice or video call.');
   if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) throw new Error('This device does not support WebRTC calling.');
   const { data: { user }, error } = await supabase.auth.getUser();
   if (error) throw error;
@@ -232,7 +234,7 @@ export async function answerCall(callId, type) {
     .select('id').maybeSingle();
   if (updateError) throw updateError;
   if (!accepted) throw new Error('This call was already answered, cancelled, or expired.');
-  active = { id: call.id, userId: user.id, role: 'callee', type: type || call.call_type };
+  active = { id: call.id, userId: user.id, role: 'callee', type: call.call_type };
   try {
     showCall('Joining…');
     await createPeerConnection();
@@ -282,7 +284,10 @@ async function handleIncomingCall(call, uid) {
       const { error: updateError } = await supabase.from('call_sessions').update({ status: 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
       if (updateError) throw updateError;
     }
-  } catch (error) { notify(error.message || 'Could not answer call.'); }
+  } catch (error) {
+    handledIncomingCalls.delete(call.id);
+    notify(error.message || 'Could not answer call.');
+  }
 }
 export function watchIncomingCalls() {
   if (incomingChannel) supabase.removeChannel(incomingChannel);
