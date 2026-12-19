@@ -1885,6 +1885,7 @@
               <span><b>${myPosts.length}</b> <span class="text-gray-500 font-normal">Posts</span></span>
               <span><b>${myReposts.length}</b> <span class="text-gray-500 font-normal">Reposts</span></span>
             </div>
+            <div id="profile-follow-counts" class="flex items-center gap-4 text-xs font-semibold"><span>Followers —</span><span>Following —</span></div>
           </div>
           <div class="flex border-t border-gray-100 dark:border-fh-darkBorder text-xs font-bold overflow-x-auto no-scrollbar">
             ${['posts','reposts','saved','about','photos'].map(t => `<button onclick="profileTab='${t}'; renderProfileView()" class="flex-1 py-2.5 px-3 capitalize border-b-2 ${profileTab===t ? 'border-fh-blue text-fh-blue' : 'border-transparent text-gray-500'}">${t}</button>`).join('')}
@@ -1892,6 +1893,10 @@
         </div>
         <div class="space-y-2.5 mt-2.5">${tabBody}</div>`;
       if (profileTab === 'about') refreshAffinityView();
+      window.FaceHUB.api.getUserFollowCounts(window.FaceHUB.runtime?.session?.user?.id).then(counts => {
+        const host = document.getElementById('profile-follow-counts');
+        if (host) host.innerHTML = `<span><b>${counts.followers}</b> <span class="text-gray-500 font-normal">Followers</span></span><span><b>${counts.following}</b> <span class="text-gray-500 font-normal">Following</span></span>`;
+      }).catch(error => console.warn('[FaceHUB] Follow counts unavailable:', error.message));
     }
 
     let affinityViewRequest = 0;
@@ -2276,6 +2281,7 @@
               <input id="pg-edit-color" type="color" value="${pg.themeColor}" class="w-8 h-8 rounded cursor-pointer border-0" />
             </div>
             <button onclick="savePageSettings()" class="w-full py-2 rounded-xl text-white text-xs font-bold" style="background:${pg.themeColor}">Save Page Settings</button>
+            ${pg.role === 'owner' ? '<button onclick="deleteOwnedPage()" class="w-full py-2 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-600 text-xs font-bold">Delete this Page permanently</button>' : ''}
             <div class="pt-3 border-t border-gray-100 dark:border-fh-darkBorder space-y-3">
               <h4 class="text-xs font-bold">Page photos</h4>
               <div class="grid grid-cols-2 gap-2">
@@ -2334,6 +2340,18 @@
       event.target.value = '';
     }
     let pageCreationPending = false;
+    async function deleteOwnedPage() {
+      const page = state.page;
+      if (!page?.id || page.role !== 'owner') return showToast('Only the Page creator can delete it.');
+      if (!confirm('Permanently delete "' + page.name + '" and all its posts, followers, and admin memberships? This cannot be undone.')) return;
+      try {
+        await window.FaceHUB.api.deletePage(page.id);
+        state.page = await window.FaceHUB.api.loadPageDashboard(null);
+        renderPageView();
+        showToast('Page deleted.');
+      } catch (error) { showToast(error.message || 'Could not delete Page'); }
+    }
+
     async function createAnotherPage() {
       if (pageCreationPending) return;
       pageCreationPending = true;
@@ -2367,6 +2385,18 @@
         await refreshPageDashboard(state.page.id);
         showToast('Page admin access removed.');
       } catch (error) { showToast(error.message || 'Could not remove Page admin'); }
+    }
+
+    async function deleteOwnedChannel() {
+      const channel = state.channel;
+      if (!channel?.id || channel.role !== 'owner') return showToast('Only the Channel creator can delete it.');
+      if (!confirm('Permanently delete "' + channel.name + '" and all its broadcasts and subscribers? This cannot be undone.')) return;
+      try {
+        await window.FaceHUB.api.deleteChannel(channel.id);
+        state.channel = await window.FaceHUB.api.loadChannelDashboard(null);
+        renderChannelView();
+        showToast('Channel deleted.');
+      } catch (error) { showToast(error.message || 'Could not delete Channel'); }
     }
 
     async function createAnotherChannel() {
@@ -2994,6 +3024,7 @@
               <input type="checkbox" ${ch.isPublic?'checked':''} onchange="updateChannelPublic(this.checked)" />
             </label>
             <div>
+              <div class="pt-3 border-t border-red-100 dark:border-red-900/40">${ch.role === 'owner' ? '<button onclick="deleteOwnedChannel()" class="w-full py-2 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-600 text-xs font-bold">Delete this Channel permanently</button>' : '<p class="text-[10px] text-gray-500">Only the Channel creator can delete it.</p>'}</div>
               <p class="font-bold mb-1">Invite Link</p>
               <div class="flex gap-2">
                 <input readonly value="${invite}" class="flex-1 px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-[11px]" />
