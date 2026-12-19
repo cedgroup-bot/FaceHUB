@@ -2372,6 +2372,21 @@
               ${pg.reach.map((val, i) => `<div class="flex-1 flex flex-col items-center gap-1"><div class="w-full rounded-t-lg transition-all" style="height:${Math.round((val/maxReach)*100)}%; background:${pg.themeColor}"></div><span class="text-[9px] text-gray-400">D${i+1}</span></div>`).join('')}
             </div>
           </div>`;
+      } else if (pageTab === 'photos') {
+        const mediaPosts = filteredPosts.filter(post => post.media && post.media.url);
+        body = mediaPosts.length ? `
+          <section class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-3 space-y-3">
+            <div class="flex items-center justify-between"><h3 class="font-bold text-sm">Page photos &amp; videos</h3><span class="text-[10px] text-gray-500">${mediaPosts.length} posts with media</span></div>
+            <div class="grid grid-cols-2 gap-2">${mediaPosts.map(post => `<button type="button" onclick="pageTab='posts';renderPageView();setTimeout(()=>document.getElementById('page-post-${post.id}')?.scrollIntoView({behavior:'smooth',block:'center'}),50)" class="overflow-hidden rounded-xl bg-gray-100 dark:bg-gray-800 text-left">${post.media.type === 'video' ? `<video src="${esc(post.media.url)}" preload="metadata" class="w-full aspect-square object-cover" muted></video>` : `<img src="${esc(post.media.url)}" loading="lazy" class="w-full aspect-square object-cover" alt="Page post media">`}<span class="block p-2 text-[10px] text-gray-600 dark:text-gray-300 line-clamp-2">${esc(post.text || 'View post')}</span></button>`).join('')}</div>
+          </section>` : '<div class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-8 text-center text-xs text-gray-500">Photos and videos published by this Page will appear here.</div>';
+      } else if (pageTab === 'about') {
+        body = `
+          <section class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-4 space-y-3">
+            <h3 class="font-bold text-sm">About this Page</h3>
+            <div><p class="text-[10px] uppercase tracking-wide text-gray-400">Description</p><p class="text-sm mt-1 whitespace-pre-wrap">${esc(pg.bio || 'No Page description yet.')}</p></div>
+            <div class="grid grid-cols-2 gap-3"><div class="rounded-xl bg-gray-50 dark:bg-gray-800 p-3"><p class="text-lg font-black">${Number(pg.followers || 0).toLocaleString()}</p><p class="text-[10px] text-gray-500">Followers</p></div><div class="rounded-xl bg-gray-50 dark:bg-gray-800 p-3"><p class="text-sm font-bold">${esc(pg.category || 'Community')}</p><p class="text-[10px] text-gray-500">Category</p></div></div>
+            <div><p class="text-[10px] uppercase tracking-wide text-gray-400">Page action</p><p class="text-sm mt-1">${esc(pg.ctaLabel || pg.ctaType || 'Follow')}</p></div>
+          </section>`;
       } else {
         body = `
           <div class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-4 shadow-sm space-y-3">
@@ -2420,7 +2435,7 @@
           </div>
         </div>
         <div class="bg-white dark:bg-fh-darkCard flex border-b border-gray-200 dark:border-fh-darkBorder text-xs font-bold">
-          ${['posts','insights','manage'].map(t => `<button onclick="pageTab='${t}'; renderPageView()" class="flex-1 py-2.5 capitalize border-b-2 ${pageTab===t ? 'border-fh-blue text-fh-blue' : 'border-transparent text-gray-500'}">${t}</button>`).join('')}
+          ${['posts','photos','about','insights','manage'].map(t => `<button onclick="pageTab='${t}'; renderPageView()" class="flex-1 py-2.5 capitalize border-b-2 ${pageTab===t ? 'border-fh-blue text-fh-blue' : 'border-transparent text-gray-500'}">${t}</button>`).join('')}
         </div>
         <div class="space-y-2.5 mt-2">${body}</div>`;
     }
