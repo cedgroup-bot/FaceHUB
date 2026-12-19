@@ -44,6 +44,15 @@ export async function syncPushRegistration(userId, previousUserId = null) {
     return false;
   }
   await installListeners();
+  if (Capacitor.getPlatform() === 'android') {
+    await PushNotifications.createChannel({
+      id: 'facehub_notifications',
+      name: 'FaceHUB Notifications',
+      description: 'Messages, calls, friend requests, comments and reactions',
+      importance: 5,
+      vibration: true
+    });
+  }
   let permission = await PushNotifications.checkPermissions();
   if (permission.receive !== 'granted') permission = await PushNotifications.requestPermissions();
   if (permission.receive !== 'granted') return false;
