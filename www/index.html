@@ -1839,7 +1839,11 @@
           <p><i class="fa-solid fa-location-dot w-5 text-gray-400"></i> From <b>${esc(p.hometown)}</b></p>
           <p><i class="fa-solid fa-heart w-5 text-gray-400"></i> ${esc(p.relationship)}</p>
           <p><i class="fa-solid fa-clock w-5 text-gray-400"></i> Joined ${esc(p.joined)}</p>
-        </div>`;
+        </div>
+        <section id="profile-affinity-panel" class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-4 shadow-sm space-y-3">
+          <div class="flex items-center justify-between"><div><h3 class="font-extrabold text-sm"><i class="fa-solid fa-heart text-pink-500 mr-1"></i> Affinity</h3><p class="text-[10px] text-gray-500">Build closeness with friends through real interactions.</p></div><button onclick="refreshAffinityView()" class="text-fh-blue text-xs font-bold">Refresh</button></div>
+          <div id="profile-affinity-content" class="text-xs text-gray-500">Loading Affinity…</div>
+        </section>`;
       if (profileTab === 'photos') tabBody = photos.length ? `<div class="p-3 grid grid-cols-3 gap-1.5">${photos.map(u => `<img src="${u}" onclick="openLightbox('${u}')" class="aspect-square w-full object-cover rounded-xl cursor-pointer" />`).join('')}</div>` : `<p class="p-6 text-center text-xs text-gray-500">No photos yet.</p>`;
 
       document.getElementById('menu-sub-profile').innerHTML = `
@@ -1869,6 +1873,69 @@
           </div>
         </div>
         <div class="space-y-2.5 mt-2.5">${tabBody}</div>`;
+      if (profileTab === 'about') refreshAffinityView();
+    }
+
+    let affinityViewRequest = 0;
+    const AFFINITY_ROLES = { partner: { label: 'Partner', capacity: 1 }, bro: { label: 'Bros', capacity: 4 }, bestie: { label: 'Besties', capacity: 4 }, confidant: { label: 'Confidants', capacity: 5 } };
+
+    async function refreshAffinityView() {
+      const host = document.getElementById('profile-affinity-content');
+      if (!host) return;
+      const request = ++affinityViewRequest;
+      const userId = window.FaceHUB.runtime.session?.user?.id;
+      if (!userId) { host.textContent = 'Sign in to view Affinity.'; return; }
+      host.textContent = 'Loading Affinity…';
+      try {
+        const data = await window.FaceHUB.api.loadAffinity();
+        if (request !== affinityViewRequest || userId !== window.FaceHUB.runtime.session?.user?.id || !document.getElementById('profile-affinity-content')) return;
+        const slots = data.slots || [];
+        const incoming = (data.requests || []).filter(item => item.direction === 'received' && item.status === 'pending');
+        const outgoing = (data.requests || []).filter(item => item.direction === 'sent' && item.status === 'pending');
+        const familiarity = [...(data.familiarity || [])].sort((a,b) => b.points-a.points);
+        const slotHtml = Object.entries(AFFINITY_ROLES).map(([role, config]) => {
+          const members = slots.filter(item => item.role === role);
+          return `<div class="rounded-xl border border-gray-100 dark:border-fh-darkBorder p-3 space-y-2"><div class="flex justify-between"><b>${config.label}</b><span class="text-gray-500">${members.length}/${config.capacity}</span></div>${members.length ? members.map(item => `<div class="flex items-center justify-between gap-2"><span class="truncate">${esc(item.profile?.display_name || 'FaceHUB friend')}${item.profile?.username ? ` <span class="text-gray-400">@${esc(item.profile.username)}</span>` : ''}</span><button onclick="removeAffinityMember('${item.friendId}')" class="text-red-500 font-semibold shrink-0">Remove</button></div>`).join('') : '<p class="text-gray-400">No one in this slot yet.</p>'}</div>`;
+        }).join('');
+        const requestHtml = incoming.length ? incoming.map(item => `<div class="flex items-center justify-between gap-2 py-2 border-b border-gray-100 dark:border-fh-darkBorder last:border-0"><div class="min-w-0"><b>${esc(item.profile?.display_name || 'FaceHUB friend')}</b><p class="text-gray-500">${AFFINITY_ROLES[item.role]?.label || esc(item.role)} request</p></div><div class="flex gap-1 shrink-0"><button onclick="respondAffinity('${item.id}',true)" class="px-2.5 py-1.5 rounded-lg bg-fh-blue text-white font-bold">Accept</button><button onclick="respondAffinity('${item.id}',false)" class="px-2.5 py-1.5 rounded-lg bg-gray-100 dark:bg-gray-800 font-bold">Decline</button></div></div>`).join('') : '<p class="text-gray-400">No pending requests.</p>';
+        const progressHtml = familiarity.length ? familiarity.map(item => {
+          const points = Math.max(0, Number(item.points) || 0), pct = Math.min(100, points / 150 * 100);
+          const hasPending = outgoing.some(req => req.recipientId === item.friendId);
+          const alreadySlotted = slots.some(slot => slot.friendId === item.friendId);
+          return `<div class="py-2 border-b border-gray-100 dark:border-fh-darkBorder last:border-0"><div class="flex items-center justify-between gap-2"><div class="min-w-0"><b>${esc(item.profile?.display_name || 'FaceHUB friend')}</b>${item.profile?.username ? ` <span class="text-gray-400">@${esc(item.profile.username)}</span>` : ''}</div><b class="shrink-0">${points}/150</b></div><div class="h-1.5 rounded-full bg-gray-100 dark:bg-gray-800 mt-1.5 overflow-hidden"><div class="h-full bg-pink-500 rounded-full" style="width:${pct}%"></div></div><div class="flex justify-end mt-1.5"><button ${points < 150 || hasPending || alreadySlotted ? 'disabled' : ''} onclick="sendAffinityInvite('${item.friendId}')" class="text-[10px] font-bold ${points < 150 || hasPending || alreadySlotted ? 'text-gray-400' : 'text-fh-blue'}">${alreadySlotted ? 'Already in a slot' : hasPending ? 'Request pending' : points < 150 ? 'Keep interacting to unlock' : 'Choose Affinity role'}</button></div></div>`;
+        }).join('') : '<p class="text-gray-400">Affinity progress appears after you interact with friends.</p>';
+        host.innerHTML = `<div class="space-y-3"><div><h4 class="font-bold mb-2">Your Affinity slots</h4><div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${slotHtml}</div></div><div><h4 class="font-bold mb-1">Incoming requests</h4>${requestHtml}</div><div><h4 class="font-bold mb-1">Familiarity progress</h4>${progressHtml}</div>${outgoing.length ? `<p class="text-[10px] text-gray-500">${outgoing.length} outgoing request(s) awaiting response.</p>` : ''}</div>`;
+      } catch (error) {
+        if (request !== affinityViewRequest) return;
+        host.innerHTML = `<p class="text-red-500">${esc(error.message || 'Could not load Affinity.')}</p><button onclick="refreshAffinityView()" class="mt-2 text-fh-blue font-bold">Try again</button>`;
+      }
+    }
+
+    async function sendAffinityInvite(friendId) {
+      const role = prompt('Choose role: partner, bro, bestie, or confidant');
+      if (!role) return;
+      const normalized = role.trim().toLowerCase();
+      if (!AFFINITY_ROLES[normalized]) return showToast('Choose partner, bro, bestie, or confidant.');
+      try {
+        await window.FaceHUB.api.sendAffinityRequest(friendId, normalized);
+        showToast('Affinity request sent.');
+        await refreshAffinityView();
+      } catch (error) { showToast(error.message || 'Could not send Affinity request.'); }
+    }
+    async function respondAffinity(requestId, accept) {
+      try {
+        await window.FaceHUB.api.respondAffinityRequest(requestId, accept);
+        showToast(accept ? 'Affinity request accepted.' : 'Affinity request declined.');
+        await refreshAffinityView();
+      } catch (error) { showToast(error.message || 'Could not respond to request.'); }
+    }
+    async function removeAffinityMember(friendId) {
+      if (!confirm('Remove this friend from your Affinity slots?')) return;
+      try {
+        await window.FaceHUB.api.removeAffinitySlot(friendId);
+        showToast('Affinity slot removed.');
+        await refreshAffinityView();
+      } catch (error) { showToast(error.message || 'Could not remove Affinity slot.'); }
     }
 
     function openStatusModal() {
