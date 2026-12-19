@@ -59,7 +59,7 @@ begin
 end;
 $function$;
 
-revoke all on function public.create_messenger_conversation(uuid[], text) from public;
+revoke all on function public.create_messenger_conversation(uuid[], text) from public, anon;
 grant execute on function public.create_messenger_conversation(uuid[], text) to authenticated;
 
 -- Remove the temporary rollback-only deletion mechanism. Conversation
