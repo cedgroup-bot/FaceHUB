@@ -278,9 +278,9 @@ jobs:
               '                <category android:name="android.intent.category.BROWSABLE" />',
               '                <data android:scheme="facehub" android:host="conversation" />',
               '            </intent-filter>'
-            ].join('\\n');
+            ].join('\n');
             const closeAt = xml.indexOf('</activity>', activityStart);
-            xml = xml.slice(0, closeAt) + filter + '\\n        ' + xml.slice(closeAt);
+            xml = xml.slice(0, closeAt) + filter + '\n        ' + xml.slice(closeAt);
           }
           const capacitorService = 'com.capacitorjs.plugins.pushnotifications.MessagingService';
           if (!xml.includes(capacitorService)) throw new Error('Capacitor MessagingService declaration missing; refusing to disable token registration.');
