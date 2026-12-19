@@ -5,7 +5,7 @@ on:
   push:
     branches: [main, feat/messenger-native-chat-bubbles]
   pull_request:
-    branches: [main, feat/background-push-notifications, fix/android-firebase-fcm-ci, integration/pr88-pr89-social, fix/pr90-social-publishing-hardening]
+    branches: [main, feat/background-push-notifications, fix/android-firebase-fcm-ci, integration/pr88-pr89-social, fix/pr90-social-publishing-hardening, feat/messenger-native-chat-bubbles]
 
 concurrency:
   group: android-debug-${{ github.ref }}
