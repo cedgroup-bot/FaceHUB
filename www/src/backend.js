@@ -166,6 +166,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       media,
       likes: reactions.length,
       liked: reactions.some(reaction => reaction.user_id === currentUserId),
+      myReaction: reactions.find(reaction => reaction.user_id === currentUserId)?.reaction || null,
       shares: 0,
       reposts: feedRepostCounts.get(post.id) || 0,
       bookmarked: (post.bookmarks || []).some(bookmark => bookmark.user_id === currentUserId),
