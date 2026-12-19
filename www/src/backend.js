@@ -372,7 +372,25 @@ export async function searchProfiles(searchText, limit = 20) {
   });
   if (mutualError) throw mutualError;
   const mutualById = new Map((mutualRows || []).map(row => [row.target_user_id, Number(row.mutual_count || 0)]));
-  return profiles.map(profile => ({ ...profile, mutual_count: mutualById.get(profile.id) || 0 }));
+  const { data: relationships, error: relationshipError } = await supabase.from('friend_requests')
+    .select('id, requester_id, recipient_id, status')
+    .or('requester_id.eq.' + userId + ',recipient_id.eq.' + userId)
+    .in('status', ['pending', 'accepted']);
+  if (relationshipError) throw relationshipError;
+  const relationshipByTarget = new Map();
+  for (const relation of relationships || []) {
+    const targetId = relation.requester_id === userId ? relation.recipient_id : relation.requester_id;
+    if (profiles.some(profile => profile.id === targetId)) relationshipByTarget.set(targetId, {
+      request_id: relation.id,
+      status: relation.status,
+      direction: relation.requester_id === userId ? 'outgoing' : 'incoming'
+    });
+  }
+  return profiles.map(profile => ({
+    ...profile,
+    mutual_count: mutualById.get(profile.id) || 0,
+    relationship: relationshipByTarget.get(profile.id) || { status: 'none', direction: null }
+  }));
 }
 
 export async function loadStoryFriends() {
