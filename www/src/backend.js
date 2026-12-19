@@ -688,36 +688,19 @@ export async function createConversation(memberIds, title = '') {
   if (userError) throw userError;
   const user = userData.user;
   if (!user) throw new Error('Sign in before starting a conversation.');
+
   const requestedIds = Array.isArray(memberIds) ? memberIds : [];
-  const ids = [...new Set([user.id, ...requestedIds.filter(id => typeof id === 'string' && id && id !== user.id)])];
-  if (ids.length < 2) throw new Error('Choose at least one other person to message.');
+  const ids = [...new Set(requestedIds.filter(id => typeof id === 'string' && id && id !== user.id))];
+  if (!ids.length) throw new Error('Choose at least one other person to message.');
 
-  // Do not request INSERT ... RETURNING here. The conversations SELECT policy
-  // requires membership, but memberships are created immediately after this
-  // insert. RETURNING therefore evaluates SELECT RLS too early and rejects a
-  // valid creator insert before they can add themselves as a member.
-  const conversationId = crypto.randomUUID();
-  const { error } = await supabase.from('conversations').insert({
-    id: conversationId,
-    kind: ids.length > 2 ? 'group' : 'direct',
-    title: title || null,
-    created_by: user.id
-  });
-  if (error) throw error;
-
-  const membership = await supabase.from('conversation_members').insert(ids.map(id => ({
-    conversation_id: conversationId,
-    user_id: id,
-    role: id === user.id ? 'owner' : 'member'
-  })));
-  if (membership.error) {
-    // A creator-only DELETE policy permits safe rollback without exposing
-    // deletion of conversations owned by another account.
-    const rollback = await supabase.from('conversations').delete()
-      .eq('id', conversationId).eq('created_by', user.id);
-    if (rollback.error) console.error('[FaceHUB] Conversation rollback failed:', rollback.error.message);
-    throw membership.error;
-  }
+  // The RPC inserts the conversation and every initial membership in one
+  // database transaction. A failed member insert cannot leave an orphan row.
+  const { data: conversationId, error: createError } = await supabase.rpc(
+    'create_messenger_conversation',
+    { p_member_ids: ids, p_title: title || null }
+  );
+  if (createError) throw createError;
+  if (!conversationId) throw new Error('The conversation could not be created.');
 
   const { data: conversation, error: readError } = await supabase.from('conversations')
     .select('id, kind, title, created_at')
@@ -759,7 +742,7 @@ export async function loadMessages(conversationId, limit = 100) {
   if (currentUserError) throw currentUserError;
   const currentUserId = currentUserData.user?.id;
   const { data: messages, error } = await supabase.from('messages')
-    .select('id, conversation_id, sender_id, body, media_path, created_at')
+    .select('id, conversation_id, sender_id, body, media_path, media_type, created_at')
     .eq('conversation_id', conversationId).order('created_at', { ascending: true }).limit(limit);
   if (error) throw error;
   const ids = [...new Set((messages || []).map(message => message.sender_id))];
@@ -783,6 +766,61 @@ export async function loadMessages(conversationId, limit = 100) {
   }));
 }
 
+
+export function watchConversationMessages(conversationId, onMessages) {
+  if (!conversationId || typeof onMessages !== 'function') return () => {};
+  let active = true;
+  let refreshGeneration = 0;
+
+  const refresh = async () => {
+    const generation = ++refreshGeneration;
+    try {
+      const messages = await loadMessages(conversationId);
+      if (active && generation === refreshGeneration) onMessages(messages);
+    } catch (error) {
+      if (active) console.warn('[FaceHUB] Could not refresh Messenger messages:', error.message || error);
+    }
+  };
+
+  const channel = supabase.channel('facehub:conversation-messages:' + conversationId)
+    // INSERT and UPDATE support a conversation filter. Postgres Changes cannot
+    // filter DELETE events, so handle DELETE separately and reconcile through
+    // the membership-protected SELECT query in loadMessages().
+    .on('postgres_changes', {
+      event: 'INSERT',
+      schema: 'public',
+      table: 'messages',
+      filter: 'conversation_id=eq.' + conversationId
+    }, () => { refresh(); })
+    .on('postgres_changes', {
+      event: 'UPDATE',
+      schema: 'public',
+      table: 'messages',
+      filter: 'conversation_id=eq.' + conversationId
+    }, () => { refresh(); })
+    .on('postgres_changes', {
+      event: 'DELETE',
+      schema: 'public',
+      table: 'messages'
+    }, () => { refresh(); })
+    .subscribe(status => {
+      if (status === 'SUBSCRIBED') {
+        // Reconcile messages sent before the Realtime channel finished joining.
+        refresh();
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        console.warn('[FaceHUB] Messenger message channel status:', status);
+      }
+    });
+
+  return () => {
+    active = false;
+    refreshGeneration++;
+    supabase.removeChannel(channel).catch(error => {
+      console.warn('[FaceHUB] Could not close Messenger message channel:', error.message || error);
+    });
+  };
+}
+
 async function awardAffinitySafely(friendId, eventType, sourceId) {
   if (!friendId || !sourceId) return;
   try {
@@ -802,6 +840,7 @@ export async function sendMessage(conversationId, body, file = null) {
   const user = userData.user;
   if (!user) throw new Error('Sign in before sending messages.');
   let mediaPath = null;
+  const mediaType = file ? (file.type?.startsWith('video/') ? 'video' : 'image') : null;
   if (file) {
     mediaPath = `${user.id}/messages/${conversationId}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
     const upload = await supabase.storage.from('facehub-media').upload(mediaPath, file, {
@@ -810,7 +849,7 @@ export async function sendMessage(conversationId, body, file = null) {
     if (upload.error) throw upload.error;
   }
   const { data, error } = await supabase.from('messages').insert({
-    conversation_id: conversationId, sender_id: user.id, body: body.trim(), media_path: mediaPath
+    conversation_id: conversationId, sender_id: user.id, body: body.trim(), media_path: mediaPath, media_type: mediaType
   }).select().single();
   if (error) {
     if (mediaPath) await supabase.storage.from('facehub-media').remove([mediaPath]);
@@ -829,6 +868,17 @@ export async function sendMessage(conversationId, body, file = null) {
   return data;
 }
 
+
+export async function deleteMessage(messageId) {
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  const userId = userData.user?.id;
+  if (!userId) throw new Error('Sign in before deleting messages.');
+  const { data, error } = await supabase.from('messages')
+    .delete().eq('id', messageId).eq('sender_id', userId).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Message not found or you do not have permission to delete it.');
+}
 
 export async function toggleBookmark(postId) {
   const { data: userData, error: userError } = await supabase.auth.getUser();
