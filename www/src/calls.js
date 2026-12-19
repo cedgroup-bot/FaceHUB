@@ -10,6 +10,66 @@ let turnRefreshTimer = null;
 let connectionTimer = null;
 const handledIncomingCalls = new Set();
 const handledSignalIds = new Set();
+let ringtoneContext = null;
+let ringtoneTimer = null;
+let ringtoneOscillators = [];
+
+function stopCallTone() {
+  if (ringtoneTimer) clearInterval(ringtoneTimer);
+  ringtoneTimer = null;
+  for (const oscillator of ringtoneOscillators) {
+    try { oscillator.stop(); } catch {}
+    try { oscillator.disconnect(); } catch {}
+  }
+  ringtoneOscillators = [];
+  if (ringtoneContext && ringtoneContext.state !== 'closed') {
+    ringtoneContext.close().catch(() => {});
+  }
+  ringtoneContext = null;
+}
+
+async function startCallTone(mode) {
+  stopCallTone();
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return false;
+  try {
+    ringtoneContext = new AudioContextClass();
+    await ringtoneContext.resume();
+    const context = ringtoneContext;
+    const frequencies = mode === 'incoming' ? [440, 480] : [440, 480];
+    const burstMs = mode === 'incoming' ? 1800 : 2000;
+    const pauseMs = mode === 'incoming' ? 1400 : 4000;
+    const ring = () => {
+      if (context !== ringtoneContext || context.state === 'closed') return;
+      const gain = context.createGain();
+      gain.gain.setValueAtTime(0.0001, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.12, context.currentTime + 0.04);
+      gain.gain.setValueAtTime(0.12, context.currentTime + burstMs / 1000 - 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + burstMs / 1000);
+      gain.connect(context.destination);
+      for (const frequency of frequencies) {
+        const oscillator = context.createOscillator();
+        oscillator.type = 'sine';
+        oscillator.frequency.value = frequency;
+        oscillator.connect(gain);
+        oscillator.start();
+        oscillator.stop(context.currentTime + burstMs / 1000 + 0.02);
+        ringtoneOscillators.push(oscillator);
+      }
+      setTimeout(() => {
+        ringtoneOscillators = [];
+        try { gain.disconnect(); } catch {}
+      }, burstMs + 100);
+    };
+    ring();
+    ringtoneTimer = setInterval(ring, burstMs + pauseMs);
+    return true;
+  } catch (error) {
+    console.warn('[FaceHUB] Call audio could not start:', error);
+    stopCallTone();
+    return false;
+  }
+}
 const stunIceServers = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' }
@@ -185,6 +245,7 @@ async function createPeerConnection() {
     if (pc.connectionState === 'connected') {
       if (connectionTimer) clearTimeout(connectionTimer);
       connectionTimer = null;
+      stopCallTone();
       showCall('Connected');
     } else if (pc.connectionState === 'failed') {
       showCall('Call connection failed');
@@ -215,6 +276,7 @@ async function createPeerConnection() {
   return pc;
 }
 async function cleanup() {
+  stopCallTone();
   if (turnRefreshTimer) clearTimeout(turnRefreshTimer);
   if (connectionTimer) clearTimeout(connectionTimer);
   connectionTimer = null;
@@ -239,6 +301,7 @@ export async function startCall(conversationId, calleeId, type = 'audio') {
   }).select().single();
   if (callError) throw callError;
   active = { id: call.id, userId: user.id, role: 'caller', type };
+  await startCallTone('outgoing');
   try {
     showCall('Calling…');
     await attachSignalListener();
@@ -305,7 +368,9 @@ async function handleIncomingCall(call, uid) {
     return;
   }
   const caller = (window.FaceHUB?.state?.chats || []).find(chat => chat.id === call.conversation_id)?.name || 'FaceHUB member';
+  await startCallTone('incoming');
   const accept = window.confirm((caller || 'Someone') + ' is calling you. Answer ' + (call.call_type === 'video' ? 'video' : 'voice') + ' call?');
+  stopCallTone();
   try {
     if (accept) await answerCall(call.id, call.call_type);
     else {
