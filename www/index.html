@@ -377,7 +377,7 @@
           </div>
         </div>
       </div>
-      <div id="story-viewer-media" class="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden" onpointerdown="storyPointerDown(event)" onpointerup="storyPointerUp(event)" onpointercancel="storyPointerCancel()"></div>
+      <div id="story-viewer-media" class="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden" onpointerdown="storyPointerDown(event)" onpointerup="storyPointerUp(event)" onpointercancel="storyPointerCancel()" onclick="handleStoryTap(event)"></div>
       <div id="story-owner-actions" class="hidden p-3 flex items-center justify-between"><button onclick="showStoryViewers()" class="text-sm font-semibold"><i class="fa-regular fa-eye"></i> Viewers <span id="story-viewer-count">0</span></button><span class="text-xs text-white/60">Your story</span></div>
       <div id="story-reply-actions" class="p-3 space-y-2">
         <div class="flex items-center justify-between" id="story-reactions"><button onclick="reactToStory('❤️')">❤️</button><button onclick="reactToStory('😂')">😂</button><button onclick="reactToStory('😮')">😮</button><button onclick="reactToStory('😢')">😢</button><button onclick="reactToStory('🔥')">🔥</button><button onclick="reactToStory('👏')">👏</button></div>
@@ -939,7 +939,7 @@
       fhExpireStories();const strip=document.getElementById('stories-strip');if(!strip)return;
       const remote=(state.stories||[]).map((x,i)=>({...x,id:x.id||'remote-'+i,createdAt:x.createdAt||Date.now(),expiresAt:x.expiresAt||Date.now()+86400000,media:x.media||{type:'image',url:x.media_url||x.url},isRemote:true}));
       const all=[...fhLocalStories,...remote].filter(x=>x.expiresAt>Date.now());
-      const groups=new Map();all.forEach(x=>{const k=x.userId||x.author; if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x);});
+      const groups=new Map();all.forEach(x=>{const k=x.userId||x.author; if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x);});groups.forEach(group=>group.sort((a,b)=>a.createdAt-b.createdAt));
       const ordered=[...groups.values()].sort((a,b)=>Number(a.every(x=>fhViewed.has(x.id)))-Number(b.every(x=>fhViewed.has(x.id))));
       const me=fhMe();
       storyDisplayList=ordered.flat();
@@ -1042,14 +1042,14 @@
       fhViewed.add(x.id);const groupStories=storyDisplayList.filter(y=>(y.userId||y.author)===(x.userId||x.author));const activeSegment=groupStories.findIndex(y=>y.id===x.id);const p=document.getElementById('story-progress-list');p.innerHTML=groupStories.map((y,i)=>'<div class="fh-progress"><i style="'+(i<activeSegment?'width:100%':i===activeSegment?'width:0%;animation:storyProgress '+storyRemaining+'ms linear forwards':'width:0%')+'"></i></div>').join('');
       fhSaveStories();renderStories();if(x.isRemote&&!owner&&window.FaceHUB?.api?.recordStoryView){window.FaceHUB.api.recordStoryView(x.id).catch(e=>console.warn('[FaceHUB] Story view could not be recorded:',e.message));}storyStarted=Date.now();if(m.type!=='video')storyTimeout=setTimeout(nextStory,storyRemaining);
     }
-    function handleStoryTap(e){const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left+r.width*.3)prevStory();else nextStory();}
+    function handleStoryTap(e){if(storyGestureHandled)return;const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left+r.width*.3)prevStory();else nextStory();}
     function nextStory(){clearTimeout(storyTimeout);if(currentStoryIdx<storyDisplayList.length-1){currentStoryIdx++;renderCurrentStory();}else closeStoryViewer();}
     function prevStory(){clearTimeout(storyTimeout);if(currentStoryIdx>0){currentStoryIdx--;renderCurrentStory();}}
     function closeStoryViewer(){clearTimeout(storyTimeout);const v=document.getElementById('fh-story-video');if(v){v.pause();v.removeAttribute('src');}document.getElementById('story-viewer').classList.add('hidden');document.getElementById('story-viewer-media').innerHTML='';}
     let storyGestureStartX=0,storyGestureStartY=0,storyGestureHandled=false;
     function storyPointerDown(e){
       storyGestureStartX=e.clientX;storyGestureStartY=e.clientY;storyGestureHandled=false;
-      storyHoldTimer=setTimeout(()=>{storyPaused=true;clearTimeout(storyTimeout);const v=document.getElementById('fh-story-video');if(v)v.pause();document.getElementById('story-pause-icon').className='fa-solid fa-play';},220);
+      storyHoldTimer=setTimeout(()=>{storyPaused=true;storyGestureHandled=true;clearTimeout(storyTimeout);const v=document.getElementById('fh-story-video');if(v)v.pause();document.getElementById('story-pause-icon').className='fa-solid fa-play';},220);
     }
     function storyPointerUp(e){
       clearTimeout(storyHoldTimer);
@@ -1060,7 +1060,7 @@
         if(dx>0)prevStory();else nextStory();
         return;
       }
-      if(storyPaused){storyPaused=false;const v=document.getElementById('fh-story-video');if(v)v.play().catch(()=>{});document.getElementById('story-pause-icon').className='fa-solid fa-pause';if(!v)storyTimeout=setTimeout(nextStory,storyRemaining);}
+      if(storyPaused){storyPaused=false;storyGestureHandled=true;const v=document.getElementById('fh-story-video');if(v)v.play().catch(()=>{});document.getElementById('story-pause-icon').className='fa-solid fa-pause';if(!v)storyTimeout=setTimeout(nextStory,storyRemaining);}
     }
     function storyPointerCancel(){clearTimeout(storyHoldTimer);}
     function toggleStoryPause(){storyPaused=!storyPaused;const v=document.getElementById('fh-story-video');if(v){storyPaused?v.pause():v.play().catch(()=>{});}else if(storyPaused)clearTimeout(storyTimeout);else storyTimeout=setTimeout(nextStory,storyRemaining);document.getElementById('story-pause-icon').className=storyPaused?'fa-solid fa-play':'fa-solid fa-pause';}
