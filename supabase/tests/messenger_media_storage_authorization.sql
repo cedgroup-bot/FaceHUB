@@ -68,16 +68,33 @@ begin
     raise exception 'Conversation recipient can read an unattached sender-owned media object';
   end if;
 
-  -- Direct SQL DELETE is blocked by Storage's protect_delete trigger before RLS runs.
-  -- Assert the database exposes no authenticated DELETE/ALL policy on Storage objects.
+  -- Storage's protect_delete trigger prevents direct SQL DELETE. Verify the
+  -- facehub-media delete policy is explicitly restricted to the object's owner
+  -- UID folder, rather than incorrectly rejecting every authenticated delete
+  -- policy (including the valid owner-only policy).
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'storage'
+      and tablename = 'objects'
+      and policyname = 'facehub_media_delete_own'
+      and cmd = 'DELETE'
+      and roles @> array['authenticated']::name[]
+      and qual ilike '%facehub-media%'
+      and qual ilike '%foldername%'
+      and qual ilike '%auth.uid%'
+  ) then
+    raise exception 'Messenger media delete policy is missing or is not owner-folder scoped';
+  end if;
   if exists (
     select 1 from pg_policies
     where schemaname = 'storage'
       and tablename = 'objects'
       and cmd in ('DELETE', 'ALL')
       and (roles @> array['authenticated']::name[] or roles @> array['public']::name[])
+      and qual ilike '%facehub-media%'
+      and policyname <> 'facehub_media_delete_own'
   ) then
-    raise exception 'Authenticated Storage DELETE policy exists; verify its owner/path restrictions through the Storage API';
+    raise exception 'An additional authenticated/public DELETE policy may bypass Messenger media owner-folder restrictions';
   end if;
 
   begin
@@ -108,16 +125,8 @@ begin
     raise exception 'Unrelated account can read another user-owned media object';
   end if;
 
-  -- The same policy-level denial must hold for unrelated accounts.
-  if exists (
-    select 1 from pg_policies
-    where schemaname = 'storage'
-      and tablename = 'objects'
-      and cmd in ('DELETE', 'ALL')
-      and (roles @> array['authenticated']::name[] or roles @> array['public']::name[])
-  ) then
-    raise exception 'Unrelated account could be covered by an authenticated Storage DELETE policy';
-  end if;
+  -- The same owner-folder policy applies to unrelated accounts; direct SQL
+  -- cannot exercise Storage's API-level DELETE authorization trigger.
 
   begin
     insert into storage.objects (bucket_id, name)
