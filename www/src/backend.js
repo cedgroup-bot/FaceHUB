@@ -166,6 +166,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       media,
       likes: reactions.length,
       liked: reactions.some(reaction => reaction.user_id === currentUserId),
+      myReaction: reactions.find(reaction => reaction.user_id === currentUserId)?.reaction || null,
       shares: 0,
       reposts: feedRepostCounts.get(post.id) || 0,
       bookmarked: (post.bookmarks || []).some(bookmark => bookmark.user_id === currentUserId),
@@ -290,7 +291,7 @@ export async function createPostRepost(sourcePostId, caption = '') {
 
 export async function deletePostRepost(repostId) {
   const id = String(repostId || '').trim();
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(id)) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
     throw new Error('The repost ID is invalid.');
   }
   const { data, error } = await supabase.from('post_reposts').delete()
@@ -385,6 +386,48 @@ export async function createPost({ body = '', visibility = 'public', files = [] 
 }
 
 
+export async function loadPostById(postId) {
+  const cleanPostId = String(postId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cleanPostId)) {
+    throw new Error('The shared post is invalid.');
+  }
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const userId = authData.user?.id;
+  if (!userId) throw new Error('Sign in to open a shared post.');
+  const { data: post, error } = await supabase.from('posts')
+    .select('id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, position), post_reactions(user_id, reaction), bookmarks(user_id), comments(id)')
+    .eq('id', cleanPostId).maybeSingle();
+  if (error) throw error;
+  if (!post) throw new Error('This post is unavailable or you do not have permission to view it.');
+  const [{ data: author, error: authorError }, { data: follows, error: followsError }] = await Promise.all([
+    supabase.from('profiles').select('id, display_name, avatar_url').eq('id', post.author_id).maybeSingle(),
+    supabase.from('follows').select('following_id').eq('follower_id', userId).eq('following_id', post.author_id).maybeSingle()
+  ]);
+  if (authorError) throw authorError;
+  if (followsError) throw followsError;
+  const firstMedia = [...(post.post_media || [])].sort((a, b) => a.position - b.position)[0];
+  let media = null;
+  if (firstMedia) {
+    const { data: signed, error: signedError } = await supabase.storage.from('facehub-media')
+      .createSignedUrl(firstMedia.storage_path, 3600);
+    if (signedError) throw signedError;
+    media = { type: firstMedia.media_type, url: signed.signedUrl, storagePath: firstMedia.storage_path };
+  }
+  const reactions = post.post_reactions || [];
+  const myReaction = reactions.find(item => item.user_id === userId)?.reaction || null;
+  return {
+    id: post.id, authorId: post.author_id,
+    author: author?.display_name || 'FaceHUB member', avatar: author?.avatar_url || '',
+    text: post.body || '', createdAt: post.created_at, time: new Date(post.created_at).toLocaleString(),
+    media, likes: reactions.length, liked: !!myReaction, myReaction,
+    shares: 0, reposts: 0,
+    bookmarked: (post.bookmarks || []).some(item => item.user_id === userId),
+    isOwn: post.author_id === userId, comments: post.comments || [],
+    visibility: post.visibility, followed: !!follows
+  };
+}
+
 export async function togglePostReaction(postId, reaction = 'like') {
   const allowedReactions = new Set(['like', 'love', 'care', 'haha', 'wow', 'sad', 'angry']);
   if (!allowedReactions.has(String(reaction || '').toLowerCase())) {
@@ -409,11 +452,19 @@ export async function togglePostReaction(postId, reaction = 'like') {
     return false;
   }
   if (existing) {
-    const removed = await supabase.from('post_reactions').delete().eq('post_id', postId).eq('user_id', userId);
-    if (removed.error) throw removed.error;
+    // Update the existing row atomically. Deleting then inserting creates a
+    // gap where the reaction disappears and concurrent taps can collide.
+    const updated = await supabase.from('post_reactions')
+      .update({ reaction }).eq('post_id', postId).eq('user_id', userId);
+    if (updated.error) throw updated.error;
+  } else {
+    // Conflict-safe insert also covers two devices reacting at the same time.
+    const inserted = await supabase.from('post_reactions').upsert(
+      { post_id: postId, user_id: userId, reaction },
+      { onConflict: 'post_id,user_id' }
+    );
+    if (inserted.error) throw inserted.error;
   }
-  const inserted = await supabase.from('post_reactions').insert({ post_id: postId, user_id: userId, reaction });
-  if (inserted.error) throw inserted.error;
   const { data: post, error: postError } = await supabase.from('posts')
     .select('author_id').eq('id', postId).maybeSingle();
   if (!postError && post?.author_id && post.author_id !== userId) {
@@ -1043,7 +1094,7 @@ export async function loadMessages(conversationId, limit = 100) {
   if (currentUserError) throw currentUserError;
   const currentUserId = currentUserData.user?.id;
   const { data: messages, error } = await supabase.from('messages')
-    .select('id, conversation_id, sender_id, body, media_path, media_type, created_at')
+    .select('id, conversation_id, sender_id, body, media_path, media_type, shared_item, created_at')
     .eq('conversation_id', conversationId).order('created_at', { ascending: true }).limit(limit);
   if (error) throw error;
   const ids = [...new Set((messages || []).map(message => message.sender_id))];
@@ -1062,6 +1113,7 @@ export async function loadMessages(conversationId, limit = 100) {
     }
     return {
       ...message, author: byId.get(message.sender_id)?.display_name || 'FaceHUB member',
+      sharedItem: message.shared_item || null,
       mediaUrl, from: message.sender_id === currentUserId ? 'me' : 'them'
     };
   }));
@@ -1247,7 +1299,7 @@ async function awardAffinitySafely(friendId, eventType, sourceId) {
   }
 }
 
-export async function sendMessage(conversationId, body = '', file = null) {
+export async function sendMessage(conversationId, body = '', file = null, sharedItem = null) {
   if (typeof conversationId !== 'string' || !conversationId.trim()) {
     throw new Error('Choose a conversation before sending a message.');
   }
@@ -1270,8 +1322,21 @@ export async function sendMessage(conversationId, body = '', file = null) {
       throw new Error('Messenger attachments must be between 1 byte and 100 MB.');
     }
   }
-  if (!messageBody && !file) {
-    throw new Error('Write a message or attach a photo/video before sending.');
+  if (!messageBody && !file && !sharedItem) {
+    throw new Error('Write a message, attach media, or share an item.');
+  }
+  if (sharedItem !== null) {
+    if (!sharedItem || typeof sharedItem !== 'object' || !['post','note'].includes(sharedItem.type)) {
+      throw new Error('The shared item is invalid.');
+    }
+    const cleanText = String(sharedItem.text || '').trim();
+    const cleanAuthor = String(sharedItem.author || '').trim();
+    const cleanId = String(sharedItem.id || '').trim();
+    if (!cleanText || cleanText.length > 3000 || !cleanAuthor || cleanAuthor.length > 120 ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cleanId)) {
+      throw new Error('The shared item details are incomplete or invalid.');
+    }
+    sharedItem = { type: sharedItem.type, id: cleanId, author: cleanAuthor, text: cleanText };
   }
 
   const { data: userData, error: userError } = await supabase.auth.getUser();
@@ -1290,8 +1355,9 @@ export async function sendMessage(conversationId, body = '', file = null) {
   }
 
   const { data, error } = await supabase.from('messages').insert({
-    conversation_id: conversationId, sender_id: user.id, body: messageBody,
-    media_path: mediaPath, media_type: mediaType
+    conversation_id: conversationId, sender_id: user.id,
+    body: messageBody || (sharedItem ? (sharedItem.type === 'note' ? 'Shared a note' : 'Shared a post') : ''),
+    media_path: mediaPath, media_type: mediaType, shared_item: sharedItem
   }).select().single();
   if (error) {
     if (mediaPath) {
