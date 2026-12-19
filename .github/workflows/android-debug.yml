@@ -168,7 +168,7 @@ jobs:
           </adaptive-icon>
           XML
           done
-          convert -background '#0755df' www/assets/facehub-splash.svg -resize 1080x1920^ -gravity center -extent 1080x1920 "$RES/drawable/splash.png"
+          rsvg-convert --width 1080 --height 1920 www/assets/facehub-splash.svg -o "$RES/drawable/splash.png"
           # Match the native launch window to FaceHUB's blue brand color to eliminate the white flash.
           node <<'NODE'
           const fs = require('fs');
