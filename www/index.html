@@ -1287,6 +1287,14 @@
       showToast('Post link shared!');
     }
 
+    async function removePostRepost(id) {
+      try {
+        await window.FaceHUB.api.deletePostRepost(id);
+        await faceHubRefreshFeed();
+        showToast('Repost removed');
+      } catch (error) { showToast(error.message || 'Could not remove repost'); }
+    }
+
     async function removePagePostRepost(id, targetPageId = null) {
       try {
         await window.FaceHUB.api.deletePagePostRepost(id);
@@ -1569,25 +1577,18 @@
         }
         return;
       }
-      const origAuthor = source === 'channel' ? state.channel.name : item.author;
-      const origText = item.text || item.caption || item.question || '';
-      const origMedia = item.media || (source === 'video' ? { type: 'video', url: item.url } : null);
-      state.posts.unshift({
-        id: uid('p'),
-        author: state.profile.name,
-        avatar: state.profile.avatar,
-        time: 'Just now',
-        text: quote,
-        media: null,
-        repostOf: { author: origAuthor, text: origText, media: origMedia },
-        likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false, isOwn: true, comments: []
-      });
-      if (typeof item.reposts === 'number') item.reposts++;
-      saveState();
-      closeRepostModal();
-      if (activeTab === 'feed') renderFeed();
-      if (activeTab === 'videos') renderVideos();
-      showToast('Reposted to your Feed & Profile!');
+      if (source === 'feed' && !item.isPostRepost && !item.isPageRepost) {
+        try {
+          await window.FaceHUB.api.createPostRepost(id, quote);
+          closeRepostModal();
+          await faceHubRefreshFeed();
+          showToast('Reposted to your Feed');
+        } catch (error) {
+          showToast(error.message || 'Could not repost this post');
+        }
+        return;
+      }
+      showToast('This item type does not support a saved repost yet.');
     }
 
     // ==================== MESSENGER ====================
