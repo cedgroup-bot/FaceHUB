@@ -290,7 +290,7 @@ export async function createPostRepost(sourcePostId, caption = '') {
 
 export async function deletePostRepost(repostId) {
   const id = String(repostId || '').trim();
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(id)) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
     throw new Error('The repost ID is invalid.');
   }
   const { data, error } = await supabase.from('post_reposts').delete()
@@ -409,11 +409,16 @@ export async function togglePostReaction(postId, reaction = 'like') {
     return false;
   }
   if (existing) {
-    const removed = await supabase.from('post_reactions').delete().eq('post_id', postId).eq('user_id', userId);
-    if (removed.error) throw removed.error;
+    // Update the existing row atomically. Deleting then inserting creates a
+    // gap where the reaction disappears and concurrent taps can collide.
+    const updated = await supabase.from('post_reactions')
+      .update({ reaction }).eq('post_id', postId).eq('user_id', userId);
+    if (updated.error) throw updated.error;
+  } else {
+    const inserted = await supabase.from('post_reactions')
+      .insert({ post_id: postId, user_id: userId, reaction });
+    if (inserted.error) throw inserted.error;
   }
-  const inserted = await supabase.from('post_reactions').insert({ post_id: postId, user_id: userId, reaction });
-  if (inserted.error) throw inserted.error;
   const { data: post, error: postError } = await supabase.from('posts')
     .select('author_id').eq('id', postId).maybeSingle();
   if (!postError && post?.author_id && post.author_id !== userId) {
@@ -1043,7 +1048,7 @@ export async function loadMessages(conversationId, limit = 100) {
   if (currentUserError) throw currentUserError;
   const currentUserId = currentUserData.user?.id;
   const { data: messages, error } = await supabase.from('messages')
-    .select('id, conversation_id, sender_id, body, media_path, media_type, created_at')
+    .select('id, conversation_id, sender_id, body, media_path, media_type, shared_item, created_at')
     .eq('conversation_id', conversationId).order('created_at', { ascending: true }).limit(limit);
   if (error) throw error;
   const ids = [...new Set((messages || []).map(message => message.sender_id))];
@@ -1062,6 +1067,7 @@ export async function loadMessages(conversationId, limit = 100) {
     }
     return {
       ...message, author: byId.get(message.sender_id)?.display_name || 'FaceHUB member',
+      sharedItem: message.shared_item || null,
       mediaUrl, from: message.sender_id === currentUserId ? 'me' : 'them'
     };
   }));
@@ -1247,7 +1253,7 @@ async function awardAffinitySafely(friendId, eventType, sourceId) {
   }
 }
 
-export async function sendMessage(conversationId, body = '', file = null) {
+export async function sendMessage(conversationId, body = '', file = null, sharedItem = null) {
   if (typeof conversationId !== 'string' || !conversationId.trim()) {
     throw new Error('Choose a conversation before sending a message.');
   }
@@ -1270,8 +1276,21 @@ export async function sendMessage(conversationId, body = '', file = null) {
       throw new Error('Messenger attachments must be between 1 byte and 100 MB.');
     }
   }
-  if (!messageBody && !file) {
-    throw new Error('Write a message or attach a photo/video before sending.');
+  if (!messageBody && !file && !sharedItem) {
+    throw new Error('Write a message, attach media, or share an item.');
+  }
+  if (sharedItem !== null) {
+    if (!sharedItem || typeof sharedItem !== 'object' || !['post','note'].includes(sharedItem.type)) {
+      throw new Error('The shared item is invalid.');
+    }
+    const cleanText = String(sharedItem.text || '').trim();
+    const cleanAuthor = String(sharedItem.author || '').trim();
+    const cleanId = String(sharedItem.id || '').trim();
+    if (!cleanText || cleanText.length > 3000 || !cleanAuthor || cleanAuthor.length > 120 ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cleanId)) {
+      throw new Error('The shared item details are incomplete or invalid.');
+    }
+    sharedItem = { type: sharedItem.type, id: cleanId, author: cleanAuthor, text: cleanText };
   }
 
   const { data: userData, error: userError } = await supabase.auth.getUser();
@@ -1290,8 +1309,9 @@ export async function sendMessage(conversationId, body = '', file = null) {
   }
 
   const { data, error } = await supabase.from('messages').insert({
-    conversation_id: conversationId, sender_id: user.id, body: messageBody,
-    media_path: mediaPath, media_type: mediaType
+    conversation_id: conversationId, sender_id: user.id,
+    body: messageBody || (sharedItem ? (sharedItem.type === 'note' ? 'Shared a note' : 'Shared a post') : ''),
+    media_path: mediaPath, media_type: mediaType, shared_item: sharedItem
   }).select().single();
   if (error) {
     if (mediaPath) {
