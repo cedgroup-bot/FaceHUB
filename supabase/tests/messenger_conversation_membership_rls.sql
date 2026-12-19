@@ -57,12 +57,16 @@ values ('d6700000-0000-4000-8000-000000000067', 'b6700000-0000-4000-8000-0000000
 insert into public.messages (conversation_id, sender_id, body, media_path, media_type)
 values ('d6700000-0000-4000-8000-000000000067', 'a6700000-0000-4000-8000-000000000067', 'Messenger RLS regression test', 'test/video.mp4', 'video');
 
-if not exists (
-  select 1 from public.messages
-  where conversation_id = 'd6700000-0000-4000-8000-000000000067' and media_type = 'video'
-) then
-  raise exception 'Messenger did not persist the video attachment type';
-end if;
+do $test$
+begin
+  if not exists (
+    select 1 from public.messages
+    where conversation_id = 'd6700000-0000-4000-8000-000000000067' and media_type = 'video'
+  ) then
+    raise exception 'Messenger did not persist the video attachment type';
+  end if;
+end;
+$test$;
 
 -- A non-creator member cannot invite a third account or delete the conversation.
 select set_config('request.jwt.claim.sub', 'b6700000-0000-4000-8000-000000000067', true);
