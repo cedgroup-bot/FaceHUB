@@ -350,7 +350,7 @@ export async function unfollowUser(targetUserId) {
 
 export async function searchProfiles(searchText, limit = 20, offset = 0) {
   const rawTerm = String(searchText || '').trim();
-  const term = rawTerm.replace(/^@+/, '').replace(/[,%()"'\\\\]/g, ' ').replace(/\\s+/g, ' ').trim();
+  const term = rawTerm.replace(/^@+/, '').replace(/[,%()"'\\\\]/g, ' ').replace(/\s+/g, ' ').trim();
   if (term.length < 2) return [];
   const { data: authData, error: authError } = await supabase.auth.getUser();
   if (authError) throw authError;
