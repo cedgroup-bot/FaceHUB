@@ -321,8 +321,9 @@ function resolveFeedMediaType(file) {
   if (!mimeType) {
     throw new Error('This photo or video format is not supported. Use JPG, PNG, WebP, AVIF, MP4, WebM, or MOV.');
   }
-  if (Number(file?.size) > FACEHUB_POST_MEDIA_LIMIT) {
-    throw new Error('Feed photos and videos must be 100 MB or smaller.');
+  const fileSize = Number(file?.size);
+  if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > FACEHUB_POST_MEDIA_LIMIT) {
+    throw new Error('Feed photos and videos must be larger than 0 bytes and no larger than 100 MB.');
   }
   return { mimeType, mediaType: FACEHUB_POST_MEDIA_TYPES.get(mimeType) };
 }
@@ -385,6 +386,16 @@ export async function createPost({ body = '', visibility = 'public', files = [] 
 
 
 export async function togglePostReaction(postId, reaction = 'like') {
+  const allowedReactions = new Set(['like', 'love', 'care', 'haha', 'wow', 'sad', 'angry']);
+  if (!allowedReactions.has(String(reaction || '').toLowerCase())) {
+    throw new Error('Choose a valid reaction.');
+  }
+  const cleanPostId = String(postId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cleanPostId)) {
+    throw new Error('The post is invalid or no longer available.');
+  }
+  reaction = String(reaction).toLowerCase();
+  postId = cleanPostId;
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
   const userId = userData.user?.id;
@@ -2055,11 +2066,28 @@ export async function updateChannelSettings(channelId, fields) {
   return data;
 }
 
-export async function sendChannelBroadcast(channelId, body, file = null, { signed = true, silent = false } = {}) {
+export async function sendChannelBroadcast(channelId, body = '', file = null, { signed = true, silent = false } = {}) {
   const user = await currentFaceHubUser();
-  const media = await uploadSocialMedia(user, 'channels', channelId, file);
+  const cleanChannelId = String(channelId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cleanChannelId)) {
+    throw new Error('Choose a valid Channel before publishing.');
+  }
+  const cleanBody = String(body || '').trim();
+  if (!cleanBody && !file) throw new Error('Write a broadcast or attach a photo/video.');
+  if (cleanBody.length > 10000) throw new Error('Channel broadcasts must be 10,000 characters or fewer.');
+  if (file) {
+    const allowedTypes = new Set(['image/jpeg','image/png','image/webp','image/avif','video/mp4','video/webm','video/quicktime']);
+    const size = Number(file.size);
+    if (!allowedTypes.has(String(file.type || '').toLowerCase())) {
+      throw new Error('Unsupported Channel media. Use JPG, PNG, WebP, AVIF, MP4, WebM, or MOV.');
+    }
+    if (!Number.isFinite(size) || size <= 0 || size > 20 * 1024 * 1024) {
+      throw new Error('Channel media must be larger than 0 bytes and no larger than 20 MB.');
+    }
+  }
+  const media = await uploadSocialMedia(user, 'channels', cleanChannelId, file);
   const { data, error } = await supabase.from('channel_messages').insert({
-    channel_id: channelId, author_id: user.id, body: body.trim(),
+    channel_id: cleanChannelId, author_id: user.id, body: cleanBody,
     media_path: media.path, media_type: media.type,
     message_type: 'post', signed_author: signed, silent
   }).select().single();
@@ -2072,9 +2100,21 @@ export async function sendChannelBroadcast(channelId, body, file = null, { signe
 
 export async function createChannelPoll(channelId, question, options) {
   const user = await currentFaceHubUser();
-  const pollOptions = options.map(text => ({ text, votes: 0 }));
+  const cleanChannelId = String(channelId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cleanChannelId)) {
+    throw new Error('Choose a valid Channel before creating a poll.');
+  }
+  const cleanQuestion = String(question || '').trim();
+  const cleanOptions = Array.isArray(options)
+    ? [...new Set(options.map(value => String(value || '').trim()).filter(Boolean))]
+    : [];
+  if (!cleanQuestion || cleanQuestion.length > 500) throw new Error('Poll questions must be between 1 and 500 characters.');
+  if (cleanOptions.length < 2 || cleanOptions.length > 5 || cleanOptions.some(value => value.length > 100)) {
+    throw new Error('A Channel poll needs 2–5 options, each no longer than 100 characters.');
+  }
+  const pollOptions = cleanOptions.map(text => ({ text, votes: 0 }));
   const { data, error } = await supabase.from('channel_messages').insert({
-    channel_id: channelId, author_id: user.id, body: question,
+    channel_id: cleanChannelId, author_id: user.id, body: cleanQuestion,
     message_type: 'poll', poll_options: pollOptions, signed_author: true
   }).select().single();
   if (error) throw error;
