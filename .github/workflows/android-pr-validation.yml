@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, feat/background-push-notifications, fix/android-firebase-fcm-ci, integration/pr88-pr89-social, fix/pr90-social-publishing-hardening]
   push:
-    branches: [feat/page-post-deep-links, feat/page-post-sharing-reposts, integration/messenger-main-sync]
+    branches: [feat/page-post-deep-links, feat/page-post-sharing-reposts, integration/messenger-main-sync, feat/messenger-native-chat-bubbles]
   workflow_dispatch:
 
 permissions:
