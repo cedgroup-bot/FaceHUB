@@ -86,7 +86,7 @@ Deno.serve(async req => {
             priority: "high",
             notification: {
               channel_id: notification.kind === "call" ? "facehub_calls" : "facehub_notifications",
-              ...(notification.kind === "call" ? { sound: "default", default_sound: true, visibility: "public" } : {})
+              ...(notification.kind === "call" ? { sound: "default" } : {})
             }
           }
         }
