@@ -1,8 +1,9 @@
--- Create one recipient-scoped notification for each Messenger message.
--- The existing notification INSERT trigger then dispatches FCM to each recipient device.
+-- Extend the existing Messenger notification trigger with media-aware message text.
+-- The earlier social notification migration already owns the single messages trigger;
+-- replacing its function avoids creating a second notification for every message.
 begin;
 
-create or replace function private.notify_messenger_message_push_event()
+create or replace function private.notify_message_created()
 returns trigger
 language plpgsql
 security definer
@@ -29,10 +30,5 @@ begin
   return new;
 end;
 $$;
-
-drop trigger if exists facehub_notify_messenger_message_push on public.messages;
-create trigger facehub_notify_messenger_message_push
-after insert on public.messages
-for each row execute function private.notify_messenger_message_push_event();
 
 commit;
