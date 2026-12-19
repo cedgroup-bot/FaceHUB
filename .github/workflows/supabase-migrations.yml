@@ -188,6 +188,14 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/profile_about_persistence.sql
 
+      - name: Run Affinity event provenance and idempotency tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/affinity_event_authorization.sql
+
       - name: Run real concurrent Page media cleanup claim race
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
