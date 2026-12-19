@@ -865,6 +865,68 @@ export function watchConversationMessages(conversationId, onMessages) {
   };
 }
 
+
+// Keep the Messenger inbox live even when the recipient has not opened a thread.
+// Event payloads are wake-up signals only; conversation data is reloaded through RLS.
+export function watchMessengerInbox(userId, onConversations) {
+  if (!userId || typeof onConversations !== 'function') return () => {};
+  let active = true;
+  let refreshGeneration = 0;
+  let timer = null;
+
+  const refresh = () => {
+    if (!active) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(async () => {
+      timer = null;
+      const generation = ++refreshGeneration;
+      try {
+        const { data: authData, error: authError } = await supabase.auth.getUser();
+        if (authError) throw authError;
+        if (!authData.user || authData.user.id !== userId) return;
+        const conversations = await loadConversations();
+        if (active && generation === refreshGeneration) await onConversations(conversations);
+      } catch (error) {
+        if (active) console.warn('[FaceHUB] Could not refresh Messenger inbox:', error.message || error);
+      }
+    }, 180);
+  };
+
+  const channel = supabase.channel('facehub:messenger-inbox:' + userId)
+    .on('postgres_changes', {
+      event: 'INSERT',
+      schema: 'public',
+      table: 'conversation_members',
+      filter: 'user_id=eq.' + userId
+    }, refresh)
+    .on('postgres_changes', {
+      event: 'INSERT',
+      schema: 'public',
+      table: 'messages'
+    }, refresh)
+    .on('postgres_changes', {
+      event: 'UPDATE',
+      schema: 'public',
+      table: 'messages'
+    }, refresh)
+    .subscribe(status => {
+      if (status === 'SUBSCRIBED') refresh();
+      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        console.warn('[FaceHUB] Messenger inbox channel status:', status);
+      }
+    });
+
+  return () => {
+    active = false;
+    refreshGeneration++;
+    if (timer) clearTimeout(timer);
+    timer = null;
+    supabase.removeChannel(channel).catch(error => {
+      console.warn('[FaceHUB] Could not close Messenger inbox channel:', error.message || error);
+    });
+  };
+}
+
 async function awardAffinitySafely(friendId, eventType, sourceId) {
   if (!friendId || !sourceId) return;
   try {
