@@ -588,7 +588,7 @@
     function createDefaultState() {
       return {
         loggedIn: false,
-        profile: { name: '', avatar: '', cover: '', bio: '', statusNote: '', work: '', education: '', livesIn: '', hometown: '', relationship: '', joined: '', friendsCount: 0 },
+        profile: { name: '', username: '', avatar: '', cover: '', bio: '', statusNote: '', work: '', education: '', livesIn: '', hometown: '', relationship: '', joined: '', friendsCount: 0 },
         stories: [], posts: [], videos: [], chats: [], notifications: [],
         page: { name: '', category: '', bio: '', followers: 0, reach: [], themeColor: '#1877F2', roles: [], posts: [] },
         channel: { name: '', handle: '', description: '', isPublic: true, signMessages: true, silentDefault: false, subscribers: [], messages: [] }
@@ -3251,6 +3251,7 @@
         const profile = await window.FaceHUB.api.ensureProfile(user);
         if (!stillCurrent()) return;
         state.profile.name = profile.display_name || user.email?.split('@')[0] || 'FaceHUB member';
+        state.profile.username = profile.username || '';
         state.profile.avatar = profile.avatar_url || DEFAULT_AVATAR;
         state.profile.cover = profile.cover_url || DEFAULT_COVER;
         state.profile.bio = profile.bio || '';
