@@ -386,6 +386,48 @@ export async function createPost({ body = '', visibility = 'public', files = [] 
 }
 
 
+export async function loadPostById(postId) {
+  const cleanPostId = String(postId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cleanPostId)) {
+    throw new Error('The shared post is invalid.');
+  }
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const userId = authData.user?.id;
+  if (!userId) throw new Error('Sign in to open a shared post.');
+  const { data: post, error } = await supabase.from('posts')
+    .select('id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, position), post_reactions(user_id, reaction), bookmarks(user_id), comments(id)')
+    .eq('id', cleanPostId).maybeSingle();
+  if (error) throw error;
+  if (!post) throw new Error('This post is unavailable or you do not have permission to view it.');
+  const [{ data: author, error: authorError }, { data: follows, error: followsError }] = await Promise.all([
+    supabase.from('profiles').select('id, display_name, avatar_url').eq('id', post.author_id).maybeSingle(),
+    supabase.from('follows').select('following_id').eq('follower_id', userId).eq('following_id', post.author_id).maybeSingle()
+  ]);
+  if (authorError) throw authorError;
+  if (followsError) throw followsError;
+  const firstMedia = [...(post.post_media || [])].sort((a, b) => a.position - b.position)[0];
+  let media = null;
+  if (firstMedia) {
+    const { data: signed, error: signedError } = await supabase.storage.from('facehub-media')
+      .createSignedUrl(firstMedia.storage_path, 3600);
+    if (signedError) throw signedError;
+    media = { type: firstMedia.media_type, url: signed.signedUrl, storagePath: firstMedia.storage_path };
+  }
+  const reactions = post.post_reactions || [];
+  const myReaction = reactions.find(item => item.user_id === userId)?.reaction || null;
+  return {
+    id: post.id, authorId: post.author_id,
+    author: author?.display_name || 'FaceHUB member', avatar: author?.avatar_url || '',
+    text: post.body || '', createdAt: post.created_at, time: new Date(post.created_at).toLocaleString(),
+    media, likes: reactions.length, liked: !!myReaction, myReaction,
+    shares: 0, reposts: 0,
+    bookmarked: (post.bookmarks || []).some(item => item.user_id === userId),
+    isOwn: post.author_id === userId, comments: post.comments || [],
+    visibility: post.visibility, followed: !!follows
+  };
+}
+
 export async function togglePostReaction(postId, reaction = 'like') {
   const allowedReactions = new Set(['like', 'love', 'care', 'haha', 'wow', 'sad', 'angry']);
   if (!allowedReactions.has(String(reaction || '').toLowerCase())) {
