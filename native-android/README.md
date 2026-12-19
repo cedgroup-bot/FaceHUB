@@ -1,9 +1,13 @@
 # FaceHUB native Messenger bubbles
 
-This module is copied into the generated Capacitor Android project by the Android CI workflow.
+This native bridge is copied into the generated Capacitor Android project by both Android CI workflows.
 
-- Android 10+ (API 29+): posts a conversation notification with Android BubbleMetadata and a long-lived conversation shortcut.
-- Android 6–9: posts a standard high-importance notification; the OS does not support native notification bubbles.
-- The user and launcher must allow bubbles for the FaceHUB message channel. The app cannot silently override a user's bubble preference.
-- The current FCM delivery path is still handled by the Capacitor push plugin. This bridge is a native UI foundation for messages received while the app is active; background/killed-app push-to-bubble delivery requires a dedicated FirebaseMessagingService integration that must preserve Capacitor token registration. It is intentionally not claimed as complete here.
-- Bubble taps use facehub://conversation/{id}; the web app must route that deep link to the matching conversation.
+- Android 10+ (API 29+): posts a conversation notification with Android BubbleMetadata and a long-lived conversation shortcut. The MainActivity is resizable so Android can present it in a bubble window.
+- Android 6–9: posts a high-importance standard notification; those OS versions do not support native notification bubbles.
+- The user, Android system, and launcher must allow bubbles for the FaceHUB Messenger channel. The app cannot override a user's bubble preference.
+- `FaceHubMessagingService` subclasses Capacitor's `MessagingService`, calls its implementation first, and keeps token-rotation and foreground-event behavior. The generated manifest points the existing Firebase Messaging intent filter to this subclass.
+- Messenger notifications use high-priority data-only FCM payloads. The native service can create a conversation bubble when the WebView is backgrounded or not running. Other notification types keep the normal FCM notification payload.
+- Bubble taps use `facehub://conversation/{id}`. The web app loads the conversation through the authenticated API; Supabase row-level security remains the authority for membership/access.
+- Android force-stop, denied notification permission, disabled bubbles, Do Not Disturb, device power management, and network conditions can still prevent or delay delivery.
+
+Physical-device verification is required before merge. CI alone cannot prove background delivery or bubble rendering across OEM launchers.
