@@ -913,6 +913,11 @@
     }
 
 
+    function openMemoriesFeed(){
+      const target=document.getElementById('feed-list');
+      if(target) target.scrollIntoView({behavior:'smooth',block:'start'});
+    }
+
     // Stories Lite: local-first creator/viewer layered over authenticated stories.
     const FH_STORY_KEY='facehub_stories_lite_v1';
     const FH_VIEWED_KEY='facehub_story_viewed_v1';
@@ -930,11 +935,6 @@
     function fhSaveStories(){localStorage.setItem(fhAccountStorageKey(FH_STORY_KEY),JSON.stringify(fhLocalStories));localStorage.setItem(fhAccountStorageKey(FH_ARCHIVE_KEY),JSON.stringify(fhArchivedStories));localStorage.setItem(fhAccountStorageKey(FH_VIEWED_KEY),JSON.stringify([...fhViewed]));}
     function fhExpireStories(){const now=Date.now();fhLocalStories=fhLocalStories.filter(x=>{if(x.expiresAt>now)return true;fhArchivedStories.push(x);return false;});fhSaveStories();}
     function fhMe(){return {id:window.FaceHUB?.runtime?.session?.user?.id||'local-me',author:state.profile?.name||'You',avatar:state.profile?.avatar||DEFAULT_AVATAR};}
-    function openMemoriesFeed(){
-      const target=document.getElementById('feed-list');
-      if(target) target.scrollIntoView({behavior:'smooth',block:'start'});
-    }
-
     function renderStories(){
       fhExpireStories();const strip=document.getElementById('stories-strip');if(!strip)return;
       const remote=(state.stories||[]).map((x,i)=>({...x,id:x.id||'remote-'+i,createdAt:x.createdAt||Date.now(),expiresAt:x.expiresAt||Date.now()+86400000,media:x.media||{type:'image',url:x.media_url||x.url},isRemote:true}));
@@ -944,17 +944,14 @@
       const me=fhMe();
       storyDisplayList=ordered.flat();
       const memory=faceHubMemories[0];
-      let memoryStoryIndex=-1;
       if(memory){
-        const memoryStory={
+        storyDisplayList.push({
           id:'memory-'+memory.id, userId:me.id, author:me.author, avatar:me.avatar,
           createdAt:memory.createdAt, expiresAt:Date.now()+86400000,
           media:memory.media||{type:'text'}, text:memory.text||'A memory from this day',
           caption:memory.text||'', background:fhGradients[0],
           memoryAgeLabel:memory.memoryAgeLabel, isMemory:true
-        };
-        memoryStoryIndex=storyDisplayList.length;
-        storyDisplayList.push(memoryStory);
+        });
       }
       const create='<button onclick="openStoryCreator()" class="fh-story-card bg-white dark:bg-gray-800 text-gray-900 dark:text-white"><div class="h-[126px] overflow-hidden"><img class="w-full h-full object-cover" src="'+esc(me.avatar)+'"></div><div class="absolute left-0 right-0 bottom-0 h-[55px] bg-white dark:bg-gray-800 flex items-end justify-center pb-2"><b class="text-[11px]">Create story</b></div><span class="absolute left-1/2 -translate-x-1/2 top-[112px] w-8 h-8 rounded-full bg-blue-600 border-4 border-white dark:border-gray-800 text-white flex items-center justify-center">+</span></button>';
       const cards=ordered.map(group=>{const x=group[0],viewed=group.every(y=>fhViewed.has(y.id)),m=x.media||{},bg=m.type==='text'?(x.background||fhGradients[0]):'';
@@ -1650,18 +1647,6 @@
       status.classList.toggle('text-gray-400', !online);
     }
 
-    window.addEventListener('facehub:push-opened', event => {
-      const kind = event.detail?.data?.kind || '';
-      if (kind === 'message' || kind === 'call') {
-        switchTab('messenger');
-      } else if (kind === 'friend_request' || kind === 'friend_accepted') {
-        switchTab('menu');
-        openMenuSub('friends');
-      } else {
-        switchTab('feed');
-      }
-    });
-
     window.addEventListener('facehub:messenger-presence', event => {
       messengerOnlineUsers = Array.isArray(event.detail) ? event.detail : [];
       renderMessengerPeople();
@@ -1679,17 +1664,22 @@
         return;
       }
       box.innerHTML = filtered.map(c => {
-        const last = c.messages[c.messages.length - 1];
-        const preview = last ? (last.media ? `[${last.media.type}] ` : '') + (last.text || '') : 'No messages yet';
+        const activeLast = activeChatId === c.id ? c.messages[c.messages.length - 1] : null;
+        const summary = c.lastMessage;
+        const preview = activeLast
+          ? (activeLast.media ? `[${activeLast.media.type}] ` : '') + (activeLast.text || '')
+          : summary ? (summary.media_type ? `[${summary.media_type}] ` : '') + (summary.body || (summary.media_type ? 'Attachment' : 'Message'))
+          : 'No messages yet';
+        const previewTime = activeLast?.time || (summary?.created_at ? new Date(summary.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
         return `
           <div onclick="openChatThread('${c.id}')" class="px-3.5 py-3 flex items-center gap-3 hover:bg-gray-50 dark:hover:bg-gray-800/60 cursor-pointer">
             <img src="${c.avatar || DEFAULT_AVATAR}" class="w-12 h-12 rounded-full object-cover shrink-0" />
             <div class="flex-1 min-w-0">
               <div class="flex items-center justify-between">
                 <p class="font-bold text-sm truncate">${esc(c.name)}</p>
-                <span class="text-[10px] text-gray-400">${last ? esc(last.time) : ''}</span>
+                <span class="text-[10px] text-gray-400">${esc(previewTime)}</span>
               </div>
-              <p class="text-xs text-gray-500 dark:text-gray-400 truncate">${esc(preview)}</p>
+              <div class="flex items-center gap-2"><p class="text-xs text-gray-500 dark:text-gray-400 truncate flex-1">${esc(preview)}</p>${c.unread > 0 ? `<span class="min-w-5 h-5 px-1 rounded-full bg-fh-blue text-white text-[10px] font-bold flex items-center justify-center">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</div>
             </div>
             ${c.unread ? `<span class="min-w-[18px] h-[18px] px-1 rounded-full bg-fh-blue text-white text-[10px] font-bold flex items-center justify-center">${c.unread}</span>` : ''}
           </div>`;
@@ -1716,6 +1706,11 @@
         }));
         renderChatMessages();
         renderChatsList();
+        window.FaceHUB.api.markMessengerConversationRead(id).then(() => {
+          chat.unread = 0;
+          updateBadges();
+          renderChatsList();
+        }).catch(error => console.warn('[FaceHUB] Could not mark conversation read:', error.message || error));
       };
 
       try {
@@ -1791,20 +1786,14 @@
     }
 
     async function startMessengerCall(type) {
-      const chat = state.chats.find(c => c.id === activeChatId);
-      if (!chat) return showToast('Open a conversation before calling.');
-      const currentId = window.FaceHUB?.runtime?.session?.user?.id;
-      const members = Array.isArray(chat.members) ? chat.members : [];
-      // userId is the direct-chat fallback for older in-memory chat objects;
-      // the full membership list remains authoritative for group detection.
-      const others = members.filter(member => member?.id && member.id !== currentId);
-      const otherId = others.length === 1 ? others[0].id
-        : (members.length === 0 && chat.userId && chat.userId !== currentId ? chat.userId : null);
-      if (!otherId || others.length > 1) {
-        return showToast('Voice and video calls are available in one-to-one conversations only.');
-      }
-      try { await window.FaceHUB.calls.startCall(activeChatId, otherId, type); }
-      catch (error) { showToast(error.message || 'Could not start call.'); }
+      if (!activeChatId) return showToast('Open a conversation before calling.');
+      try {
+        // Re-read membership under the signed-in user's RLS rather than trusting
+        // potentially stale in-memory inbox data when classifying direct vs group chats.
+        const otherId = await window.FaceHUB.api.getConversationCallTarget(activeChatId);
+        if (!otherId) return showToast('Voice and video calls are available in one-to-one conversations only.');
+        await window.FaceHUB.calls.startCall(activeChatId, otherId, type);
+      } catch (error) { showToast(error.message || 'Could not start call.'); }
     }
 
     async function sendChatMessage() {
@@ -3575,7 +3564,8 @@
           // Keep the authoritative membership list on the chat model. Call
           // controls need it to distinguish a direct chat from a group chat.
           members: Array.isArray(conversation.members) ? conversation.members : [],
-          unread: chat.unread || 0,
+          unread: Number(conversation.unread_count || 0),
+          lastMessage: conversation.last_message || null,
           autoReply: false,
           messages: Array.isArray(chat.messages) ? chat.messages : []
         });
