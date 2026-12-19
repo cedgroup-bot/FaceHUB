@@ -1713,7 +1713,7 @@
       const applyMessages = messages => {
         if (generation !== messageOpenGeneration || activeChatId !== id) return;
         chat.messages = messages.map(message => ({
-          id: message.id, from: message.from, text: message.body,
+          id: message.id, from: message.from, text: message.body, created_at: message.created_at,
           time: new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           media: message.mediaUrl ? { type: message.media_type || 'image', url: message.mediaUrl } : null
         }));
@@ -1765,19 +1765,20 @@
       ].sort((a, b) => a.sortAt - b.sortAt);
       box.innerHTML = timeline.map(m => {
         if (m.timelineType === 'call') {
-          const missed = ['missed', 'declined', 'failed'].includes(m.status);
+          const missed = m.status === 'missed';
+          const failed = m.status === 'failed';
           const video = m.call_type === 'video';
           const duration = m.durationSeconds > 0
             ? (m.durationSeconds >= 3600 ? `${Math.floor(m.durationSeconds / 3600)} hr ${Math.floor((m.durationSeconds % 3600) / 60)} min` : m.durationSeconds >= 60 ? `${Math.floor(m.durationSeconds / 60)} min ${m.durationSeconds % 60} secs` : `${m.durationSeconds} secs`)
             : '';
-          const label = missed ? (m.status === 'missed' ? 'Missed' : m.status === 'declined' ? 'Declined' : 'Failed') : 'Completed';
+          const label = missed ? 'Missed' : failed ? 'Failed' : m.status === 'declined' ? 'Declined' : 'Completed';
           const action = m.from === 'me' ? 'Call again' : 'Call back';
           return `
             <div class="flex ${m.from === 'me' ? 'justify-end' : 'justify-start'} my-2">
               <div class="w-[78%] max-w-sm rounded-3xl bg-gray-100 dark:bg-gray-800 px-4 py-3 shadow-sm">
                 <div class="flex items-center gap-3">
-                  <span class="w-11 h-11 rounded-full ${missed ? 'bg-gray-400' : 'bg-fh-blue'} text-white flex items-center justify-center shrink-0"><i class="fa-solid ${video ? 'fa-video' : 'fa-phone'}"></i></span>
-                  <div class="min-w-0"><p class="font-semibold text-sm text-gray-900 dark:text-white">${missed ? 'Missed ' : ''}${video ? 'video' : 'audio'} call</p><p class="text-xs text-gray-500">${duration || label}</p></div>
+                  <span class="w-11 h-11 rounded-full ${missed || failed ? 'bg-gray-400' : 'bg-fh-blue'} text-white flex items-center justify-center shrink-0"><i class="fa-solid ${video ? 'fa-video' : 'fa-phone'}"></i></span>
+                  <div class="min-w-0"><p class="font-semibold text-sm text-gray-900 dark:text-white">${missed ? 'Missed ' : failed ? 'Failed ' : m.status === 'declined' ? 'Declined ' : ''}${video ? 'video' : 'audio'} call</p><p class="text-xs text-gray-500">${duration || label}</p></div>
                 </div>
                 <p class="text-[10px] text-gray-400 mt-2">${new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
                 <button onclick="startMessengerCall('${video ? 'video' : 'audio'}')" class="w-full mt-3 rounded-xl bg-white dark:bg-gray-700 py-2.5 text-sm font-semibold text-gray-900 dark:text-white">${action}</button>
