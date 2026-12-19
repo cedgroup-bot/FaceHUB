@@ -1541,6 +1541,8 @@
 
     // ==================== MESSENGER ====================
     let activeChatId = null;
+    let activeMessageWatch = null;
+    let messageOpenGeneration = 0;
     let messengerOnlineUsers = [];
     const pendingMessengerOpens = new Set();
     let pendingChatMedia = null;
@@ -1632,21 +1634,31 @@
     }
 
     async function openChatThread(id) {
-      activeChatId = id;
       const chat = state.chats.find(c => c.id === id);
       if (!chat) return;
+      const generation = ++messageOpenGeneration;
+      if (activeMessageWatch) { activeMessageWatch(); activeMessageWatch = null; }
+      activeChatId = id;
       document.getElementById('chat-header-avatar').src = chat.avatar || DEFAULT_AVATAR;
       document.getElementById('chat-header-name').textContent = chat.name;
       updateActiveChatPresence();
       document.getElementById('messenger-thread-view').classList.remove('hidden');
-      try {
-        const messages = await window.FaceHUB.api.loadMessages(id);
+
+      const applyMessages = messages => {
+        if (generation !== messageOpenGeneration || activeChatId !== id) return;
         chat.messages = messages.map(message => ({
           id: message.id, from: message.from, text: message.body,
           time: new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          media: message.mediaUrl ? { type: 'image', url: message.mediaUrl } : null
+          media: message.mediaUrl ? { type: message.media_type || 'image', url: message.mediaUrl } : null
         }));
         renderChatMessages();
+        renderChatsList();
+      };
+
+      try {
+        applyMessages(await window.FaceHUB.api.loadMessages(id));
+        if (generation !== messageOpenGeneration || activeChatId !== id) return;
+        activeMessageWatch = window.FaceHUB.api.watchConversationMessages(id, applyMessages);
       } catch (error) { showToast(error.message || 'Could not load conversation'); }
     }
 
@@ -1658,6 +1670,8 @@
     }
 
     function closeChatThread() {
+      messageOpenGeneration++;
+      if (activeMessageWatch) { activeMessageWatch(); activeMessageWatch = null; }
       activeChatId = null;
       document.getElementById('messenger-thread-view').classList.add('hidden');
       renderChatsList();
