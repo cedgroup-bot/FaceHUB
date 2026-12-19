@@ -349,11 +349,21 @@ export async function unfollowUser(targetUserId) {
 }
 
 export async function searchProfiles(searchText, limit = 20) {
-  const term = searchText.trim();
+  const rawTerm = String(searchText || '').trim();
+  const term = rawTerm.replace(/^@+/, '').replace(/[,%()]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!term) return [];
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const userId = authData.user?.id;
+  if (!userId) throw new Error('Sign in to search FaceHUB members.');
+  const safeLimit = Math.max(1, Math.min(Number(limit) || 20, 50));
+  const pattern = '%' + term + '%';
   const { data, error } = await supabase.from('profiles')
-    .select('id, display_name, bio, avatar_url')
-    .ilike('display_name', `%${term}%`).limit(limit);
+    .select('id, display_name, username, bio, avatar_url')
+    .neq('id', userId)
+    .or('display_name.ilike.' + pattern + ',username.ilike.' + pattern)
+    .order('display_name', { ascending: true })
+    .limit(safeLimit);
   if (error) throw error;
   return data || [];
 }
