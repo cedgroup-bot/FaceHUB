@@ -277,10 +277,6 @@ jobs:
           JAVA_DIR="android/app/src/main/java/com/facehub/app"
           mkdir -p "$JAVA_DIR"
           cp native-android/src/main/java/com/facehub/app/ChatBubblePlugin.java "$JAVA_DIR/ChatBubblePlugin.java"
-          APP_GRADLE="android/app/build.gradle"
-          if ! grep -q "firebase-messaging" "$APP_GRADLE"; then
-            printf '\ndependencies {\n    implementation "com.google.firebase:firebase-messaging:24.1.0"\n}\n' >> "$APP_GRADLE"
-          fi
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           node <<'NODE'
           const fs = require('fs');
