@@ -38,9 +38,6 @@ create unique index if not exists profiles_username_lower_unique
   on public.profiles (lower(username))
   where username is not null;
 
-create index if not exists profiles_display_name_search
-  on public.profiles using gin (display_name gin_trgm_ops);
-
 -- Username is public profile identity, while email and auth metadata remain private.
 comment on column public.profiles.username is
   'Public, unique FaceHUB username used for profile discovery; never an email address.';
