@@ -250,6 +250,7 @@ jobs:
           JAVA_DIR="android/app/src/main/java/com/facehub/app"
           mkdir -p "$JAVA_DIR"
           cp native-android/src/main/java/com/facehub/app/ChatBubblePlugin.java "$JAVA_DIR/ChatBubblePlugin.java"
+          cp native-android/src/main/java/com/facehub/app/FaceHubMessagingService.java "$JAVA_DIR/FaceHubMessagingService.java"
           mkdir -p android/app/src/main/res/drawable
           cp native-android/src/main/res/drawable/ic_stat_facehub.xml android/app/src/main/res/drawable/ic_stat_facehub.xml
           node <<'NODE'
@@ -259,9 +260,15 @@ jobs:
           const nameAt = xml.indexOf('MainActivity');
           if (nameAt < 0) throw new Error('MainActivity missing from AndroidManifest.xml');
           const activityStart = xml.lastIndexOf('<activity', nameAt);
+          const activityOpenEnd = xml.indexOf('>', nameAt);
           const activityClose = xml.indexOf('</activity>', nameAt);
-          if (activityStart < 0 || activityClose < 0) throw new Error('Could not isolate MainActivity manifest element');
-          const activityEnd = activityClose + '</activity>'.length;
+          if (activityStart < 0 || activityOpenEnd < 0 || activityClose < 0) throw new Error('Could not isolate MainActivity manifest element');
+          let activityOpen = xml.slice(activityStart, activityOpenEnd + 1);
+          if (!activityOpen.includes('android:resizeableActivity=')) {
+            activityOpen = activityOpen.slice(0, -1) + ' android:resizeableActivity="true">';
+            xml = xml.slice(0, activityStart) + activityOpen + xml.slice(activityOpenEnd + 1);
+          }
+          const activityEnd = xml.indexOf('</activity>', activityStart) + '</activity>'.length;
           const activity = xml.slice(activityStart, activityEnd);
           if (!activity.includes('android:scheme="facehub" android:host="conversation"')) {
             const filter = [
@@ -271,9 +278,13 @@ jobs:
               '                <category android:name="android.intent.category.BROWSABLE" />',
               '                <data android:scheme="facehub" android:host="conversation" />',
               '            </intent-filter>'
-            ].join('\n');
-            xml = xml.slice(0, activityClose) + filter + '\n        ' + xml.slice(activityClose);
+            ].join('\\n');
+            const closeAt = xml.indexOf('</activity>', activityStart);
+            xml = xml.slice(0, closeAt) + filter + '\\n        ' + xml.slice(closeAt);
           }
+          const capacitorService = 'com.capacitorjs.plugins.pushnotifications.MessagingService';
+          if (!xml.includes(capacitorService)) throw new Error('Capacitor MessagingService declaration missing; refusing to disable token registration.');
+          xml = xml.replace(capacitorService, 'com.facehub.app.FaceHubMessagingService');
           fs.writeFileSync(file, xml);
           console.log('Registered FaceHUB conversation bubble deep link.');
           NODE
