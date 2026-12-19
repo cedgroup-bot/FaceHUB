@@ -941,20 +941,36 @@
       const all=[...fhLocalStories,...remote].filter(x=>x.expiresAt>Date.now());
       const groups=new Map();all.forEach(x=>{const k=x.userId||x.author; if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x);});
       const ordered=[...groups.values()].sort((a,b)=>Number(a.every(x=>fhViewed.has(x.id)))-Number(b.every(x=>fhViewed.has(x.id))));
-      storyDisplayList=ordered.flat();
       const me=fhMe();
+      storyDisplayList=ordered.flat();
+      const memory=faceHubMemories[0];
+      let memoryStoryIndex=-1;
+      if(memory){
+        const memoryStory={
+          id:'memory-'+memory.id, userId:me.id, author:me.author, avatar:me.avatar,
+          createdAt:memory.createdAt, expiresAt:Date.now()+86400000,
+          media:memory.media||{type:'text'}, text:memory.text||'A memory from this day',
+          caption:memory.text||'', background:fhGradients[0],
+          memoryAgeLabel:memory.memoryAgeLabel, isMemory:true
+        };
+        memoryStoryIndex=storyDisplayList.length;
+        storyDisplayList.push(memoryStory);
+      }
       const create='<button onclick="openStoryCreator()" class="fh-story-card bg-white dark:bg-gray-800 text-gray-900 dark:text-white"><div class="h-[126px] overflow-hidden"><img class="w-full h-full object-cover" src="'+esc(me.avatar)+'"></div><div class="absolute left-0 right-0 bottom-0 h-[55px] bg-white dark:bg-gray-800 flex items-end justify-center pb-2"><b class="text-[11px]">Create story</b></div><span class="absolute left-1/2 -translate-x-1/2 top-[112px] w-8 h-8 rounded-full bg-blue-600 border-4 border-white dark:border-gray-800 text-white flex items-center justify-center">+</span></button>';
       const cards=ordered.map(group=>{const x=group[0],viewed=group.every(y=>fhViewed.has(y.id)),m=x.media||{},bg=m.type==='text'?(x.background||fhGradients[0]):'';
         const preview=bg?'<div class="w-full h-full flex items-center justify-center p-2 text-center text-white text-xs font-bold" style="background:'+bg+'">'+esc(x.text||'')+'</div>':(m.type==='video'?'<div class="w-full h-full bg-gray-800 flex items-center justify-center"><i class="fa-solid fa-play text-white"></i></div>':'<img class="cover" src="'+(m.url||'')+'" loading="lazy">');
         const idx=storyDisplayList.indexOf(x);
         return '<button onclick="openStoryViewer('+idx+')" class="fh-story-card '+(viewed?'viewed':'')+'">'+preview+'<div class="shade"></div><img class="avatar" src="'+esc(x.avatar||DEFAULT_AVATAR)+'"><span class="name">'+esc(x.author||'FaceHUB member')+'</span></button>';
       }).join('');
-      const memory=faceHubMemories[0];
       const memoryPreview=memory?.media?.url
         ? '<img class="cover" src="'+esc(memory.media.url)+'" loading="lazy">'
         : '<div class="w-full h-full flex items-center justify-center bg-gradient-to-br from-blue-600 to-violet-700 text-white"><i class="fa-solid fa-clock-rotate-left text-3xl"></i></div>';
-      const memoryCard=memory?'<button type="button" onclick="openMemoriesFeed()" class="fh-story-card"><div class="w-full h-full">'+memoryPreview+'</div><div class="shade"></div><span class="absolute top-2 left-2 w-8 h-8 rounded-full bg-white text-blue-600 flex items-center justify-center shadow"><i class="fa-solid fa-clock-rotate-left"></i></span><span class="name">Memories</span></button>':'';
+      const memoryCard=memory?'<button type="button" onclick="openMemoryStory()" class="fh-story-card"><div class="w-full h-full">'+memoryPreview+'</div><div class="shade"></div><span class="absolute top-2 left-2 w-8 h-8 rounded-full bg-white text-blue-600 flex items-center justify-center shadow"><i class="fa-solid fa-clock-rotate-left"></i></span><span class="name">Memories</span></button>':'';
       strip.innerHTML=create+memoryCard+cards;
+    }
+    function openMemoryStory(){
+      const index=storyDisplayList.findIndex(item=>item.isMemory);
+      if(index>=0) openStoryViewer(index);
     }
     function openStoryCreator(){storyMode='text';document.getElementById('story-create-modal').classList.remove('hidden');setStoryMode('text');}
     function closeStoryCreator(){document.getElementById('story-create-modal').classList.add('hidden');if(storyVideoUrl){URL.revokeObjectURL(storyVideoUrl);storyVideoUrl=null;}}
@@ -1012,8 +1028,8 @@
     }
     function openStoryViewer(idx){if(!storyDisplayList.length)renderStories();if(idx<0||idx>=storyDisplayList.length)return;currentStoryIdx=idx;storyPaused=false;document.getElementById('story-viewer').classList.remove('hidden');renderCurrentStory();}
     function fhCurrentStory(){return storyDisplayList[currentStoryIdx];}
-    function renderCurrentStory(){clearTimeout(storyTimeout);const x=fhCurrentStory();if(!x)return closeStoryViewer();const m=x.media||{};document.getElementById('story-viewer-avatar').src=x.avatar||DEFAULT_AVATAR;document.getElementById('story-viewer-name').textContent=x.author||'FaceHUB member';document.getElementById('story-viewer-time').textContent=x.createdAt?new Date(x.createdAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):x.time||'';
-      const owner=x.userId===fhMe().id;document.getElementById('story-owner-actions').classList.toggle('hidden',!owner);document.getElementById('story-reply-actions').classList.toggle('hidden',owner);document.getElementById('story-viewer-count').textContent=(x.views||[]).length;
+    function renderCurrentStory(){clearTimeout(storyTimeout);const x=fhCurrentStory();if(!x)return closeStoryViewer();const m=x.media||{};document.getElementById('story-viewer-avatar').src=x.avatar||DEFAULT_AVATAR;document.getElementById('story-viewer-name').textContent=x.author||'FaceHUB member';document.getElementById('story-viewer-time').textContent=x.isMemory?(x.memoryAgeLabel+' · On This Day'):(x.createdAt?new Date(x.createdAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):x.time||'');
+      const owner=x.userId===fhMe().id&&!x.isMemory;document.getElementById('story-owner-actions').classList.toggle('hidden',!owner);document.getElementById('story-reply-actions').classList.toggle('hidden',owner||x.isMemory);document.getElementById('story-viewer-count').textContent=(x.views||[]).length;
       const media=document.getElementById('story-viewer-media');if(m.type==='text'){media.innerHTML='<div class="w-full h-full flex items-center justify-center p-8 text-center text-white text-3xl font-extrabold" style="background:'+ (x.background||fhGradients[0])+'">'+esc(x.text||'')+'</div>';storyRemaining=5000;}
       else if(m.type==='video'){media.innerHTML='<video id="fh-story-video" src="'+m.url+'" class="max-w-full max-h-full" playsinline autoplay></video>';const v=document.getElementById('fh-story-video');v.onended=nextStory;v.ontimeupdate=()=>{if(v.currentTime>=20)nextStory();};const soundBtn=document.getElementById('story-mute-btn');soundBtn.classList.remove('hidden');v.muted=true;document.getElementById('story-mute-icon').className='fa-solid fa-volume-xmark';soundBtn.title='Tap to turn video sound on';v.play().catch(()=>{});storyRemaining=20000;}
       else{media.innerHTML='<div class="relative w-full h-full flex items-center justify-center"><img src="'+m.url+'" class="max-w-full max-h-full object-contain"><div class="absolute bottom-10 left-5 right-5 text-center text-white text-xl font-bold drop-shadow">'+esc(x.caption||'')+'</div></div>';storyRemaining=5000;document.getElementById('story-mute-btn').classList.add('hidden');}
@@ -1043,12 +1059,13 @@
     function storyPointerCancel(){clearTimeout(storyHoldTimer);}
     function toggleStoryPause(){storyPaused=!storyPaused;const v=document.getElementById('fh-story-video');if(v){storyPaused?v.pause():v.play().catch(()=>{});}else if(storyPaused)clearTimeout(storyTimeout);else storyTimeout=setTimeout(nextStory,storyRemaining);document.getElementById('story-pause-icon').className=storyPaused?'fa-solid fa-play':'fa-solid fa-pause';}
     function toggleStoryMute(){const v=document.getElementById('fh-story-video');if(!v)return;v.muted=!v.muted;if(!v.muted)v.play().catch(()=>{});document.getElementById('story-mute-icon').className=v.muted?'fa-solid fa-volume-xmark':'fa-solid fa-volume-high';document.getElementById('story-mute-btn').title=v.muted?'Tap to turn video sound on':'Tap to mute video';}
-    async function reactToStory(emoji){const x=fhCurrentStory();if(!x)return;try{if(x.isRemote){await window.FaceHUB.api.reactToStory(x.id,emoji);}else{x.reactions=x.reactions||[];x.reactions.push({emoji,from:fhMe().author,at:Date.now()});fhSaveStories();}const b=document.createElement('span');b.className='fh-burst';b.textContent=emoji;document.getElementById('story-viewer-media').appendChild(b);setTimeout(()=>b.remove(),900);}catch(e){showToast(e?.message||'Could not send reaction.');}}
-    async function sendStoryReply(){const input=document.getElementById('story-reply-input'),msg=input.value.trim();if(!msg)return;const x=fhCurrentStory();if(!x)return;try{if(x.isRemote){await window.FaceHUB.api.replyToStory(x.id,msg);}else{x.replies=x.replies||[];x.replies.push({text:msg,from:fhMe().author,at:Date.now()});fhSaveStories();}input.value='';showToast(x.isRemote?'Reply sent.':'Reply saved on this device.');}catch(e){showToast(e?.message||'Could not send story reply.');}}
+    async function reactToStory(emoji){const x=fhCurrentStory();if(!x)return;if(x.isMemory){showToast('Memories are read-only.');return;}try{if(x.isRemote){await window.FaceHUB.api.reactToStory(x.id,emoji);}else{x.reactions=x.reactions||[];x.reactions.push({emoji,from:fhMe().author,at:Date.now()});fhSaveStories();}const b=document.createElement('span');b.className='fh-burst';b.textContent=emoji;document.getElementById('story-viewer-media').appendChild(b);setTimeout(()=>b.remove(),900);}catch(e){showToast(e?.message||'Could not send reaction.');}}
+    async function sendStoryReply(){const input=document.getElementById('story-reply-input'),msg=input.value.trim();if(!msg)return;const x=fhCurrentStory();if(!x)return;if(x.isMemory){showToast('Memories are read-only.');return;}try{if(x.isRemote){await window.FaceHUB.api.replyToStory(x.id,msg);}else{x.replies=x.replies||[];x.replies.push({text:msg,from:fhMe().author,at:Date.now()});fhSaveStories();}input.value='';showToast(x.isRemote?'Reply sent.':'Reply saved on this device.');}catch(e){showToast(e?.message||'Could not send story reply.');}}
     async function showStoryViewers(){const x=fhCurrentStory();if(!x)return;const list=document.getElementById('story-viewers-list');list.innerHTML='<p class="text-gray-500">Loading…</p>';document.getElementById('story-viewers-sheet').classList.remove('hidden');try{const engagement=x.isRemote?await window.FaceHUB.api.loadStoryEngagement(x.id):{views:x.views||[]};const views=engagement.views||[];document.getElementById('story-viewer-count').textContent=views.length;list.innerHTML=views.length?views.map(v=>'<div class="py-2">'+esc(v.name||'FaceHUB member')+'</div>').join(''):'<p class="text-gray-500">No viewers yet.</p>';}catch(e){list.innerHTML='<p class="text-red-500">'+esc(e?.message||'Could not load viewers.')+'</p>';}}
     function storyOverflow(){document.getElementById('story-overflow-sheet').classList.remove('hidden');}
     async function deleteCurrentStory(){
       const x=fhCurrentStory();if(!x)return;
+      if(x.isMemory){showToast('Memories do not change your original post.');return;}
       if(!confirm('Delete this story? This cannot be undone.'))return;
       const btn=document.querySelector('#story-overflow-sheet button[onclick="deleteCurrentStory()"]');
       if(btn){btn.disabled=true;btn.textContent='Deleting...';}
@@ -1065,7 +1082,7 @@
       }catch(e){console.error('[FaceHUB] Story deletion failed:',e);showToast(e?.message||'Could not delete story.');}
       finally{if(btn){btn.disabled=false;btn.textContent='Delete story';}}
     }
-    async function archiveCurrentStory(){const x=fhCurrentStory();if(!x)return;try{if(x.isRemote){await window.FaceHUB.api.archiveStory(x.id);state.stories=await window.FaceHUB.api.loadStories();}else{fhLocalStories=fhLocalStories.filter(y=>y.id!==x.id);fhArchivedStories.unshift(x);fhSaveStories();}document.getElementById('story-overflow-sheet').classList.add('hidden');closeStoryViewer();renderStories();showToast('Story archived.');}catch(e){showToast(e?.message||'Could not archive story.');}}
+    async function archiveCurrentStory(){const x=fhCurrentStory();if(!x)return;if(x.isMemory){showToast('Memories cannot be archived as stories.');return;}try{if(x.isRemote){await window.FaceHUB.api.archiveStory(x.id);state.stories=await window.FaceHUB.api.loadStories();}else{fhLocalStories=fhLocalStories.filter(y=>y.id!==x.id);fhArchivedStories.unshift(x);fhSaveStories();}document.getElementById('story-overflow-sheet').classList.add('hidden');closeStoryViewer();renderStories();showToast('Story archived.');}catch(e){showToast(e?.message||'Could not archive story.');}}
     async function addStory(event){const file=event.target.files?.[0];if(!file)return;if(file.type.startsWith('image/')){openStoryCreator();setStoryMode('photo');document.getElementById('story-photo-file').files=event.target.files;}else if(file.type.startsWith('video/')){openStoryCreator();setStoryMode('video');document.getElementById('story-video-file').files=event.target.files;}else showToast('Choose a photo or video.');}
         function handleComposerMedia(event) {
       const file = event.target.files && event.target.files[0];
