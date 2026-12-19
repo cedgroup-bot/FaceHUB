@@ -759,7 +759,7 @@ export async function loadMessages(conversationId, limit = 100) {
   if (currentUserError) throw currentUserError;
   const currentUserId = currentUserData.user?.id;
   const { data: messages, error } = await supabase.from('messages')
-    .select('id, conversation_id, sender_id, body, media_path, created_at')
+    .select('id, conversation_id, sender_id, body, media_path, media_type, created_at')
     .eq('conversation_id', conversationId).order('created_at', { ascending: true }).limit(limit);
   if (error) throw error;
   const ids = [...new Set((messages || []).map(message => message.sender_id))];
@@ -843,6 +843,7 @@ export async function sendMessage(conversationId, body, file = null) {
   const user = userData.user;
   if (!user) throw new Error('Sign in before sending messages.');
   let mediaPath = null;
+  const mediaType = file ? (file.type?.startsWith('video/') ? 'video' : 'image') : null;
   if (file) {
     mediaPath = `${user.id}/messages/${conversationId}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
     const upload = await supabase.storage.from('facehub-media').upload(mediaPath, file, {
@@ -851,7 +852,7 @@ export async function sendMessage(conversationId, body, file = null) {
     if (upload.error) throw upload.error;
   }
   const { data, error } = await supabase.from('messages').insert({
-    conversation_id: conversationId, sender_id: user.id, body: body.trim(), media_path: mediaPath
+    conversation_id: conversationId, sender_id: user.id, body: body.trim(), media_path: mediaPath, media_type: mediaType
   }).select().single();
   if (error) {
     if (mediaPath) await supabase.storage.from('facehub-media').remove([mediaPath]);
