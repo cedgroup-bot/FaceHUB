@@ -1519,10 +1519,14 @@
       if (activeTab !== 'feed') switchTab('feed');
       let post = state.posts.find(item => item.id === id || item.sourcePostId === id);
       if (!post) {
-        await faceHubRefreshFeed();
-        post = state.posts.find(item => item.id === id || item.sourcePostId === id);
+        try {
+          post = await window.FaceHUB.api.loadPostById(id);
+          state.posts.unshift(post);
+        } catch (error) {
+          showToast(error.message || 'This shared post is unavailable.');
+          return;
+        }
       }
-      if (!post) return showToast('This shared post is no longer available in your Feed.');
       renderFeed();
       requestAnimationFrame(() => document.getElementById('feed-post-' + post.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
     }
