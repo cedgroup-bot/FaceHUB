@@ -1252,8 +1252,8 @@
           ${p.text ? `<p class="text-sm whitespace-pre-line">${esc(p.text)}</p>` : ''}
           ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
           ${quoteBlock}
-          ${p.isMemory ? `<div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500"><i class="fa-solid fa-clock-rotate-left mr-1"></i>Memory from ${esc(p.memoryAgeLabel||'the past')} · Original post unchanged</div>` : p.isPageRepost ? `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500">
-            <button onclick="openSharedPagePost('${p.sourcePostId}')" class="flex-1 py-1.5 font-semibold text-fh-blue"><i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Open original Page post</button>
+          ${p.isMemory ? `<div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500"><i class="fa-solid fa-clock-rotate-left mr-1"></i>Memory from ${esc(p.memoryAgeLabel||'the past')} · Original post unchanged</div>` : (p.isPageRepost || p.isPostRepost) ? `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500">
+            ${p.isPageRepost ? `<button onclick="openSharedPagePost('${p.sourcePostId}')" class="flex-1 py-1.5 font-semibold text-fh-blue"><i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Open original Page post</button>` : `<span class="flex-1 py-1.5 font-semibold">Original Feed post</span>`}
             <span class="text-[10px]">${esc(p.repostOf.author)}</span>
           </div>` : `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500 dark:text-gray-400">
             <button onclick="toggleLikePost('${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5 ${p.liked ? 'text-fh-blue' : ''}">
