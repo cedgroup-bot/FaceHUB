@@ -250,33 +250,18 @@ jobs:
           JAVA_DIR="android/app/src/main/java/com/facehub/app"
           mkdir -p "$JAVA_DIR"
           cp native-android/src/main/java/com/facehub/app/ChatBubblePlugin.java "$JAVA_DIR/ChatBubblePlugin.java"
-          cat > "$JAVA_DIR/MainActivity.java" <<'JAVA'
-          package com.facehub.app;
-          import android.graphics.Color;
-          import android.os.Bundle;
-          import android.webkit.WebView;
-          import com.getcapacitor.BridgeActivity;
-          public class MainActivity extends BridgeActivity {
-              @Override
-              protected void onCreate(Bundle savedInstanceState) {
-                  registerPlugin(ChatBubblePlugin.class);
-                  getWindow().setStatusBarColor(Color.rgb(7, 85, 223));
-                  getWindow().setNavigationBarColor(Color.rgb(7, 85, 223));
-                  super.onCreate(savedInstanceState);
-                  if (getBridge() != null && getBridge().getWebView() != null) {
-                      WebView webView = getBridge().getWebView();
-                      webView.setBackgroundColor(Color.rgb(7, 85, 223));
-                  }
-              }
-          }
-          JAVA
           node <<'NODE'
           const fs = require('fs');
           const file = 'android/app/src/main/AndroidManifest.xml';
           let xml = fs.readFileSync(file, 'utf8');
-          const activity = xml.match(/<activity\\b[^>]*android:name="[^"]*MainActivity"[^>]*>[\\s\\S]*?<\\/activity>/);
-          if (!activity) throw new Error('MainActivity missing while registering conversation deep links');
-          if (!activity[0].includes('android:scheme="facehub" android:host="conversation"')) {
+          const nameAt = xml.indexOf('MainActivity');
+          if (nameAt < 0) throw new Error('MainActivity missing from AndroidManifest.xml');
+          const activityStart = xml.lastIndexOf('<activity', nameAt);
+          const activityClose = xml.indexOf('</activity>', nameAt);
+          if (activityStart < 0 || activityClose < 0) throw new Error('Could not isolate MainActivity manifest element');
+          const activityEnd = activityClose + '</activity>'.length;
+          const activity = xml.slice(activityStart, activityEnd);
+          if (!activity.includes('android:scheme="facehub" android:host="conversation"')) {
             const filter = [
               '            <intent-filter>',
               '                <action android:name="android.intent.action.VIEW" />',
@@ -284,12 +269,13 @@ jobs:
               '                <category android:name="android.intent.category.BROWSABLE" />',
               '                <data android:scheme="facehub" android:host="conversation" />',
               '            </intent-filter>'
-            ].join('\\n');
-            xml = xml.replace(activity[0], activity[0].replace('</activity>', filter + '\\n        </activity>'));
+            ].join('\n');
+            xml = xml.slice(0, activityClose) + filter + '\n        ' + xml.slice(activityClose);
           }
           fs.writeFileSync(file, xml);
+          console.log('Registered FaceHUB conversation bubble deep link.');
           NODE
-          echo "Installed native Messenger bubble bridge and conversation deep link."
+          echo "Installed native ChatBubbles Capacitor plugin."
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace
