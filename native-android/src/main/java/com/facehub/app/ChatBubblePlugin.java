@@ -96,8 +96,9 @@ public class ChatBubblePlugin extends Plugin {
                 .setContentIntent(content)
                 .setGroup("facehub-messages");
         if (Build.VERSION.SDK_INT >= 24) {
-            builder.setStyle(new Notification.MessagingStyle(
-                    new Notification.MessagingStyle.Message(body, System.currentTimeMillis(), title)));
+            Notification.MessagingStyle style = new Notification.MessagingStyle(title);
+            style.addMessage(body, System.currentTimeMillis(), title);
+            builder.setStyle(style);
         }
         if (Build.VERSION.SDK_INT >= 26) builder.setShortcutId(shortcutId);
 
