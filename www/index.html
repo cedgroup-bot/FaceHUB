@@ -2730,7 +2730,7 @@
       post.reactionCount = Math.max(0, previousCount + (wasSameReaction ? -1 : (previousReaction ? 0 : 1)));
       const paintReaction = () => {
         button.innerHTML = '<i class="fa-solid fa-thumbs-up mr-1"></i>' +
-          (post.myReaction ? 'Liked' : 'Like') + ' (' + post.reactionCount + ')';
+          (PAGE_REACTIONS.find(item => item.type === post.myReaction)?.label || 'Like') + ' (' + post.reactionCount + ')';
         button.classList.toggle('text-fh-blue', !!post.myReaction);
       };
       paintReaction();
@@ -3008,7 +3008,7 @@
       post.reactionCount = Math.max(0, previousCount + (wasSameReaction ? -1 : (previousReaction ? 0 : 1)));
       const paintReaction = () => {
         button.innerHTML = '<i class="fa-solid fa-thumbs-up mr-1"></i>' +
-          (post.myReaction ? 'Liked' : 'Like') + ' (' + post.reactionCount + ')';
+          (PAGE_REACTIONS.find(item => item.type === post.myReaction)?.label || 'Like') + ' (' + post.reactionCount + ')';
         button.classList.toggle('text-fh-blue', !!post.myReaction);
         button.classList.toggle('hover:text-fh-blue', !post.myReaction);
       };
