@@ -42,6 +42,32 @@ begin
     raise exception 'One or more selected accounts do not exist' using errcode = '22023';
   end if;
 
+  -- Messaging is limited to accepted friends. Also enforce blocks in the
+  -- database so a modified client cannot open a conversation with a blocked user.
+  if exists (
+    select 1
+    from unnest(v_member_ids) requested(member_id)
+    where requested.member_id <> v_user_id
+      and (
+        not exists (
+          select 1
+          from public.friend_requests fr
+          where fr.status = 'accepted'
+            and ((fr.requester_id = v_user_id and fr.recipient_id = requested.member_id)
+              or (fr.requester_id = requested.member_id and fr.recipient_id = v_user_id))
+        )
+        or exists (
+          select 1
+          from public.blocked_users bu
+          where (bu.blocker_id = v_user_id and bu.blocked_id = requested.member_id)
+             or (bu.blocker_id = requested.member_id and bu.blocked_id = v_user_id)
+        )
+      )
+  ) then
+    raise exception 'You can only message accepted friends who have not blocked you'
+      using errcode = '42501';
+  end if;
+
   insert into public.conversations (id, kind, title, created_by)
   values (
     v_conversation_id,
