@@ -7,6 +7,7 @@ let localStream = null;
 let remoteStream = null;
 let pendingIce = [];
 let turnRefreshTimer = null;
+let connectionTimer = null;
 const handledIncomingCalls = new Set();
 const handledSignalIds = new Set();
 const stunIceServers = [
@@ -99,7 +100,7 @@ async function handleSignal(signal) {
     const answer = await active.pc.createAnswer();
     await active.pc.setLocalDescription(answer);
     await publish('answer', answer);
-    showCall('Connected');
+    showCall('Connecting…');
     for (const candidate of pendingIce) await active.pc.addIceCandidate(candidate);
     pendingIce = [];
   } else if (signal.signal_type === 'answer') {
@@ -181,16 +182,42 @@ async function createPeerConnection() {
   pc.ontrack = event => { event.streams[0]?.getTracks().forEach(track => remoteStream.addTrack(track)); };
   pc.onicecandidate = event => { if (event.candidate) publish('ice', event.candidate.toJSON()).catch(console.error); };
   pc.onconnectionstatechange = () => {
-    if (['failed','disconnected'].includes(pc.connectionState)) { showCall('Reconnecting…'); }
-    if (pc.connectionState === 'connected') showCall('Connected');
+    if (pc.connectionState === 'connected') {
+      if (connectionTimer) clearTimeout(connectionTimer);
+      connectionTimer = null;
+      showCall('Connected');
+    } else if (pc.connectionState === 'failed') {
+      showCall('Call connection failed');
+      finishCall('failed').catch(error => console.error('[FaceHUB] Failed to close disconnected call:', error));
+    } else if (pc.connectionState === 'disconnected' || pc.connectionState === 'connecting') {
+      showCall('Connecting…');
+    }
   };
-  localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: active.type === 'video' });
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: active.type === 'video' });
+  } catch (error) {
+    const reason = error?.name === 'NotAllowedError' || error?.name === 'PermissionDeniedError'
+      ? 'Allow microphone' + (active.type === 'video' ? ' and camera' : '') + ' access to make this call.'
+      : error?.name === 'NotFoundError'
+        ? 'A required microphone or camera was not found on this device.'
+        : 'Could not start the microphone' + (active.type === 'video' ? ' or camera' : '') + '.';
+    throw new Error(reason);
+  }
   byId('fh-call-local').srcObject = localStream;
   localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+  if (connectionTimer) clearTimeout(connectionTimer);
+  connectionTimer = setTimeout(() => {
+    if (active && active.pc && active.pc.connectionState !== 'connected') {
+      notify('Call could not connect. Check your network and TURN relay configuration, then try again.');
+      finishCall('failed').catch(error => console.error('[FaceHUB] Call timeout cleanup failed:', error));
+    }
+  }, 45000);
   return pc;
 }
 async function cleanup() {
   if (turnRefreshTimer) clearTimeout(turnRefreshTimer);
+  if (connectionTimer) clearTimeout(connectionTimer);
+  connectionTimer = null;
   turnRefreshTimer = null;
   if (signalChannel) await supabase.removeChannel(signalChannel);
   signalChannel = null;
@@ -219,7 +246,10 @@ export async function startCall(conversationId, calleeId, type = 'audio') {
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     await publish('offer', offer);
-  } catch (error) { await finishCall('failed'); throw error; }
+  } catch (error) {
+    await finishCall('failed').catch(cleanupError => console.error('[FaceHUB] Failed call cleanup:', cleanupError));
+    throw error;
+  }
 }
 export async function answerCall(callId, type) {
   if (active) throw new Error('A call is already active.');
