@@ -62,6 +62,19 @@ jobs:
       - name: Sync Capacitor plugins and web assets
         run: npx cap sync android
 
+      - name: Configure FaceHUB Firebase Cloud Messaging (optional secret)
+        shell: bash
+        env:
+          FACEHUB_GOOGLE_SERVICES_JSON: ${{ secrets.FACEHUB_GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FACEHUB_GOOGLE_SERVICES_JSON:-}" ]; then
+            echo "::warning::FACEHUB_GOOGLE_SERVICES_JSON is not configured; push registration will not work on devices."
+            exit 0
+          fi
+          printf '%s' "$FACEHUB_GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          grep -q 'com.google.gms:google-services' android/build.gradle || sed -i "/dependencies {/a\\        classpath 'com.google.gms:google-services:4.4.4'" android/build.gradle
+          grep -q 'com.google.gms.google-services' android/app/build.gradle || printf "\\napply plugin: 'com.google.gms.google-services'\\n" >> android/app/build.gradle
       - name: Declare Android microphone and camera permissions for Messenger calls
         shell: bash
         run: |
@@ -73,7 +86,8 @@ jobs:
           const permissions = [
             'android.permission.RECORD_AUDIO',
             'android.permission.CAMERA',
-            'android.permission.MODIFY_AUDIO_SETTINGS'
+            'android.permission.MODIFY_AUDIO_SETTINGS',
+            'android.permission.POST_NOTIFICATIONS'
           ];
           for (const permission of permissions) {
             const tag = '<uses-permission android:name="' + permission + '" />';
