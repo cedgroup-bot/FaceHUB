@@ -68,16 +68,16 @@ begin
     raise exception 'Conversation recipient can read an unattached sender-owned media object';
   end if;
 
-  -- Conversation membership grants read access, not permission to delete the sender's object.
-  delete from storage.objects
-  where bucket_id = 'facehub-media'
-    and name = 'a6800000-0000-4000-8000-000000000068/messages/d6800000-0000-4000-8000-000000000068/photo.jpg';
-  if not exists (
-    select 1 from storage.objects
-    where bucket_id = 'facehub-media'
-      and name = 'a6800000-0000-4000-8000-000000000068/messages/d6800000-0000-4000-8000-000000000068/photo.jpg'
+  -- Direct SQL DELETE is blocked by Storage's protect_delete trigger before RLS runs.
+  -- Assert the database exposes no authenticated DELETE/ALL policy on Storage objects.
+  if exists (
+    select 1 from pg_policies
+    where schemaname = 'storage'
+      and tablename = 'objects'
+      and cmd in ('DELETE', 'ALL')
+      and (roles @> array['authenticated']::name[] or roles @> array['public']::name[])
   ) then
-    raise exception 'Conversation recipient unexpectedly deleted sender-owned media';
+    raise exception 'Authenticated Storage DELETE policy exists; verify its owner/path restrictions through the Storage API';
   end if;
 
   begin
@@ -108,15 +108,15 @@ begin
     raise exception 'Unrelated account can read another user-owned media object';
   end if;
 
-  delete from storage.objects
-  where bucket_id = 'facehub-media'
-    and name = 'a6800000-0000-4000-8000-000000000068/messages/d6800000-0000-4000-8000-000000000068/photo.jpg';
-  if not exists (
-    select 1 from storage.objects
-    where bucket_id = 'facehub-media'
-      and name = 'a6800000-0000-4000-8000-000000000068/messages/d6800000-0000-4000-8000-000000000068/photo.jpg'
+  -- The same policy-level denial must hold for unrelated accounts.
+  if exists (
+    select 1 from pg_policies
+    where schemaname = 'storage'
+      and tablename = 'objects'
+      and cmd in ('DELETE', 'ALL')
+      and (roles @> array['authenticated']::name[] or roles @> array['public']::name[])
   ) then
-    raise exception 'Unrelated account unexpectedly deleted another user media';
+    raise exception 'Unrelated account could be covered by an authenticated Storage DELETE policy';
   end if;
 
   begin
