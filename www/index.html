@@ -1350,27 +1350,28 @@
     async function toggleFeedPagePostLike(postId, reaction = 'like') {
       const post = state.posts.find(item => item.id === postId && item.isPagePost);
       if (!post || pageReactionPending.has(postId)) return;
+      const previous = {
+        reaction: post.myReaction || (post.liked ? 'like' : null),
+        liked: !!post.liked,
+        likes: Number(post.likes || 0)
+      };
+      const next = previous.reaction === reaction ? null : reaction;
       pageReactionPending.add(postId);
-      const previousReaction = post.myReaction || (post.liked ? 'like' : null);
-      const selectedReaction = previousReaction === reaction ? null : reaction;
-      post.myReaction = selectedReaction;
-      post.liked = Boolean(selectedReaction);
       pageReactionPickerOpen.delete(postId);
-      renderFeed();
+      post.myReaction = next;
+      post.liked = !!next;
+      post.likes = Math.max(0, previous.likes + (previous.reaction ? (next ? 0 : -1) : (next ? 1 : 0)));
+      updateFeedReactionButton(post);
       try {
         await window.FaceHUB.api.setPagePostReaction(postId, reaction);
-        const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
-        post.myReaction = engagement.myReaction || null;
-        post.liked = Boolean(post.myReaction);
-        post.likes = engagement.reactionCount;
-        post.commentCount = engagement.commentCount;
       } catch (error) {
-        post.myReaction = previousReaction;
-        post.liked = Boolean(previousReaction);
+        post.myReaction = previous.reaction;
+        post.liked = previous.liked;
+        post.likes = previous.likes;
+        updateFeedReactionButton(post);
         showToast(error.message || 'Could not react to Page post');
       } finally {
         pageReactionPending.delete(postId);
-        renderFeed();
       }
     }
 
