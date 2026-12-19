@@ -270,10 +270,6 @@ jobs:
               }
           }
           JAVA
-          APP_GRADLE="android/app/build.gradle"
-          if ! grep -q "firebase-messaging" "$APP_GRADLE"; then
-            printf '\ndependencies { implementation "com.google.firebase:firebase-messaging:24.1.0" }\n' >> "$APP_GRADLE"
-          fi
           node <<'NODE'
           const fs = require('fs');
           const file = 'android/app/src/main/AndroidManifest.xml';
