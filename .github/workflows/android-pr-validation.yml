@@ -104,6 +104,16 @@ jobs:
             printf '\napply plugin: "com.google.gms.google-services"\n' >> "$APP_GRADLE"
           fi
           echo "Firebase Google Services Gradle plugin configured; google-services.json is CI-only."
+          if ! grep -q "com.google.firebase:firebase-messaging" "$APP_GRADLE"; then
+            cat >> "$APP_GRADLE" <<'GRADLE'
+
+dependencies {
+    implementation platform('com.google.firebase:firebase-bom:34.7.0')
+    implementation 'com.google.firebase:firebase-messaging'
+}
+GRADLE
+          fi
+          echo "Firebase Messaging SDK dependency configured for the native background service."
 
       - name: Sync Capacitor plugins and web assets
         run: npx cap sync android
