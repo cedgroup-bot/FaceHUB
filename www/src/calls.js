@@ -8,6 +8,7 @@ let remoteStream = null;
 let pendingIce = [];
 let turnRefreshTimer = null;
 const handledIncomingCalls = new Set();
+const handledSignalIds = new Set();
 const stunIceServers = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' }
@@ -84,6 +85,10 @@ async function publish(type, payload = {}) {
 }
 async function handleSignal(signal) {
   if (!active || signal.sender_id === active.userId) return;
+  // A signal can arrive from Realtime and the post-subscription history replay.
+  // Process each persisted signal once to avoid duplicate SDP state transitions.
+  if (signal.id != null && handledSignalIds.has(signal.id)) return;
+  if (signal.id != null) handledSignalIds.add(signal.id);
   if (signal.signal_type === 'offer') {
     if (!active.pc) return;
     const collision = active.pc.signalingState !== 'stable';
@@ -192,10 +197,12 @@ async function cleanup() {
   if (active?.pc) active.pc.close();
   localStream?.getTracks().forEach(track => track.stop());
   localStream = null; remoteStream = null; pendingIce = [];
-  active = null; hideCall();
+  active = null; handledSignalIds.clear(); hideCall();
 }
 export async function startCall(conversationId, calleeId, type = 'audio') {
   if (active) throw new Error('A call is already active.');
+  if (!conversationId || !calleeId) throw new Error('Choose a valid one-to-one conversation first.');
+  if (!['audio', 'video'].includes(type)) throw new Error('Choose a voice or video call.');
   if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) throw new Error('This device does not support WebRTC calling.');
   const { data: { user }, error } = await supabase.auth.getUser();
   if (error) throw error;
@@ -221,9 +228,13 @@ export async function answerCall(callId, type) {
   if (!user) throw new Error('Sign in before answering.');
   const { data: call, error: callError } = await supabase.from('call_sessions').select('*').eq('id', callId).eq('callee_id', user.id).eq('status','ringing').single();
   if (callError) throw callError;
-  const { error: updateError } = await supabase.from('call_sessions').update({ status: 'accepted', answered_at: new Date().toISOString() }).eq('id', callId).eq('callee_id', user.id);
+  const { data: accepted, error: updateError } = await supabase.from('call_sessions')
+    .update({ status: 'accepted', answered_at: new Date().toISOString() })
+    .eq('id', callId).eq('callee_id', user.id).eq('status', 'ringing')
+    .select('id').maybeSingle();
   if (updateError) throw updateError;
-  active = { id: call.id, userId: user.id, role: 'callee', type: type || call.call_type };
+  if (!accepted) throw new Error('This call was already answered, cancelled, or expired.');
+  active = { id: call.id, userId: user.id, role: 'callee', type: call.call_type };
   try {
     showCall('Joining…');
     await createPeerConnection();
@@ -235,11 +246,23 @@ export async function answerCall(callId, type) {
 }
 export async function finishCall(status = 'ended') {
   if (!active) return;
+  if (!['ended', 'failed'].includes(status)) throw new Error('Invalid call end state.');
   const call = active;
+  let signalError = null;
+  let updateError = null;
   try {
-    await publish(status === 'declined' ? 'decline' : 'end');
-    await supabase.from('call_sessions').update({ status, ended_at: new Date().toISOString() }).eq('id', call.id);
-  } finally { await cleanup(); }
+    // The database state transition is authoritative. A transient signaling
+    // failure must never leave a cancelled/failed call stuck as "ringing".
+    try { await publish('end'); } catch (error) { signalError = error; }
+    const result = await supabase.from('call_sessions')
+      .update({ status, ended_at: new Date().toISOString() })
+      .eq('id', call.id).in('status', ['ringing', 'accepted']);
+    updateError = result.error;
+  } finally {
+    await cleanup();
+  }
+  if (updateError) throw updateError;
+  if (signalError) console.warn('[FaceHUB] Call state ended, but the end signal could not be delivered:', signalError);
 }
 async function handleIncomingCall(call, uid) {
   if (!uid || call.callee_id !== uid || call.status !== 'ringing' || handledIncomingCalls.has(call.id)) return;
@@ -261,7 +284,10 @@ async function handleIncomingCall(call, uid) {
       const { error: updateError } = await supabase.from('call_sessions').update({ status: 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
       if (updateError) throw updateError;
     }
-  } catch (error) { notify(error.message || 'Could not answer call.'); }
+  } catch (error) {
+    handledIncomingCalls.delete(call.id);
+    notify(error.message || 'Could not answer call.');
+  }
 }
 export function watchIncomingCalls() {
   if (incomingChannel) supabase.removeChannel(incomingChannel);
