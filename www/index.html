@@ -1241,18 +1241,19 @@
               </div>
             </div>
             <div class="flex items-center gap-1">
-              ${!p.isMemory && !p.isPageRepost ? `<button onclick="toggleBookmark('feed','${p.id}')" title="Save" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center ${p.bookmarked ? 'text-purple-500' : 'text-gray-400'}">
+              ${!p.isMemory && !p.isPageRepost && !p.isPostRepost ? `<button onclick="toggleBookmark('feed','${p.id}')" title="Save" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center ${p.bookmarked ? 'text-purple-500' : 'text-gray-400'}">
                 <i class="${p.bookmarked ? 'fa-solid' : 'fa-regular'} fa-bookmark text-xs"></i>
               </button>` : ''}
+              ${p.isPostRepost && p.isOwn ? `<button onclick="removePostRepost('${p.id}')" title="Remove repost" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
               ${p.isPageRepost && p.isOwn ? `<button onclick="removePagePostRepost('${p.id}')" title="Remove repost" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
-              ${p.isOwn && !p.isMemory && !p.isPageRepost ? `<button onclick="deleteFeedPost('${p.id}')" title="Delete" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
+              ${p.isOwn && !p.isMemory && !p.isPageRepost && !p.isPostRepost ? `<button onclick="deleteFeedPost('${p.id}')" title="Delete" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
             </div>
           </div>
           ${p.text ? `<p class="text-sm whitespace-pre-line">${esc(p.text)}</p>` : ''}
           ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
           ${quoteBlock}
-          ${p.isMemory ? `<div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500"><i class="fa-solid fa-clock-rotate-left mr-1"></i>Memory from ${esc(p.memoryAgeLabel||'the past')} · Original post unchanged</div>` : p.isPageRepost ? `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500">
-            <button onclick="openSharedPagePost('${p.sourcePostId}')" class="flex-1 py-1.5 font-semibold text-fh-blue"><i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Open original Page post</button>
+          ${p.isMemory ? `<div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500"><i class="fa-solid fa-clock-rotate-left mr-1"></i>Memory from ${esc(p.memoryAgeLabel||'the past')} · Original post unchanged</div>` : (p.isPageRepost || p.isPostRepost) ? `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500">
+            ${p.isPageRepost ? `<button onclick="openSharedPagePost('${p.sourcePostId}')" class="flex-1 py-1.5 font-semibold text-fh-blue"><i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Open original Page post</button>` : `<span class="flex-1 py-1.5 font-semibold">Original Feed post</span>`}
             <span class="text-[10px]">${esc(p.repostOf.author)}</span>
           </div>` : `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500 dark:text-gray-400">
             <button onclick="toggleLikePost('${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5 ${p.liked ? 'text-fh-blue' : ''}">
@@ -1285,6 +1286,14 @@
       saveState();
       renderFeed();
       showToast('Post link shared!');
+    }
+
+    async function removePostRepost(id) {
+      try {
+        await window.FaceHUB.api.deletePostRepost(id);
+        await faceHubRefreshFeed();
+        showToast('Repost removed');
+      } catch (error) { showToast(error.message || 'Could not remove repost'); }
     }
 
     async function removePagePostRepost(id, targetPageId = null) {
@@ -1569,25 +1578,18 @@
         }
         return;
       }
-      const origAuthor = source === 'channel' ? state.channel.name : item.author;
-      const origText = item.text || item.caption || item.question || '';
-      const origMedia = item.media || (source === 'video' ? { type: 'video', url: item.url } : null);
-      state.posts.unshift({
-        id: uid('p'),
-        author: state.profile.name,
-        avatar: state.profile.avatar,
-        time: 'Just now',
-        text: quote,
-        media: null,
-        repostOf: { author: origAuthor, text: origText, media: origMedia },
-        likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false, isOwn: true, comments: []
-      });
-      if (typeof item.reposts === 'number') item.reposts++;
-      saveState();
-      closeRepostModal();
-      if (activeTab === 'feed') renderFeed();
-      if (activeTab === 'videos') renderVideos();
-      showToast('Reposted to your Feed & Profile!');
+      if (source === 'feed' && !item.isPageRepost) {
+        try {
+          await window.FaceHUB.api.createPostRepost(item.isPostRepost ? item.sourcePostId : id, quote);
+          closeRepostModal();
+          await faceHubRefreshFeed();
+          showToast('Reposted to your Feed');
+        } catch (error) {
+          showToast(error.message || 'Could not repost this post');
+        }
+        return;
+      }
+      showToast('This item type does not support a saved repost yet.');
     }
 
     // ==================== MESSENGER ====================
