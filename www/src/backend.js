@@ -842,13 +842,19 @@ export async function sendMessage(conversationId, body = '', file = null) {
   const messageBody = String(body ?? '').trim();
   let mediaType = null;
   if (file) {
+    // Keep this allowlist aligned with the facehub-media bucket configuration.
     const mimeType = String(file.type || '').toLowerCase();
-    if (mimeType.startsWith('image/')) mediaType = 'image';
-    else if (mimeType.startsWith('video/')) mediaType = 'video';
-    else throw new Error('Messenger attachments must be a supported image or video file.');
+    const allowedImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
+    const allowedVideoTypes = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
+    if (allowedImageTypes.has(mimeType)) mediaType = 'image';
+    else if (allowedVideoTypes.has(mimeType)) mediaType = 'video';
+    else throw new Error('Choose a JPG, PNG, WebP, AVIF, MP4, WebM, or MOV file.');
 
     if (typeof file.name !== 'string' || !file.name.trim()) {
       throw new Error('The selected attachment has no valid filename.');
+    }
+    if (!Number.isFinite(file.size) || file.size <= 0 || file.size > 100 * 1024 * 1024) {
+      throw new Error('Messenger attachments must be between 1 byte and 100 MB.');
     }
   }
   if (!messageBody && !file) {
@@ -865,7 +871,7 @@ export async function sendMessage(conversationId, body = '', file = null) {
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
     mediaPath = `${user.id}/messages/${conversationId}/${crypto.randomUUID()}-${safeName}`;
     const upload = await supabase.storage.from('facehub-media').upload(mediaPath, file, {
-      contentType: file.type, upsert: false
+      contentType: String(file.type).toLowerCase(), upsert: false
     });
     if (upload.error) throw upload.error;
   }
