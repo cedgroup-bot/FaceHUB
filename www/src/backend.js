@@ -351,7 +351,7 @@ export async function unfollowUser(targetUserId) {
 export async function searchProfiles(searchText, limit = 20, offset = 0) {
   const rawTerm = String(searchText || '').trim().slice(0, 80);
   // Treat PostgREST/SQL pattern metacharacters as separators, not wildcards.
-  const term = rawTerm.replace(/^@+/, '').replace(/[%*_,()\"'\\\\]/g, ' ').replace(/\\s+/g, ' ').trim();
+  const term = rawTerm.replace(/^@+/, '').replace(/[%*_,()\"'\\]/g, ' ').replace(/\s+/g, ' ').trim();
   const { data: authData, error: authError } = await supabase.auth.getUser();
   if (authError) throw authError;
   const userId = authData.user?.id;
