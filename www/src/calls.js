@@ -357,7 +357,7 @@ export async function finishCall(status = 'ended') {
   if (updateError) throw updateError;
   if (signalError) console.warn('[FaceHUB] Call state ended, but the end signal could not be delivered:', signalError);
 }
-function requestIncomingCallAnswer(caller, type) {
+function requestIncomingCallAnswer(callId, caller, type) {
   return new Promise(resolve => {
     const existing = byId('fh-incoming-call');
     existing?.remove();
@@ -379,16 +379,22 @@ function requestIncomingCallAnswer(caller, type) {
       </div>`;
     document.body.append(overlay);
     let settled = false;
-    const finish = accepted => {
+    let channel = null;
+    const finish = result => {
       if (settled) return;
       settled = true;
       clearTimeout(expiry);
+      if (channel) supabase.removeChannel(channel);
       overlay.remove();
-      resolve(accepted);
+      resolve(result);
     };
-    const expiry = setTimeout(() => finish(false), 45000);
-    overlay.querySelector('#fh-incoming-answer').addEventListener('click', () => finish(true), { once: true });
-    overlay.querySelector('#fh-incoming-decline').addEventListener('click', () => finish(false), { once: true });
+    const expiry = setTimeout(() => finish('missed'), 45000);
+    overlay.querySelector('#fh-incoming-answer').addEventListener('click', () => finish('answer'), { once: true });
+    overlay.querySelector('#fh-incoming-decline').addEventListener('click', () => finish('decline'), { once: true });
+    channel = supabase.channel('fh-incoming-state-' + callId)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'call_sessions', filter: 'id=eq.' + callId }, ({ new: updated }) => {
+        if (updated.status !== 'ringing') finish('cancelled');
+      }).subscribe();
   });
 }
 
@@ -398,20 +404,20 @@ async function handleIncomingCall(call, uid) {
   if (active) {
     const { error: signalError } = await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
     if (signalError) { console.error('[FaceHUB] Could not signal busy incoming call:', signalError); return; }
-    const { error } = await supabase.from('call_sessions').update({ status: 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
+    const { error } = await supabase.from('call_sessions').update({ status: accept === 'missed' ? 'missed' : 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
     if (error) console.error('[FaceHUB] Could not decline busy incoming call:', error);
     return;
   }
   const caller = (window.FaceHUB?.state?.chats || []).find(chat => chat.id === call.conversation_id)?.name || 'FaceHUB member';
-  const prompt = requestIncomingCallAnswer(caller, call.call_type);
+  const prompt = requestIncomingCallAnswer(call.id, caller, call.call_type);
   // A custom, non-blocking prompt lets the WebView keep playing the ringtone
   // and receiving call-state updates while the user decides.
   await startCallTone('incoming');
   const accept = await prompt;
   stopCallTone();
   try {
-    if (accept) await answerCall(call.id, call.call_type);
-    else {
+    if (accept === 'answer') await answerCall(call.id, call.call_type);
+    else if (accept === 'missed' || accept === 'decline') {
       const { error: signalError } = await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
       if (signalError) throw signalError;
       const { error: updateError } = await supabase.from('call_sessions').update({ status: 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
