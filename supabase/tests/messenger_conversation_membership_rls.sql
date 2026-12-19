@@ -150,12 +150,19 @@ $test$;
 -- The owner cannot use the rollback-only policy to delete an active conversation.
 select set_config('request.jwt.claim.sub', 'a6700000-0000-4000-8000-000000000067', true);
 do $test$
-declare affected integer;
+declare denied boolean := false; affected integer;
 begin
-  delete from public.conversations where id = 'd6700000-0000-4000-8000-000000000067';
-  get diagnostics affected = row_count;
-  if affected <> 0 then
-    raise exception 'Creator deleted a conversation that already has messages';
+  begin
+    delete from public.conversations where id = 'd6700000-0000-4000-8000-000000000067';
+  exception when insufficient_privilege then
+    denied := true;
+  end;
+  if not denied then
+    get diagnostics affected = row_count;
+    if affected <> 0 then
+      raise exception 'Creator deleted a conversation that already has messages';
+    end if;
+    raise exception 'Deleting an initialized conversation was not rejected';
   end if;
 end;
 $test$;
