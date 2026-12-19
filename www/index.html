@@ -1114,18 +1114,15 @@
       const list = document.getElementById('feed-list');
       if (!list) return;
       const filtered = state.posts.filter(p => !globalQuery || (p.text || '').toLowerCase().includes(globalQuery) || (p.author || '').toLowerCase().includes(globalQuery));
-      const memorySection = faceHubMemories.length ? \`
-        <section class="bg-blue-50 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900 rounded-2xl p-3 space-y-3 mb-3">
-          <div class="flex items-center gap-2">
-            <span class="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center"><i class="fa-solid fa-clock-rotate-left"></i></span>
-            <div class="min-w-0"><h3 class="text-sm font-extrabold">On This Day</h3><p class="text-[11px] text-gray-500 dark:text-gray-400">Your posts from past six-month and yearly anniversaries</p></div>
-          </div>
-          \${faceHubMemories.map(memory => \`
-            <div class="space-y-1">
-              <p class="text-[11px] font-semibold text-blue-700 dark:text-blue-300"><i class="fa-solid fa-calendar-day mr-1"></i>\${esc(memory.memoryAgeLabel || 'A memory from the past')}</p>
-              \${renderPostCardHTML({...memory, isOwn:true}, 'memory')}
-            </div>\`).join('')}
-        </section>\` : '';
+      const memorySection = faceHubMemories.length
+        ? '<section class="bg-blue-50 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900 rounded-2xl p-3 space-y-3 mb-3">' +
+          '<div class="flex items-center gap-2"><span class="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center"><i class="fa-solid fa-clock-rotate-left"></i></span>' +
+          '<div class="min-w-0"><h3 class="text-sm font-extrabold">On This Day</h3><p class="text-[11px] text-gray-500 dark:text-gray-400">Your posts from past six-month and yearly anniversaries</p></div></div>' +
+          faceHubMemories.map(memory => '<div class="space-y-1"><p class="text-[11px] font-semibold text-blue-700 dark:text-blue-300"><i class="fa-solid fa-calendar-day mr-1"></i>' +
+            esc(memory.memoryAgeLabel || 'A memory from the past') + '</p>' +
+            renderPostCardHTML({...memory, isOwn:true}, 'memory') + '</div>').join('') +
+          '</section>'
+        : '';
       if (!filtered.length) {
         list.innerHTML = memorySection + `<div class="bg-white dark:bg-fh-darkCard p-8 text-center text-xs text-gray-500">No posts match your search.</div>`;
         return;
