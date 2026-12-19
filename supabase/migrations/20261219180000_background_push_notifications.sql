@@ -1,0 +1,115 @@
+-- Device tokens and database-driven push dispatch for FaceHUB notifications.
+create extension if not exists pg_net with schema net;
+
+create table if not exists public.push_devices (
+  token text primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  platform text not null check (platform in ('android','ios')),
+  last_seen_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+create index if not exists push_devices_user_id_idx on public.push_devices(user_id);
+alter table public.push_devices enable row level security;
+drop policy if exists push_devices_select_own on public.push_devices;
+create policy push_devices_select_own on public.push_devices for select to authenticated using (user_id = (select auth.uid()));
+drop policy if exists push_devices_insert_own on public.push_devices;
+create policy push_devices_insert_own on public.push_devices for insert to authenticated with check (user_id = (select auth.uid()));
+drop policy if exists push_devices_update_own on public.push_devices;
+create policy push_devices_update_own on public.push_devices for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists push_devices_delete_own on public.push_devices;
+create policy push_devices_delete_own on public.push_devices for delete to authenticated using (user_id = (select auth.uid()));
+
+create schema if not exists private;
+create table if not exists private.push_webhook_config (
+  singleton boolean primary key default true check (singleton),
+  webhook_secret text not null
+);
+insert into private.push_webhook_config(singleton, webhook_secret)
+values (true, encode(extensions.gen_random_bytes(32), 'hex'))
+on conflict (singleton) do nothing;
+revoke all on private.push_webhook_config from public, anon, authenticated;
+
+create or replace function public.verify_push_webhook_secret(p_secret text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+set row_security = off
+as $$
+  select exists (
+    select 1 from private.push_webhook_config c
+    where c.singleton and c.webhook_secret = p_secret
+  );
+$$;
+revoke all on function public.verify_push_webhook_secret(text) from public, anon, authenticated;
+grant execute on function public.verify_push_webhook_secret(text) to service_role;
+
+create or replace function private.dispatch_push_for_notification()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare v_secret text;
+begin
+  select webhook_secret into v_secret from private.push_webhook_config where singleton;
+  if v_secret is null then return new; end if;
+  perform net.http_post(
+    url := 'https://ijhrjrmqmqlwqnwwfoqp.supabase.co/functions/v1/send-push-notification',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'apikey', 'sb_publishable_EiSb5gYLscDFGP56eXsN2Q_h5wJDF5h',
+      'x-facehub-hook-secret', v_secret
+    ),
+    body := jsonb_build_object('notification_id', new.id),
+    timeout_milliseconds := 5000
+  );
+  return new;
+end;
+$$;
+
+drop trigger if exists facehub_dispatch_push_notification on public.notifications;
+create trigger facehub_dispatch_push_notification
+after insert on public.notifications
+for each row execute function private.dispatch_push_for_notification();
+
+create or replace function private.notify_friend_request_push_event()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'INSERT' and new.status = 'pending' then
+    insert into public.notifications(recipient_id, actor_id, kind, entity_type, entity_id, body)
+    values (new.recipient_id, new.requester_id, 'friend_request', 'friend_request', new.id, 'sent you a friend request');
+  elsif tg_op = 'UPDATE' and old.status is distinct from new.status and new.status = 'accepted' then
+    insert into public.notifications(recipient_id, actor_id, kind, entity_type, entity_id, body)
+    values (new.requester_id, new.recipient_id, 'friend_accepted', 'friend_request', new.id, 'accepted your friend request');
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists facehub_notify_friend_request_push on public.friend_requests;
+create trigger facehub_notify_friend_request_push
+after insert or update of status on public.friend_requests
+for each row execute function private.notify_friend_request_push_event();
+
+create or replace function private.notify_incoming_call_push_event()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.notifications(recipient_id, actor_id, kind, entity_type, entity_id, body)
+  values (new.callee_id, new.caller_id, 'call', 'call', new.id,
+    case when new.call_type = 'video' then 'is calling you by video' else 'is calling you' end);
+  return new;
+end;
+$$;
+drop trigger if exists facehub_notify_incoming_call_push on public.call_sessions;
+create trigger facehub_notify_incoming_call_push
+after insert on public.call_sessions
+for each row execute function private.notify_incoming_call_push_event();
