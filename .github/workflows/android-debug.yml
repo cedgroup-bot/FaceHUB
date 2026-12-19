@@ -3,9 +3,9 @@ name: FaceHUB Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feat/messenger-native-chat-bubbles, fix/feed-publish-refresh-resilience]
   pull_request:
-    branches: [main, feat/background-push-notifications, fix/android-firebase-fcm-ci, integration/pr88-pr89-social]
+    branches: [main, feat/background-push-notifications, fix/android-firebase-fcm-ci, integration/pr88-pr89-social, fix/pr90-social-publishing-hardening, feat/messenger-native-chat-bubbles]
 
 concurrency:
   group: android-debug-${{ github.ref }}
@@ -96,12 +96,14 @@ jobs:
           import android.os.Bundle;
           import android.webkit.WebView;
           import com.getcapacitor.BridgeActivity;
+          import com.facehub.app.ChatBubblePlugin;
 
           public class MainActivity extends BridgeActivity {
               private static final int FACEHUB_BLUE = Color.rgb(7, 85, 223);
 
               @Override
               protected void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(ChatBubblePlugin.class);
                   getWindow().setBackgroundDrawableResource(R.drawable.splash);
                   getWindow().setStatusBarColor(FACEHUB_BLUE);
                   getWindow().setNavigationBarColor(FACEHUB_BLUE);
@@ -180,6 +182,16 @@ jobs:
             printf '\napply plugin: "com.google.gms.google-services"\n' >> "$APP_GRADLE"
           fi
           echo "Firebase Google Services Gradle plugin configured; google-services.json is CI-only."
+          if ! grep -q "com.google.firebase:firebase-messaging" "$APP_GRADLE"; then
+            cat >> "$APP_GRADLE" <<'GRADLE'
+
+          dependencies {
+              implementation platform('com.google.firebase:firebase-bom:34.7.0')
+              implementation 'com.google.firebase:firebase-messaging'
+          }
+          GRADLE
+          fi
+          echo "Firebase Messaging SDK dependency configured for the native background service."
 
       - name: Sync web assets
         run: npx cap sync android
@@ -268,6 +280,64 @@ jobs:
           </resources>
           XML
           echo "Generated adaptive launcher icons and non-white Android launch theme."
+      - name: Install native Messenger bubble bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAVA_DIR="android/app/src/main/java/com/facehub/app"
+          mkdir -p "$JAVA_DIR"
+          cp native-android/src/main/java/com/facehub/app/ChatBubblePlugin.java "$JAVA_DIR/ChatBubblePlugin.java"
+          cp native-android/src/main/java/com/facehub/app/FaceHubMessagingService.java "$JAVA_DIR/FaceHubMessagingService.java"
+          mkdir -p android/app/src/main/res/drawable
+          cp native-android/src/main/res/drawable/ic_stat_facehub.xml android/app/src/main/res/drawable/ic_stat_facehub.xml
+          node <<'NODE'
+          const fs = require('fs');
+          const file = 'android/app/src/main/AndroidManifest.xml';
+          let xml = fs.readFileSync(file, 'utf8');
+          const nameAt = xml.indexOf('MainActivity');
+          if (nameAt < 0) throw new Error('MainActivity missing from AndroidManifest.xml');
+          const activityStart = xml.lastIndexOf('<activity', nameAt);
+          const activityOpenEnd = xml.indexOf('>', nameAt);
+          const activityClose = xml.indexOf('</activity>', nameAt);
+          if (activityStart < 0 || activityOpenEnd < 0 || activityClose < 0) throw new Error('Could not isolate MainActivity manifest element');
+          let activityOpen = xml.slice(activityStart, activityOpenEnd + 1);
+          if (!activityOpen.includes('android:resizeableActivity=')) {
+            activityOpen = activityOpen.slice(0, -1) + ' android:resizeableActivity="true">';
+            xml = xml.slice(0, activityStart) + activityOpen + xml.slice(activityOpenEnd + 1);
+          }
+          const activityEnd = xml.indexOf('</activity>', activityStart) + '</activity>'.length;
+          const activity = xml.slice(activityStart, activityEnd);
+          if (!activity.includes('android:scheme="facehub" android:host="conversation"')) {
+            const filter = [
+              '            <intent-filter>',
+              '                <action android:name="android.intent.action.VIEW" />',
+              '                <category android:name="android.intent.category.DEFAULT" />',
+              '                <category android:name="android.intent.category.BROWSABLE" />',
+              '                <data android:scheme="facehub" android:host="conversation" />',
+              '            </intent-filter>'
+            ].join('\n');
+            const closeAt = xml.indexOf('</activity>', activityStart);
+            xml = xml.slice(0, closeAt) + filter + '\n        ' + xml.slice(closeAt);
+          }
+          if (!xml.includes('xmlns:tools=')) {
+            xml = xml.replace('<manifest', '<manifest xmlns:tools="http://schemas.android.com/tools"');
+          }
+          const applicationStart = xml.indexOf('<application');
+          const applicationOpenEnd = xml.indexOf('>', applicationStart);
+          if (applicationStart < 0 || applicationOpenEnd < 0) throw new Error('Android application manifest element missing');
+          const serviceConfig = [
+            '        <service android:name="com.capacitorjs.plugins.pushnotifications.MessagingService" tools:node="remove" />',
+            '        <service android:name="com.facehub.app.FaceHubMessagingService" android:exported="false">',
+            '            <intent-filter>',
+            '                <action android:name="com.google.firebase.MESSAGING_EVENT" />',
+            '            </intent-filter>',
+            '        </service>'
+          ].join('\n');
+          xml = xml.replace('</application>', serviceConfig + '\n    </application>');
+          fs.writeFileSync(file, xml);
+          console.log('Registered FaceHUB conversation bubble deep link.');
+          NODE
+          echo "Installed native ChatBubbles Capacitor plugin."
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace

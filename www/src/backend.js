@@ -115,46 +115,86 @@ export async function getProfile(userId) {
   return data;
 }
 
+async function signedFeedMedia(media, context) {
+  if (!media?.storage_path) return null;
+  let lastError = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { data, error } = await supabase.storage
+        .from('facehub-media').createSignedUrl(media.storage_path, 3600);
+      if (error) throw error;
+      if (!data?.signedUrl) throw new Error('Storage did not return a signed media URL.');
+      return { type: media.media_type, url: data.signedUrl, storagePath: media.storage_path };
+    } catch (error) {
+      lastError = error;
+      if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 350));
+    }
+  }
+  console.warn('[FaceHUB] Feed media URL unavailable; keeping the post visible:', {
+    context, code: lastError?.code, message: lastError?.message
+  });
+  return { type: media.media_type, url: '', storagePath: media.storage_path, unavailable: true };
+}
+
+function logOptionalFeedFailure(section, error) {
+  console.warn('[FaceHUB] Optional Feed section could not be loaded:', section, {
+    code: error?.code, message: error?.message || String(error || 'Unknown error')
+  });
+}
+
 export async function loadFeed({ limit = 30, before = null } = {}) {
+  const safeLimit = Math.max(1, Math.min(Number(limit) || 30, 50));
   let query = supabase.from('posts')
     .select('id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, mime_type, position), post_reactions(user_id, reaction), bookmarks(user_id), comments(id)')
-    .order('created_at', { ascending: false }).limit(limit);
+    .order('created_at', { ascending: false }).limit(safeLimit);
   if (before) query = query.lt('created_at', before);
-  const { data: posts, error } = await query;
-  if (error) throw error;
+  const { data: posts, error: postsError } = await query;
+  if (postsError) throw postsError;
+
   const { data: currentUserData, error: currentUserError } = await supabase.auth.getUser();
   if (currentUserError) throw currentUserError;
   const currentUserId = currentUserData.user?.id;
+  if (!currentUserId) throw new Error('Sign in to load your Feed.');
 
-  const authorIds = [...new Set((posts || []).map(post => post.author_id))];
-  const [{ data: profiles, error: profileError }, { data: follows, error: followsError }] = await Promise.all([
-    authorIds.length
-      ? supabase.from('profiles').select('id, display_name, avatar_url').in('id', authorIds)
+  // The regular Feed is the primary product path. Profile/follow metadata is
+  // decorative: a temporary failure must not hide posts that the user can read.
+  const [profilesResult, followsResult] = await Promise.allSettled([
+    (posts || []).length
+      ? supabase.from('profiles').select('id, display_name, avatar_url')
+          .in('id', [...new Set(posts.map(post => post.author_id))])
       : Promise.resolve({ data: [], error: null }),
     supabase.from('follows').select('following_id').eq('follower_id', currentUserId)
   ]);
-  if (profileError) throw profileError;
-  if (followsError) throw followsError;
-  const profileById = new Map((profiles || []).map(profile => [profile.id, profile]));
-  const followingIds = new Set((follows || []).map(row => row.following_id));
+  const profiles = profilesResult.status === 'fulfilled' && !profilesResult.value.error
+    ? profilesResult.value.data || [] : [];
+  const follows = followsResult.status === 'fulfilled' && !followsResult.value.error
+    ? followsResult.value.data || [] : [];
+  if (profilesResult.status === 'rejected') logOptionalFeedFailure('author profiles', profilesResult.reason);
+  else if (profilesResult.value.error) logOptionalFeedFailure('author profiles', profilesResult.value.error);
+  if (followsResult.status === 'rejected') logOptionalFeedFailure('follow metadata', followsResult.reason);
+  else if (followsResult.value.error) logOptionalFeedFailure('follow metadata', followsResult.value.error);
+
+  const profileById = new Map(profiles.map(profile => [profile.id, profile]));
+  const followingIds = new Set(follows.map(row => row.following_id));
   const feedPostIds = (posts || []).map(post => post.id);
-  const { data: repostRows, error: repostRowsError } = feedPostIds.length
-    ? await supabase.from('post_reposts').select('source_post_id').in('source_post_id', feedPostIds)
-    : { data: [], error: null };
-  if (repostRowsError) throw repostRowsError;
-  const feedRepostCounts = new Map();
-  for (const row of repostRows || []) feedRepostCounts.set(row.source_post_id, (feedRepostCounts.get(row.source_post_id) || 0) + 1);
+  let feedRepostCounts = new Map();
+  if (feedPostIds.length) {
+    try {
+      const { data, error } = await supabase.from('post_reposts')
+        .select('source_post_id').in('source_post_id', feedPostIds);
+      if (error) throw error;
+      for (const row of data || []) {
+        feedRepostCounts.set(row.source_post_id, (feedRepostCounts.get(row.source_post_id) || 0) + 1);
+      }
+    } catch (error) {
+      logOptionalFeedFailure('regular post repost counts', error);
+    }
+  }
 
   const regularPosts = await Promise.all((posts || []).map(async post => {
     const author = profileById.get(post.author_id);
-    const firstMedia = (post.post_media || []).sort((a,b) => a.position - b.position)[0];
-    let media = null;
-    if (firstMedia) {
-      const { data: signed, error: signedError } = await supabase.storage
-        .from('facehub-media').createSignedUrl(firstMedia.storage_path, 3600);
-      if (signedError) throw signedError;
-      media = { type: firstMedia.media_type, url: signed.signedUrl, storagePath: firstMedia.storage_path };
-    }
+    const firstMedia = [...(post.post_media || [])].sort((a, b) => a.position - b.position)[0];
+    const media = firstMedia ? await signedFeedMedia(firstMedia, { postId: post.id }) : null;
     const reactions = post.post_reactions || [];
     return {
       id: post.id,
@@ -177,99 +217,128 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     };
   }));
 
-  // Durable personal reposts of regular Feed posts. The source relation is
-  // filtered by the source post's RLS, so hidden/private posts cannot leak.
-  const { data: persistedReposts, error: persistedRepostsError } = await supabase.from('post_reposts')
-    .select('id, source_post_id, user_id, caption, created_at, source:posts!inner(id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, position))')
-    .order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
-  if (persistedRepostsError) throw persistedRepostsError;
-  const repostProfileIds = [...new Set((persistedReposts || []).flatMap(row => [row.user_id, row.source?.author_id]).filter(Boolean))];
-  const { data: persistedProfiles, error: persistedProfilesError } = repostProfileIds.length
-    ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', repostProfileIds)
-    : { data: [], error: null };
-  if (persistedProfilesError) throw persistedProfilesError;
-  const persistedProfileById = new Map((persistedProfiles || []).map(profile => [profile.id, profile]));
-  const postRepostCards = await Promise.all((persistedReposts || []).map(async row => {
-    const source = row.source;
-    if (!source) return null;
-    const reposter = persistedProfileById.get(row.user_id);
-    const originalAuthor = persistedProfileById.get(source.author_id);
-    const firstMedia = [...(source.post_media || [])].sort((a, b) => a.position - b.position)[0];
-    let media = null;
-    if (firstMedia) {
-      const { data: signed, error: signedError } = await supabase.storage.from('facehub-media')
-        .createSignedUrl(firstMedia.storage_path, 3600);
-      if (signedError) throw signedError;
-      media = { type: firstMedia.media_type, url: signed.signedUrl, storagePath: firstMedia.storage_path };
-    }
-    return {
-      id: row.id, sourcePostId: source.id, createdAt: row.created_at,
-      author: reposter?.display_name || 'FaceHUB member', avatar: reposter?.avatar_url || '',
-      authorId: row.user_id, time: new Date(row.created_at).toLocaleString(),
-      text: row.caption || '', isPostRepost: true, isOwn: row.user_id === currentUserId,
-      repostOf: { author: originalAuthor?.display_name || 'FaceHUB member', text: source.body || '', media },
-      likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false, comments: []
-    };
-  }));
-  const durablePostReposts = postRepostCards.filter(Boolean);
-
-  const { data: followedPages, error: followedPagesError } = await supabase.from('page_followers')
-    .select('page_id').eq('user_id', currentUserId);
-  if (followedPagesError) throw followedPagesError;
-  const pageIds = (followedPages || []).map(row => row.page_id);
-  let pagePosts = [];
-  if (pageIds.length) {
-    const { data: pageRows, error: pagePostsError } = await supabase.from('page_posts')
-      .select('id, page_id, body, media_path, media_type, created_at, pages!inner(id, name, avatar_path, theme_color)')
-      .in('page_id', pageIds).order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
-    if (pagePostsError) throw pagePostsError;
-    const ids = (pageRows || []).map(row => row.id);
-    const { data: summaries, error: summariesError } = ids.length
-      ? await supabase.rpc('get_page_post_engagement_summary', { p_post_ids: ids })
+  // Reposts and Pages are enhancements, not prerequisites for rendering a
+  // regular post. Older or partially migrated projects must still show Feed.
+  const additionalPosts = [];
+  try {
+    const { data: persistedReposts, error } = await supabase.from('post_reposts')
+      .select('id, source_post_id, user_id, caption, created_at, source:posts!inner(id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, position))')
+      .order('created_at', { ascending: false }).limit(safeLimit);
+    if (error) throw error;
+    const repostProfileIds = [...new Set((persistedReposts || [])
+      .flatMap(row => [row.user_id, row.source?.author_id]).filter(Boolean))];
+    const { data: repostProfiles, error: profileError } = repostProfileIds.length
+      ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', repostProfileIds)
       : { data: [], error: null };
-    if (summariesError) throw summariesError;
-    const summaryById = new Map((summaries || []).map(row => [row.post_id, row]));
-    const repostCounts = await loadPagePostRepostCounts(ids);
-    pagePosts = await Promise.all((pageRows || []).map(async row => ({
-      id: row.id, createdAt: row.created_at, isPagePost: true, pageId: row.page_id, pageName: row.pages.name,
-      author: row.pages.name, avatar: row.pages.avatar_path ? await signedSocialMedia(row.pages.avatar_path) : '',
-      themeColor: row.pages.theme_color || '#1877F2', text: row.body || '',
-      time: new Date(row.created_at).toLocaleString(),
-      media: row.media_path ? { type: row.media_type, url: await signedSocialMedia(row.media_path), storagePath: row.media_path } : null,
-      likes: Number(summaryById.get(row.id)?.reaction_count || 0),
-      liked: summaryById.get(row.id)?.my_reaction === 'like',
-      commentCount: Number(summaryById.get(row.id)?.comment_count || 0),
-      reposts: repostCounts.get(row.id) || 0,
-      bookmarked: false, isOwn: false
-    })));
+    if (profileError) throw profileError;
+    const repostProfileById = new Map((repostProfiles || []).map(profile => [profile.id, profile]));
+    const cards = await Promise.all((persistedReposts || []).map(async row => {
+      const source = row.source;
+      if (!source) return null;
+      const firstMedia = [...(source.post_media || [])].sort((a, b) => a.position - b.position)[0];
+      const media = firstMedia ? await signedFeedMedia(firstMedia, { repostId: row.id }) : null;
+      const reposter = repostProfileById.get(row.user_id);
+      const originalAuthor = repostProfileById.get(source.author_id);
+      return {
+        id: row.id, sourcePostId: source.id, createdAt: row.created_at,
+        author: reposter?.display_name || 'FaceHUB member', avatar: reposter?.avatar_url || '',
+        authorId: row.user_id, time: new Date(row.created_at).toLocaleString(),
+        text: row.caption || '', isPostRepost: true, isOwn: row.user_id === currentUserId,
+        repostOf: { author: originalAuthor?.display_name || 'FaceHUB member', text: source.body || '', media },
+        likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false, comments: []
+      };
+    }));
+    additionalPosts.push(...cards.filter(Boolean));
+  } catch (error) {
+    logOptionalFeedFailure('personal post reposts', error);
   }
-  const { data: personalReposts, error: repostsError } = await supabase.from('page_post_reposts')
-    .select('id, source_post_id, user_id, caption, created_at, source:page_posts!inner(id, body, media_path, media_type, page:pages!inner(id, name, avatar_path, theme_color))')
-    .is('target_page_id', null).order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
-  if (repostsError) throw repostsError;
-  const repostUserIds = [...new Set((personalReposts || []).map(row => row.user_id))];
-  const { data: repostProfiles, error: repostProfilesError } = repostUserIds.length
-    ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', repostUserIds)
-    : { data: [], error: null };
-  if (repostProfilesError) throw repostProfilesError;
-  const repostProfileById = new Map((repostProfiles || []).map(profile => [profile.id, profile]));
-  const pageRepostCards = await Promise.all((personalReposts || []).map(async row => {
-    const source = row.source;
-    const profile = repostProfileById.get(row.user_id);
-    const media = source.media_path
-      ? { type: source.media_type, url: await signedSocialMedia(source.media_path), storagePath: source.media_path }
-      : null;
-    return {
-      id: row.id, createdAt: row.created_at, author: profile?.display_name || 'FaceHUB member',
-      avatar: profile?.avatar_url || '', authorId: row.user_id,
-      time: new Date(row.created_at).toLocaleString(), text: row.caption || '',
-      isPageRepost: true, sourcePostId: row.source_post_id,
-      repostOf: { author: source.page.name, text: source.body || '', media, pageId: source.page.id, postId: source.id },
-      likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false,
-      isOwn: row.user_id === currentUserId, comments: []
-    };
-  }));
-  return [...regularPosts, ...pagePosts, ...pageRepostCards, ...durablePostReposts].sort((a, b) => new Date(b.createdAt || b.time) - new Date(a.createdAt || a.time));
+
+  try {
+    const { data: followedPages, error: followedPagesError } = await supabase.from('page_followers')
+      .select('page_id').eq('user_id', currentUserId);
+    if (followedPagesError) throw followedPagesError;
+    const pageIds = (followedPages || []).map(row => row.page_id);
+    if (pageIds.length) {
+      const { data: pageRows, error: pagePostsError } = await supabase.from('page_posts')
+        .select('id, page_id, body, media_path, media_type, created_at, pages!inner(id, name, avatar_path, theme_color)')
+        .in('page_id', pageIds).order('created_at', { ascending: false }).limit(safeLimit);
+      if (pagePostsError) throw pagePostsError;
+      const ids = (pageRows || []).map(row => row.id);
+      const { data: summaries, error: summariesError } = ids.length
+        ? await supabase.rpc('get_page_post_engagement_summary', { p_post_ids: ids })
+        : { data: [], error: null };
+      if (summariesError) throw summariesError;
+      const summaryById = new Map((summaries || []).map(row => [row.post_id, row]));
+      const repostCounts = await loadPagePostRepostCounts(ids);
+      const pageCards = await Promise.all((pageRows || []).map(async row => {
+        let avatar = '', media = null;
+        try { if (row.pages.avatar_path) avatar = await signedSocialMedia(row.pages.avatar_path); }
+        catch (error) { logOptionalFeedFailure('Page avatar media', error); }
+        try {
+          if (row.media_path) {
+            const signedUrl = await signedSocialMedia(row.media_path);
+            media = { type: row.media_type, url: signedUrl, storagePath: row.media_path };
+          }
+        } catch (error) {
+          logOptionalFeedFailure('Page post media', error);
+          media = { type: row.media_type, url: '', storagePath: row.media_path, unavailable: true };
+        }
+        return {
+          id: row.id, createdAt: row.created_at, isPagePost: true, pageId: row.page_id, pageName: row.pages.name,
+          author: row.pages.name, avatar, themeColor: row.pages.theme_color || '#1877F2', text: row.body || '',
+          time: new Date(row.created_at).toLocaleString(), media,
+          likes: Number(summaryById.get(row.id)?.reaction_count || 0),
+          liked: summaryById.get(row.id)?.my_reaction === 'like',
+          commentCount: Number(summaryById.get(row.id)?.comment_count || 0),
+          reposts: repostCounts.get(row.id) || 0, bookmarked: false, isOwn: false
+        };
+      }));
+      additionalPosts.push(...pageCards);
+    }
+  } catch (error) {
+    logOptionalFeedFailure('followed Pages', error);
+  }
+
+  try {
+    const { data: personalReposts, error } = await supabase.from('page_post_reposts')
+      .select('id, source_post_id, user_id, caption, created_at, source:page_posts!inner(id, body, media_path, media_type, page:pages!inner(id, name, avatar_path, theme_color))')
+      .is('target_page_id', null).order('created_at', { ascending: false }).limit(safeLimit);
+    if (error) throw error;
+    const repostUserIds = [...new Set((personalReposts || []).map(row => row.user_id))];
+    const { data: repostProfiles, error: repostProfilesError } = repostUserIds.length
+      ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', repostUserIds)
+      : { data: [], error: null };
+    if (repostProfilesError) throw repostProfilesError;
+    const repostProfileById = new Map((repostProfiles || []).map(profile => [profile.id, profile]));
+    const cards = await Promise.all((personalReposts || []).map(async row => {
+      const source = row.source;
+      if (!source?.page) return null;
+      const profile = repostProfileById.get(row.user_id);
+      let media = null;
+      if (source.media_path) {
+        try {
+          media = { type: source.media_type, url: await signedSocialMedia(source.media_path), storagePath: source.media_path };
+        } catch (error) {
+          logOptionalFeedFailure('Page repost media', error);
+          media = { type: source.media_type, url: '', storagePath: source.media_path, unavailable: true };
+        }
+      }
+      return {
+        id: row.id, createdAt: row.created_at, author: profile?.display_name || 'FaceHUB member',
+        avatar: profile?.avatar_url || '', authorId: row.user_id, time: new Date(row.created_at).toLocaleString(),
+        text: row.caption || '', isPageRepost: true, sourcePostId: row.source_post_id,
+        repostOf: { author: source.page.name, text: source.body || '', media, pageId: source.page.id, postId: source.id },
+        likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false,
+        isOwn: row.user_id === currentUserId, comments: []
+      };
+    }));
+    additionalPosts.push(...cards);
+  } catch (error) {
+    logOptionalFeedFailure('personal Page reposts', error);
+  }
+
+  return [...regularPosts, ...additionalPosts]
+    .sort((a, b) => new Date(b.createdAt || b.time) - new Date(a.createdAt || a.time));
 }
 
 export async function createPostRepost(sourcePostId, caption = '') {
