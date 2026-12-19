@@ -1595,6 +1595,7 @@
     // ==================== MESSENGER ====================
     let activeChatId = null;
     let activeMessageWatch = null;
+    let activeCallWatch = null;
     let messageOpenGeneration = 0;
     let messengerOnlineUsers = [];
     const pendingMessengerOpens = new Set();
@@ -1696,11 +1697,18 @@
       if (!chat) return;
       const generation = ++messageOpenGeneration;
       if (activeMessageWatch) { activeMessageWatch(); activeMessageWatch = null; }
+      if (activeCallWatch) { activeCallWatch(); activeCallWatch = null; }
       activeChatId = id;
       document.getElementById('chat-header-avatar').src = chat.avatar || DEFAULT_AVATAR;
       document.getElementById('chat-header-name').textContent = chat.name;
       updateActiveChatPresence();
       document.getElementById('messenger-thread-view').classList.remove('hidden');
+
+      const applyCalls = calls => {
+        if (generation !== messageOpenGeneration || activeChatId !== id) return;
+        chat.callHistory = calls;
+        renderChatMessages();
+      };
 
       const applyMessages = messages => {
         if (generation !== messageOpenGeneration || activeChatId !== id) return;
@@ -1719,9 +1727,15 @@
       };
 
       try {
-        applyMessages(await window.FaceHUB.api.loadMessages(id));
+        const [messages, calls] = await Promise.all([
+          window.FaceHUB.api.loadMessages(id),
+          window.FaceHUB.api.loadCallHistory(id)
+        ]);
+        applyMessages(messages);
+        applyCalls(calls);
         if (generation !== messageOpenGeneration || activeChatId !== id) return;
         activeMessageWatch = window.FaceHUB.api.watchConversationMessages(id, applyMessages);
+        activeCallWatch = window.FaceHUB.api.watchConversationCalls(id, applyCalls);
       } catch (error) { showToast(error.message || 'Could not load conversation'); }
     }
 
@@ -1735,6 +1749,7 @@
     function closeChatThread() {
       messageOpenGeneration++;
       if (activeMessageWatch) { activeMessageWatch(); activeMessageWatch = null; }
+      if (activeCallWatch) { activeCallWatch(); activeCallWatch = null; }
       activeChatId = null;
       document.getElementById('messenger-thread-view').classList.add('hidden');
       renderChatsList();
@@ -1744,7 +1759,31 @@
       const chat = state.chats.find(c => c.id === activeChatId);
       const box = document.getElementById('chat-messages');
       if (!chat || !box) return;
-      box.innerHTML = chat.messages.map(m => {
+      const timeline = [
+        ...chat.messages.map(item => ({ ...item, timelineType: 'message', sortAt: Date.parse(item.created_at || '') || 0 })),
+        ...(chat.callHistory || []).map(item => ({ ...item, timelineType: 'call', sortAt: Date.parse(item.created_at || '') || 0 }))
+      ].sort((a, b) => a.sortAt - b.sortAt);
+      box.innerHTML = timeline.map(m => {
+        if (m.timelineType === 'call') {
+          const missed = ['missed', 'declined', 'failed'].includes(m.status);
+          const video = m.call_type === 'video';
+          const duration = m.durationSeconds > 0
+            ? (m.durationSeconds >= 3600 ? `${Math.floor(m.durationSeconds / 3600)} hr ${Math.floor((m.durationSeconds % 3600) / 60)} min` : m.durationSeconds >= 60 ? `${Math.floor(m.durationSeconds / 60)} min ${m.durationSeconds % 60} secs` : `${m.durationSeconds} secs`)
+            : '';
+          const label = missed ? (m.status === 'missed' ? 'Missed' : m.status === 'declined' ? 'Declined' : 'Failed') : 'Completed';
+          const action = m.from === 'me' ? 'Call again' : 'Call back';
+          return `
+            <div class="flex ${m.from === 'me' ? 'justify-end' : 'justify-start'} my-2">
+              <div class="w-[78%] max-w-sm rounded-3xl bg-gray-100 dark:bg-gray-800 px-4 py-3 shadow-sm">
+                <div class="flex items-center gap-3">
+                  <span class="w-11 h-11 rounded-full ${missed ? 'bg-gray-400' : 'bg-fh-blue'} text-white flex items-center justify-center shrink-0"><i class="fa-solid ${video ? 'fa-video' : 'fa-phone'}"></i></span>
+                  <div class="min-w-0"><p class="font-semibold text-sm text-gray-900 dark:text-white">${missed ? 'Missed ' : ''}${video ? 'video' : 'audio'} call</p><p class="text-xs text-gray-500">${duration || label}</p></div>
+                </div>
+                <p class="text-[10px] text-gray-400 mt-2">${new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
+                <button onclick="startMessengerCall('${video ? 'video' : 'audio'}')" class="w-full mt-3 rounded-xl bg-white dark:bg-gray-700 py-2.5 text-sm font-semibold text-gray-900 dark:text-white">${action}</button>
+              </div>
+            </div>`;
+        }
         const isMe = m.from === 'me';
         const mediaHtml = m.media
           ? (m.media.type === 'video'
