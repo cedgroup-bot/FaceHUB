@@ -10,8 +10,8 @@ insert into auth.users (
    'authenticated', 'authenticated', 'push-message-b@example.invalid', '', now(), now(), now())
 on conflict (id) do nothing;
 
-insert into public.conversations (id, kind, created_at)
-values ('c3000000-0000-4000-8000-000000000083', 'direct', now())
+insert into public.conversations (id, kind, created_by, created_at)
+values ('c3000000-0000-4000-8000-000000000083', 'direct', 'a1000000-0000-4000-8000-000000000081', now())
 on conflict (id) do nothing;
 
 insert into public.conversation_members (conversation_id, user_id)
