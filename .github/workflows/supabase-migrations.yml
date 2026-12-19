@@ -8,7 +8,7 @@ on:
       - "www/**"
       - ".github/workflows/supabase-migrations.yml"
   push:
-    branches: [feat/page-post-reactions-comments, feat/page-post-sharing-reposts, feat/messenger-turn-relay, integration/messenger-main-sync, integration/friends-after-messenger, feat/friends-global-name-username-search]
+    branches: [main, feat/page-post-reactions-comments, feat/page-post-sharing-reposts, feat/messenger-turn-relay, integration/messenger-main-sync, integration/friends-after-messenger, feat/friends-global-name-username-search]
     paths:
       - "supabase/**"
       - "www/**"
