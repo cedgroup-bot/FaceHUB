@@ -109,10 +109,11 @@ begin
     raise exception 'A member deleted a message sent by another account';
   end if;
 
-  delete from public.conversations where id = 'd6700000-0000-4000-8000-000000000067';
-  get diagnostics affected = row_count;
-  if affected <> 0 then
-    raise exception 'A non-creator member was allowed to delete the conversation';
+  -- Client sessions intentionally have no DELETE table privilege. Assert the
+  -- privilege boundary directly instead of issuing a statement that PostgreSQL
+  -- rejects before conversation RLS policies are evaluated.
+  if has_table_privilege(current_user, 'public.conversations', 'DELETE') then
+    raise exception 'Authenticated clients must not have conversation DELETE privilege';
   end if;
 end;
 $test$;
@@ -145,10 +146,8 @@ begin
     raise exception 'An unrelated account was allowed to send a message';
   end if;
 
-  delete from public.conversations where id = 'd6700000-0000-4000-8000-000000000067';
-  get diagnostics affected = row_count;
-  if affected <> 0 then
-    raise exception 'An unrelated account was allowed to delete a conversation';
+  if has_table_privilege(current_user, 'public.conversations', 'DELETE') then
+    raise exception 'An unrelated authenticated account has conversation DELETE privilege';
   end if;
 end;
 $test$;
