@@ -13,8 +13,16 @@ Deno.serve(async req => {
   const hookSecret = req.headers.get("x-facehub-hook-secret") || "";
   const { data: verified, error: verifyError } = await service.rpc("verify_push_webhook_secret", { p_secret: hookSecret });
   if (verifyError || verified !== true) return json({ error: "Unauthorized webhook" }, 401);
-  const { notification_id } = await req.json();
-  if (typeof notification_id !== "string") return json({ error: "notification_id is required" }, 400);
+  let payload: { notification_id?: unknown };
+  try {
+    payload = await req.json();
+  } catch {
+    return json({ error: "Invalid JSON body" }, 400);
+  }
+  const notification_id = payload?.notification_id;
+  if (typeof notification_id !== "string" || notification_id.length < 1 || notification_id.length > 128) {
+    return json({ error: "notification_id is required" }, 400);
+  }
 
   const { data: notification, error: notificationError } = await service.from("notifications")
     .select("id,recipient_id,actor_id,kind,body,entity_type,entity_id")
@@ -29,8 +37,21 @@ Deno.serve(async req => {
 
   const serviceAccountText = Deno.env.get("FCM_SERVICE_ACCOUNT_JSON");
   if (!serviceAccountText) return json({ error: "FCM_SERVICE_ACCOUNT_JSON is not configured" }, 503);
-  const account = JSON.parse(serviceAccountText);
-  const key = await importPKCS8(account.private_key, "RS256");
+  let account: { project_id?: string; client_email?: string; private_key?: string };
+  try {
+    account = JSON.parse(serviceAccountText);
+  } catch {
+    return json({ error: "FCM service-account configuration is invalid JSON" }, 503);
+  }
+  if (!account.project_id || !account.client_email || !account.private_key) {
+    return json({ error: "FCM service-account configuration is incomplete" }, 503);
+  }
+  let key;
+  try {
+    key = await importPKCS8(account.private_key, "RS256");
+  } catch {
+    return json({ error: "FCM service-account private key is invalid" }, 503);
+  }
   const assertion = await new SignJWT({ scope: "https://www.googleapis.com/auth/firebase.messaging" })
     .setProtectedHeader({ alg: "RS256", typ: "JWT" })
     .setIssuer(account.client_email)
@@ -42,7 +63,10 @@ Deno.serve(async req => {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion })
   });
-  if (!tokenResponse.ok) return json({ error: "Could not obtain FCM access token" }, 502);
+  if (!tokenResponse.ok) {
+    // Do not return Google's response body: it may contain operational details.
+    return json({ error: "Could not obtain FCM access token" }, 502);
+  }
   const { access_token } = await tokenResponse.json();
   const title = actor?.display_name || "FaceHUB";
   const body = notification.body || (notification.kind === "call" ? "Incoming call" : "You have a new notification");
@@ -67,6 +91,13 @@ Deno.serve(async req => {
     return { ok: response.ok, status: response.status, token: device.token, unregistered };
   }));
   const invalidTokens = results.filter(r => r.unregistered).map(r => r.token);
-  if (invalidTokens.length) await service.from("push_devices").delete().in("token", invalidTokens);
+  // A token can be reassigned while FCM requests are in flight. Scope cleanup
+  // to the recipient owner so a stale send cannot delete another account's row.
+  if (invalidTokens.length) {
+    await service.from("push_devices")
+      .delete()
+      .eq("user_id", notification.recipient_id)
+      .in("token", invalidTokens);
+  }
   return json({ sent: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length });
 });
