@@ -5,7 +5,7 @@ import { getSession, confirmSession, watchAuth, signUp, signIn, signOut, sendPas
 const runtime = { ready: false, session: null, error: null };
 window.FaceHUB = window.FaceHUB || {};
 window.FaceHUB.runtime = runtime;
-window.FaceHUB.api = { signUp, signIn, signOut, confirmSession, sendPasswordReset, updatePassword, ensureProfile, getProfile, loadFeed, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadFriendsHubData, sendFriendRequest, respondFriendRequest, cancelFriendRequest, unfriendUser, blockFriendUser, unblockFriendUser, getFriendHubProfile, getProfileViewSettings, updateProfileViewSettings, getProfileViewHistory, clearProfileViewHistory, restoreFriendRequest, loadStories, loadStoryFriends, createStory, createTextStory, reactToStory, replyToStory, recordStoryView, archiveStory, loadStoryEngagement, loadStoryArchive, deleteStory, loadNotifications, markNotificationsRead, createConversation, loadConversations, loadMessages, sendMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, loadFollowedPages, loadPublicPageById, loadPagePostById, createPage, createPagePost, createPagePostRepost, deletePagePostRepost, addPageAdmin, removePageAdmin, uploadPageBranding, updatePageSettings, setPagePostPinned, updatePagePost, deletePagePost, loadPagePostEngagement, setPagePostReaction, addPagePostComment, updatePagePostComment, deletePagePostComment, retryPageMediaCleanup, followPage, unfollowPage, loadChannelDashboard, listPublicChannels, joinPublicChannel, leaveChannel, createChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, updateChannelMessage, startMessengerPresence, stopMessengerPresence, supabase };
+window.FaceHUB.api = { signUp, signIn, signOut, confirmSession, retryAuth: retryAuthBootstrap, sendPasswordReset, updatePassword, ensureProfile, getProfile, loadFeed, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadFriendsHubData, sendFriendRequest, respondFriendRequest, cancelFriendRequest, unfriendUser, blockFriendUser, unblockFriendUser, getFriendHubProfile, getProfileViewSettings, updateProfileViewSettings, getProfileViewHistory, clearProfileViewHistory, restoreFriendRequest, loadStories, loadStoryFriends, createStory, createTextStory, reactToStory, replyToStory, recordStoryView, archiveStory, loadStoryEngagement, loadStoryArchive, deleteStory, loadNotifications, markNotificationsRead, createConversation, loadConversations, loadMessages, sendMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, loadFollowedPages, loadPublicPageById, loadPagePostById, createPage, createPagePost, createPagePostRepost, deletePagePostRepost, addPageAdmin, removePageAdmin, uploadPageBranding, updatePageSettings, setPagePostPinned, updatePagePost, deletePagePost, loadPagePostEngagement, setPagePostReaction, addPagePostComment, updatePagePostComment, deletePagePostComment, retryPageMediaCleanup, followPage, unfollowPage, loadChannelDashboard, listPublicChannels, joinPublicChannel, leaveChannel, createChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, updateChannelMessage, startMessengerPresence, stopMessengerPresence, supabase };
 
 
 function dispatchFaceHubUrl(url) {
@@ -28,9 +28,9 @@ let lastAppliedSessionId;
 let hasAppliedInitialSession = false;
 let authEventGeneration = 0;
 
-async function applySession(session, eventGeneration) {
+async function applySession(session, eventGeneration, { skipConfirmation = false } = {}) {
   const requestedUserId = session?.user?.id || null;
-  if (requestedUserId) {
+  if (requestedUserId && !skipConfirmation) {
     // Confirm against Supabase's persisted session. The SDK owns token refresh;
     // a separate getUser request here would make offline resume look like logout.
     session = await confirmSession(requestedUserId);
@@ -51,6 +51,35 @@ async function applySession(session, eventGeneration) {
     retryPageMediaCleanup().catch(error => {
       console.warn('[FaceHUB] Page media cleanup retry deferred:', error.message);
     });
+  }
+}
+
+
+async function retryAuthBootstrap() {
+  const generation = ++authEventGeneration;
+  runtime.error = null;
+  try {
+    // One SDK-owned session read is enough here. Avoid a second confirmation
+    // request during recovery, especially when connectivity is intermittent.
+    const session = await getSession();
+    if (generation !== authEventGeneration) return false;
+    runtime.ready = true;
+    await applySession(session, generation, { skipConfirmation: true });
+    if (generation !== authEventGeneration) return false;
+    runtime.error = null;
+    window.dispatchEvent(new CustomEvent('facehub:backend-ready', { detail: runtime }));
+    return true;
+  } catch (error) {
+    if (generation !== authEventGeneration) return false;
+    runtime.ready = true;
+    runtime.error = error;
+    // A failed refresh must not erase an identity already restored from the
+    // persisted INITIAL_SESSION event. Keep the shell and allow a later retry.
+    if (runtime.session?.user && typeof window.faceHubHandleSession === 'function') {
+      await window.faceHubHandleSession(runtime.session);
+    }
+    window.dispatchEvent(new CustomEvent('facehub:backend-error', { detail: { message: error.message } }));
+    throw error;
   }
 }
 
@@ -114,7 +143,21 @@ try {
   }));
   window.dispatchEvent(new CustomEvent('facehub:backend-ready', { detail: runtime }));
 } catch (error) {
+  runtime.ready = true;
   runtime.error = error;
   console.error('[FaceHUB] Supabase initialization failed:', error);
+  // If Supabase emitted a persisted session before a transient refresh/read
+  // failure, preserve that account. Otherwise reveal login instead of leaving
+  // the login overlay hidden behind an unauthenticated shell.
+  try {
+    if (typeof window.faceHubHandleSession === 'function') {
+      await window.faceHubHandleSession(runtime.session?.user ? runtime.session : null);
+    } else {
+      window.dispatchEvent(new CustomEvent('facehub:app-first-render', { detail: runtime }));
+    }
+  } catch (uiError) {
+    console.error('[FaceHUB] Could not recover the startup UI:', uiError);
+    window.dispatchEvent(new CustomEvent('facehub:app-first-render', { detail: runtime }));
+  }
   window.dispatchEvent(new CustomEvent('facehub:backend-error', { detail: { message: error.message } }));
 }
