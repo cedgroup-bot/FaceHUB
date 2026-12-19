@@ -54,6 +54,35 @@ begin
 end;
 $test$;
 
+-- A public post is visible to another signed-in account, but only its author can delete it.
+insert into public.posts (id, author_id, body, visibility)
+values ('c9000000-0000-4000-8000-000000000093',
+        'a9000000-0000-4000-8000-000000000091',
+        'Owner-only delete regression test', 'public');
+
+select set_config('request.jwt.claim.sub', 'b9000000-0000-4000-8000-000000000092', true);
+do $test$
+begin
+  delete from public.posts where id = 'c9000000-0000-4000-8000-000000000093';
+  if not exists (
+    select 1 from public.posts where id = 'c9000000-0000-4000-8000-000000000093'
+      and author_id = 'a9000000-0000-4000-8000-000000000091'
+  ) then
+    raise exception 'A different account deleted another user\'s Feed post';
+  end if;
+end;
+$test$;
+
+select set_config('request.jwt.claim.sub', 'a9000000-0000-4000-8000-000000000091', true);
+delete from public.posts where id = 'c9000000-0000-4000-8000-000000000093';
+do $test$
+begin
+  if exists (select 1 from public.posts where id = 'c9000000-0000-4000-8000-000000000093') then
+    raise exception 'The author could not delete their own Feed post';
+  end if;
+end;
+$test$;
+
 -- The same authenticated owner can add metadata for their own post.
 do $test$
 declare v_post_id uuid;
