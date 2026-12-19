@@ -88,7 +88,7 @@ public class ChatBubblePlugin extends Plugin {
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(context, CHANNEL_ID)
                 : new Notification.Builder(context);
-        builder.setSmallIcon(R.mipmap.ic_launcher)
+        builder.setSmallIcon(R.drawable.ic_stat_facehub)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setCategory(Notification.CATEGORY_MESSAGE)
