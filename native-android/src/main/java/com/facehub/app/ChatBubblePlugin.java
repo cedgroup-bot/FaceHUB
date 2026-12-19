@@ -102,7 +102,7 @@ public class ChatBubblePlugin extends Plugin {
         }
         if (Build.VERSION.SDK_INT >= 26) builder.setShortcutId(shortcutId);
 
-        if (Build.VERSION.SDK_INT >= 28) {
+        if (Build.VERSION.SDK_INT >= 29) {
             builder.setLocusId(new android.content.LocusId(shortcutId));
         }
         if (Build.VERSION.SDK_INT >= 30) {
