@@ -357,6 +357,41 @@ export async function finishCall(status = 'ended') {
   if (updateError) throw updateError;
   if (signalError) console.warn('[FaceHUB] Call state ended, but the end signal could not be delivered:', signalError);
 }
+function requestIncomingCallAnswer(caller, type) {
+  return new Promise(resolve => {
+    const existing = byId('fh-incoming-call');
+    existing?.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'fh-incoming-call';
+    overlay.className = 'fixed inset-0 z-[110] bg-slate-950/85 flex items-center justify-center p-5';
+    const safeCaller = String(caller || 'Someone').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+    overlay.innerHTML = `
+      <div class="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 text-slate-900 dark:text-white p-6 text-center shadow-2xl">
+        <div class="mx-auto mb-4 w-20 h-20 rounded-full bg-indigo-100 dark:bg-indigo-900 flex items-center justify-center text-indigo-600 dark:text-indigo-200 text-3xl">
+          <i class="fa-solid ${type === 'video' ? 'fa-video' : 'fa-phone'}"></i>
+        </div>
+        <p class="text-xs uppercase tracking-widest text-slate-500 mb-2">Incoming ${type === 'video' ? 'video' : 'voice'} call</p>
+        <h2 class="text-xl font-bold mb-6">${safeCaller}</h2>
+        <div class="grid grid-cols-2 gap-3">
+          <button id="fh-incoming-decline" class="rounded-2xl bg-red-600 text-white font-semibold py-3">Decline</button>
+          <button id="fh-incoming-answer" class="rounded-2xl bg-green-600 text-white font-semibold py-3">Answer</button>
+        </div>
+      </div>`;
+    document.body.append(overlay);
+    let settled = false;
+    const finish = accepted => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(expiry);
+      overlay.remove();
+      resolve(accepted);
+    };
+    const expiry = setTimeout(() => finish(false), 45000);
+    overlay.querySelector('#fh-incoming-answer').addEventListener('click', () => finish(true), { once: true });
+    overlay.querySelector('#fh-incoming-decline').addEventListener('click', () => finish(false), { once: true });
+  });
+}
+
 async function handleIncomingCall(call, uid) {
   if (!uid || call.callee_id !== uid || call.status !== 'ringing' || handledIncomingCalls.has(call.id)) return;
   handledIncomingCalls.add(call.id);
@@ -368,8 +403,11 @@ async function handleIncomingCall(call, uid) {
     return;
   }
   const caller = (window.FaceHUB?.state?.chats || []).find(chat => chat.id === call.conversation_id)?.name || 'FaceHUB member';
+  const prompt = requestIncomingCallAnswer(caller, call.call_type);
+  // A custom, non-blocking prompt lets the WebView keep playing the ringtone
+  // and receiving call-state updates while the user decides.
   await startCallTone('incoming');
-  const accept = window.confirm((caller || 'Someone') + ' is calling you. Answer ' + (call.call_type === 'video' ? 'video' : 'voice') + ' call?');
+  const accept = await prompt;
   stopCallTone();
   try {
     if (accept) await answerCall(call.id, call.call_type);
