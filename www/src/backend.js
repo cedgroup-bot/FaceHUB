@@ -1489,6 +1489,27 @@ export async function deletePagePostRepost(repostId) {
   return data;
 }
 
+export async function deletePage(pageId) {
+  const user = await currentFaceHubUser();
+  if (!pageId) throw new Error('Page not found.');
+  const { data: page, error: pageError } = await supabase.from('pages')
+    .select('id, avatar_path, cover_path').eq('id', pageId).eq('created_by', user.id).maybeSingle();
+  if (pageError) throw pageError;
+  if (!page) throw new Error('Only the Page creator can permanently delete this Page.');
+  const { data: posts, error: postsError } = await supabase.from('page_posts').select('media_path').eq('page_id', pageId);
+  if (postsError) throw postsError;
+  const paths = [...new Set([page.avatar_path, page.cover_path, ...(posts || []).map(row => row.media_path)].filter(Boolean))];
+  const { data: deleted, error } = await supabase.from('pages').delete()
+    .eq('id', pageId).eq('created_by', user.id).select('id').maybeSingle();
+  if (error) throw error;
+  if (!deleted) throw new Error('Page was not deleted. Check that you are its creator.');
+  if (paths.length) {
+    const cleanup = await supabase.storage.from('facehub-media').remove(paths);
+    if (cleanup.error) console.warn('[FaceHUB] Page deleted; media cleanup can be retried:', cleanup.error.message);
+  }
+  return true;
+}
+
 export async function updatePageSettings(pageId, fields) {
   const patch = {};
   if (typeof fields.name === 'string') patch.name = fields.name.trim();
@@ -1703,6 +1724,28 @@ export async function loadChannelDashboard(channelId = null) {
     subscriberCount: channel.subscriber_count || 0, messages: mapped,
     signMessages: channel.sign_messages !== false, silentDefault: false, role: activeRole || 'subscriber'
   };
+}
+
+export async function deleteChannel(channelId) {
+  const user = await currentFaceHubUser();
+  if (!channelId) throw new Error('Channel not found.');
+  const { data: channel, error: channelError } = await supabase.from('channels')
+    .select('id').eq('id', channelId).eq('created_by', user.id).maybeSingle();
+  if (channelError) throw channelError;
+  if (!channel) throw new Error('Only the Channel creator can permanently delete this Channel.');
+  const { data: messages, error: messagesError } = await supabase.from('channel_messages')
+    .select('media_path').eq('channel_id', channelId);
+  if (messagesError) throw messagesError;
+  const paths = [...new Set((messages || []).map(row => row.media_path).filter(Boolean))];
+  const { data: deleted, error } = await supabase.from('channels').delete()
+    .eq('id', channelId).eq('created_by', user.id).select('id').maybeSingle();
+  if (error) throw error;
+  if (!deleted) throw new Error('Channel was not deleted. Check that you are its creator.');
+  if (paths.length) {
+    const cleanup = await supabase.storage.from('facehub-media').remove(paths);
+    if (cleanup.error) console.warn('[FaceHUB] Channel deleted; media cleanup can be retried:', cleanup.error.message);
+  }
+  return true;
 }
 
 export async function updateChannelSettings(channelId, fields) {
@@ -2091,6 +2134,17 @@ export async function unblockFriendUser(targetUserId) {
   const { error } = await supabase.from('blocked_users').delete()
     .eq('blocker_id', userId).eq('blocked_id', targetUserId);
   if (error) throw error;
+}
+
+export async function getUserFollowCounts(targetUserId) {
+  if (!targetUserId) throw new Error('Profile not found.');
+  const [followers, following] = await Promise.all([
+    supabase.from('follows').select('follower_id', { count: 'exact', head: true }).eq('following_id', targetUserId),
+    supabase.from('follows').select('following_id', { count: 'exact', head: true }).eq('follower_id', targetUserId)
+  ]);
+  if (followers.error) throw followers.error;
+  if (following.error) throw following.error;
+  return { followers: Number(followers.count || 0), following: Number(following.count || 0) };
 }
 
 export async function getFriendHubProfile(targetUserId) {
