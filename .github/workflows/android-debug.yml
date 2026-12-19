@@ -3,7 +3,7 @@ name: FaceHUB Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, feat/messenger-native-chat-bubbles]
+    branches: [main, feat/messenger-native-chat-bubbles, fix/feed-publish-refresh-resilience]
   pull_request:
     branches: [main, feat/background-push-notifications, fix/android-firebase-fcm-ci, integration/pr88-pr89-social, fix/pr90-social-publishing-hardening]
 
