@@ -53,6 +53,21 @@ document.addEventListener('visibilitychange', () => {
     console.warn('[FaceHUB] Messenger tab presence update failed:', error.message || error);
   });
 });
+
+window.addEventListener('online', () => {
+  const userId = runtime.session?.user?.id;
+  if (!userId) return;
+  // Recover push registration and online presence after Wi-Fi/mobile-data
+  // returns, even if the user never backgrounds or relaunches the app.
+  syncPushRegistration(userId).catch(error => {
+    console.warn('[FaceHUB] Push registration retry after network recovery failed:', error.message || error);
+  });
+  if (document.visibilityState === 'visible') {
+    startMessengerPresence(userId).catch(error => {
+      console.warn('[FaceHUB] Presence reconnect after network recovery failed:', error.message || error);
+    });
+  }
+});
 App.getLaunchUrl().then(result => dispatchFaceHubUrl(result?.url)).catch(error => {
   console.warn('[FaceHUB] Could not read launch URL:', error);
 });
