@@ -1681,7 +1681,7 @@ export async function loadFriendsHubData() {
     supabase.from('blocked_users').select('blocked_id, created_at')
       .eq('blocker_id', userId).order('created_at', { ascending: false }),
     supabase.from('follows').select('following_id').eq('follower_id', userId),
-    supabase.from('profiles').select('id, display_name, bio, avatar_url, cover_url, location, work, education, hometown, created_at')
+    supabase.from('profiles').select('id, display_name, username, bio, avatar_url, cover_url, location, work, education, hometown, created_at')
       .neq('id', userId).order('display_name', { ascending: true }).limit(200)
   ]);
   if (requestsResult.error) throw requestsResult.error;
@@ -1697,7 +1697,7 @@ export async function loadFriendsHubData() {
   ])];
   const { data: fullProfiles, error: fullProfilesError } = profileIds.length
     ? await supabase.from('profiles')
-        .select('id, display_name, bio, avatar_url, cover_url, location, work, education, hometown, created_at')
+        .select('id, display_name, username, bio, avatar_url, cover_url, location, work, education, hometown, created_at')
         .in('id', profileIds)
     : { data: [], error: null };
   if (fullProfilesError) throw fullProfilesError;
@@ -1843,7 +1843,7 @@ export async function getFriendHubProfile(targetUserId) {
     if (viewError) throw viewError;
   }
   const { data, error } = await supabase.from('profiles')
-    .select('id, display_name, bio, avatar_url, cover_url, location, work, education, hometown, created_at')
+    .select('id, display_name, username, bio, avatar_url, cover_url, location, work, education, hometown, created_at')
     .eq('id', targetUserId).single();
   if (error) throw error;
   return data;
