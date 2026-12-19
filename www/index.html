@@ -1305,6 +1305,7 @@
       else chooseFeedPostReaction(postId, reaction);
     }
 
+    // Keep the Feed mounted while reactions are persisted; only the affected control changes.
     function updateFeedReactionButton(post) {
       const button = document.getElementById('feed-reaction-' + post.id);
       if (!button) return;
