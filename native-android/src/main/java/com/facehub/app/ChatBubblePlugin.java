@@ -105,7 +105,14 @@ public class ChatBubblePlugin extends Plugin {
         if (Build.VERSION.SDK_INT >= 28) {
             builder.setLocusId(new android.content.LocusId(shortcutId));
         }
-        if (Build.VERSION.SDK_INT >= 29) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Android 11+ requires the conversation shortcut association.
+            Notification.BubbleMetadata bubble = new Notification.BubbleMetadata.Builder(shortcutId)
+                    .setDesiredHeight(560)
+                    .build();
+            builder.setBubbleMetadata(bubble);
+        } else if (Build.VERSION.SDK_INT >= 29) {
+            // Android 10 uses the original PendingIntent + icon bubble contract.
             Notification.BubbleMetadata bubble = new Notification.BubbleMetadata.Builder(content, icon)
                     .setDesiredHeight(560)
                     .setAutoExpandBubble(false)
