@@ -170,6 +170,42 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     };
   }));
 
+  // Durable personal reposts of regular Feed posts. The source relation is
+  // filtered by the source post's RLS, so hidden/private posts cannot leak.
+  const { data: persistedReposts, error: persistedRepostsError } = await supabase.from('post_reposts')
+    .select('id, source_post_id, user_id, caption, created_at, source:posts!inner(id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, position))')
+    .order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
+  if (persistedRepostsError) throw persistedRepostsError;
+  const repostProfileIds = [...new Set((persistedReposts || []).flatMap(row => [row.user_id, row.source?.author_id]).filter(Boolean))];
+  const { data: persistedProfiles, error: persistedProfilesError } = repostProfileIds.length
+    ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', repostProfileIds)
+    : { data: [], error: null };
+  if (persistedProfilesError) throw persistedProfilesError;
+  const persistedProfileById = new Map((persistedProfiles || []).map(profile => [profile.id, profile]));
+  const postRepostCards = await Promise.all((persistedReposts || []).map(async row => {
+    const source = row.source;
+    if (!source) return null;
+    const reposter = persistedProfileById.get(row.user_id);
+    const originalAuthor = persistedProfileById.get(source.author_id);
+    const firstMedia = [...(source.post_media || [])].sort((a, b) => a.position - b.position)[0];
+    let media = null;
+    if (firstMedia) {
+      const { data: signed, error: signedError } = await supabase.storage.from('facehub-media')
+        .createSignedUrl(firstMedia.storage_path, 3600);
+      if (signedError) throw signedError;
+      media = { type: firstMedia.media_type, url: signed.signedUrl, storagePath: firstMedia.storage_path };
+    }
+    return {
+      id: row.id, sourcePostId: source.id, createdAt: row.created_at,
+      author: reposter?.display_name || 'FaceHUB member', avatar: reposter?.avatar_url || '',
+      authorId: row.user_id, time: new Date(row.created_at).toLocaleString(),
+      text: row.caption || '', isPostRepost: true, isOwn: row.user_id === currentUserId,
+      repostOf: { author: originalAuthor?.display_name || 'FaceHUB member', text: source.body || '', media },
+      likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false, comments: []
+    };
+  }));
+  const durablePostReposts = postRepostCards.filter(Boolean);
+
   const { data: followedPages, error: followedPagesError } = await supabase.from('page_followers')
     .select('page_id').eq('user_id', currentUserId);
   if (followedPagesError) throw followedPagesError;
@@ -226,7 +262,35 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       isOwn: row.user_id === currentUserId, comments: []
     };
   }));
-  return [...regularPosts, ...pagePosts, ...pageRepostCards].sort((a, b) => new Date(b.createdAt || b.time) - new Date(a.createdAt || a.time));
+  return [...regularPosts, ...pagePosts, ...pageRepostCards, ...durablePostReposts].sort((a, b) => new Date(b.createdAt || b.time) - new Date(a.createdAt || a.time));
+}
+
+export async function createPostRepost(sourcePostId, caption = '') {
+  const user = await currentFaceHubUser();
+  const sourceId = String(sourcePostId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sourceId)) {
+    throw new Error('The original post is invalid.');
+  }
+  const cleanCaption = String(caption || '').trim();
+  if (cleanCaption.length > 3000) throw new Error('Repost captions must be 3,000 characters or fewer.');
+  const { data, error } = await supabase.from('post_reposts')
+    .insert({ source_post_id: sourceId, user_id: user.id, caption: cleanCaption })
+    .select('id, source_post_id, created_at').single();
+  if (error?.code === '23505') throw new Error('You have already reposted this post.');
+  if (error) throw error;
+  return data;
+}
+
+export async function deletePostRepost(repostId) {
+  const id = String(repostId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(id)) {
+    throw new Error('The repost ID is invalid.');
+  }
+  const { data, error } = await supabase.from('post_reposts').delete()
+    .eq('id', id).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Repost not found or you do not have permission to remove it.');
+  return data;
 }
 
 export async function createPost({ body = '', visibility = 'public', files = [] } = {}) {
