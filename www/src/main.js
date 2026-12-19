@@ -41,8 +41,8 @@ async function applySession(session, eventGeneration, { skipConfirmation = false
   const userId = session?.user?.id || null;
   if (hasAppliedInitialSession && userId === lastAppliedSessionId) return;
   hasAppliedInitialSession = true;
-  lastAppliedSessionId = userId;
   const previousUserId = lastAppliedSessionId;
+  lastAppliedSessionId = userId;
   runtime.session = session || null;
   syncPushRegistration(userId, previousUserId).catch(error => {
     console.warn('[FaceHUB] Push registration is not ready:', error.message || error);
