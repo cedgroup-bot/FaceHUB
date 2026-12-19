@@ -68,6 +68,10 @@ async function installListeners() {
 
 export async function syncPushRegistration(userId) {
   if (!Capacitor.isNativePlatform()) return false;
+  // This sender currently uses the FCM HTTP v1 API. The stock Capacitor iOS
+  // plugin reports an APNs token unless Firebase Messaging is wired natively.
+  // Keep this implementation Android-only until the iOS FCM token bridge exists.
+  if (Capacitor.getPlatform() !== 'android') return false;
   const nextUserId = userId || null;
 
   if (!nextUserId) {
