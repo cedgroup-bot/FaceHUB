@@ -834,25 +834,53 @@ async function awardAffinitySafely(friendId, eventType, sourceId) {
   }
 }
 
-export async function sendMessage(conversationId, body, file = null) {
+export async function sendMessage(conversationId, body = '', file = null) {
+  if (typeof conversationId !== 'string' || !conversationId.trim()) {
+    throw new Error('Choose a conversation before sending a message.');
+  }
+
+  const messageBody = String(body ?? '').trim();
+  let mediaType = null;
+  if (file) {
+    const mimeType = String(file.type || '').toLowerCase();
+    if (mimeType.startsWith('image/')) mediaType = 'image';
+    else if (mimeType.startsWith('video/')) mediaType = 'video';
+    else throw new Error('Messenger attachments must be a supported image or video file.');
+
+    if (typeof file.name !== 'string' || !file.name.trim()) {
+      throw new Error('The selected attachment has no valid filename.');
+    }
+  }
+  if (!messageBody && !file) {
+    throw new Error('Write a message or attach a photo/video before sending.');
+  }
+
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
   const user = userData.user;
   if (!user) throw new Error('Sign in before sending messages.');
+
   let mediaPath = null;
-  const mediaType = file ? (file.type?.startsWith('video/') ? 'video' : 'image') : null;
   if (file) {
-    mediaPath = `${user.id}/messages/${conversationId}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    mediaPath = `${user.id}/messages/${conversationId}/${crypto.randomUUID()}-${safeName}`;
     const upload = await supabase.storage.from('facehub-media').upload(mediaPath, file, {
-      contentType: file.type || 'application/octet-stream', upsert: false
+      contentType: file.type, upsert: false
     });
     if (upload.error) throw upload.error;
   }
+
   const { data, error } = await supabase.from('messages').insert({
-    conversation_id: conversationId, sender_id: user.id, body: body.trim(), media_path: mediaPath, media_type: mediaType
+    conversation_id: conversationId, sender_id: user.id, body: messageBody,
+    media_path: mediaPath, media_type: mediaType
   }).select().single();
   if (error) {
-    if (mediaPath) await supabase.storage.from('facehub-media').remove([mediaPath]);
+    if (mediaPath) {
+      const cleanup = await supabase.storage.from('facehub-media').remove([mediaPath]);
+      if (cleanup.error) {
+        console.warn('[FaceHUB] Failed to clean up an unsent Messenger attachment:', cleanup.error.message);
+      }
+    }
     throw error;
   }
   // Award only in a one-to-one conversation; group messages do not have a
