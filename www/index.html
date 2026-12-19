@@ -1166,8 +1166,11 @@
       clearFeedReactionPress(postId);
       const timer = setTimeout(() => {
         feedReactionPressTimers.delete(postId);
-        feedReactionLongPressTriggered.add(postId);
         if (pageReactionPending.has(postId)) return;
+        feedReactionLongPressTriggered.add(postId);
+        // Some WebViews suppress the synthetic click after a long press. Expire
+        // the guard so a later intentional tap is never swallowed.
+        setTimeout(() => feedReactionLongPressTriggered.delete(postId), 900);
         pageReactionPickerOpen.add(postId);
         renderFeed();
       }, 480);
@@ -1280,12 +1283,14 @@
           ${p.text ? `<p class="text-sm whitespace-pre-line">${esc(p.text)}</p>` : ''}
           ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
           <div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500">
-            <button onpointerdown="startFeedReactionPress(event,'${p.id}')" onpointerup="clearFeedReactionPress('${p.id}')" onpointerleave="clearFeedReactionPress('${p.id}')" onpointercancel="clearFeedReactionPress('${p.id}')" oncontextmenu="event.preventDefault()" onclick="handleFeedReactionTap(event,'${p.id}')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(p.id)}" class="flex-1 py-1.5 font-semibold ${p.liked ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${(PAGE_REACTIONS.find(r => r.type === p.myReaction)?.label) || (p.liked ? 'Liked' : 'Like')} (${p.likes})</button>
+            <div class="relative flex-1">
+              ${pageReactionPickerOpen.has(p.id) ? renderFeedReactionPicker(p.id, p.myReaction) : ''}
+              <button onpointerdown="startFeedReactionPress(event,'${p.id}')" onpointerup="clearFeedReactionPress('${p.id}')" onpointerleave="clearFeedReactionPress('${p.id}')" onpointercancel="clearFeedReactionPress('${p.id}')" oncontextmenu="event.preventDefault()" onclick="handleFeedReactionTap(event,'${p.id}')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(p.id)}" class="w-full py-1.5 font-semibold ${p.liked ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${(PAGE_REACTIONS.find(r => r.type === p.myReaction)?.label) || (p.liked ? 'Liked' : 'Like')} (${p.likes})</button>
+            </div>
             <button onclick="openPublicPage('${p.pageId}')" class="flex-1 py-1.5 font-semibold"><i class="fa-regular fa-comment mr-1"></i>Comment (${p.commentCount})</button>
             <button onclick="openRepostModal('feed','${p.id}')" class="flex-1 py-1.5 font-semibold"><i class="fa-solid fa-retweet mr-1"></i>Repost (${p.reposts||0})</button>
             <button onclick="openPublicPage('${p.pageId}')" class="flex-1 py-1.5 font-semibold"><i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Visit</button>
           </div>
-          ${pageReactionPickerOpen.has(p.id) ? renderFeedReactionPicker(p.id, p.myReaction) : ''}
         </article>`;
       const quoteBlock = p.repostOf ? `
         <div class="mt-2 p-2.5 rounded-xl border border-gray-200 dark:border-fh-darkBorder bg-gray-50 dark:bg-fh-darkBg space-y-1.5">
