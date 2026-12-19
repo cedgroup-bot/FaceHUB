@@ -322,8 +322,8 @@ jobs:
             '                <action android:name="com.google.firebase.MESSAGING_EVENT" />',
             '            </intent-filter>',
             '        </service>'
-          ].join('\\n');
-          xml = xml.replace('</application>', serviceConfig + '\\n    </application>');
+          ].join('\n');
+          xml = xml.replace('</application>', serviceConfig + '\n    </application>');
           fs.writeFileSync(file, xml);
           console.log('Registered FaceHUB conversation bubble deep link.');
           NODE
