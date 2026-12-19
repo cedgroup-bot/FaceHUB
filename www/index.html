@@ -1473,7 +1473,13 @@
       if (!post) return showToast('This post is no longer available.');
       if (!state.chats.length) return showToast('Start a Messenger conversation before sharing.');
       const source = post.isPostRepost ? (post.sourcePostId || post.id) : post.id;
-      const item = { type: post.media ? 'post' : 'note', id: source, author: post.author || 'FaceHUB member', text: String(post.text || '').trim() };
+      const canPreview = post.visibility === 'public';
+      const item = {
+        type: post.media ? 'post' : 'note',
+        id: source,
+        author: post.author || 'FaceHUB member',
+        text: canPreview ? String(post.text || '').trim() : 'A post was shared with you. Tap to open it in FaceHUB.'
+      };
       if (!item.text) item.text = post.media ? 'Photo or video post' : 'Shared a FaceHUB post';
       const modal = document.createElement('div');
       modal.id = 'share-post-messenger-modal';
