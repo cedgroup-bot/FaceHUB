@@ -560,6 +560,35 @@ export async function deleteStory(storyId) {
   return true;
 }
 
+async function validateStoryAudience(userId, visibility, audienceUserIds = []) {
+  const ids = [...new Set((Array.isArray(audienceUserIds) ? audienceUserIds : [])
+    .filter(id => typeof id === 'string' && id && id !== userId))];
+  if (visibility !== 'custom') return [];
+  if (!ids.length) throw new Error('Choose at least one friend for a custom Story audience.');
+  const [outgoing, incoming] = await Promise.all([
+    supabase.from('follows').select('following_id').eq('follower_id', userId).in('following_id', ids),
+    supabase.from('follows').select('follower_id').eq('following_id', userId).in('follower_id', ids)
+  ]);
+  if (outgoing.error) throw outgoing.error;
+  if (incoming.error) throw incoming.error;
+  const follows = new Set((outgoing.data || []).map(row => row.following_id));
+  const followsBack = new Set((incoming.data || []).map(row => row.follower_id));
+  const mutual = ids.filter(id => follows.has(id) && followsBack.has(id));
+  if (mutual.length !== ids.length) throw new Error('Custom Story audiences can include only mutual friends. Refresh your friends list and try again.');
+  return mutual;
+}
+
+async function saveStoryAudience(storyId, audienceUserIds) {
+  if (!audienceUserIds.length) return;
+  const { error } = await supabase.from('story_custom_audience').insert(
+    audienceUserIds.map(userId => ({ story_id: storyId, user_id: userId }))
+  );
+  if (error) {
+    await supabase.from('stories').delete().eq('id', storyId);
+    throw new Error(`Story audience could not be saved: ${error.message}`);
+  }
+}
+
 export async function createStory(file, caption = '', options = {}) {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
@@ -571,15 +600,16 @@ export async function createStory(file, caption = '', options = {}) {
   if (file.size > 50 * 1024 * 1024) throw new Error('Story media must be 50 MB or smaller.');
   const visibility = ['public', 'friends', 'custom'].includes(String(options.visibility || '').toLowerCase())
     ? String(options.visibility).toLowerCase() : 'friends';
-  if (visibility === 'custom') throw new Error('Choose at least one person for the custom audience before sharing.');
+  const audienceUserIds = await validateStoryAudience(user.id, visibility, options.audienceUserIds);
+  const storyId = crypto.randomUUID();
   const safeName = String(file.name || 'story-media').replace(/[^a-zA-Z0-9._-]/g, '_');
   const path = `${user.id}/stories/${crypto.randomUUID()}-${safeName}`;
   const upload = await supabase.storage.from('facehub-media').upload(path, file, {
     contentType: file.type || 'application/octet-stream', upsert: false
   });
-  if (upload.error) throw new Error(`Story photo upload failed: ${upload.error.message}`);
+  if (upload.error) throw new Error(`Story media upload failed: ${upload.error.message}`);
   const { error } = await supabase.from('stories').insert({
-    user_id: user.id, media_path: path, caption: String(caption || '').trim(),
+    id: storyId, user_id: user.id, media_path: path, caption: String(caption || '').trim(),
     media_type: file.type.startsWith('video/') ? 'video' : 'image',
     visibility,
     expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
@@ -588,14 +618,17 @@ export async function createStory(file, caption = '', options = {}) {
     await supabase.storage.from('facehub-media').remove([path]);
     throw new Error(`Story record could not be saved: ${error.message}`);
   }
-  // Do not request INSERT ... RETURNING here. The Stories tray is reloaded
-  // separately after this insert, avoiding a SELECT-policy check in the
-  // same insert transaction.
-  return { media_path: path };
+  try {
+    await saveStoryAudience(storyId, audienceUserIds);
+  } catch (error) {
+    await supabase.storage.from('facehub-media').remove([path]);
+    throw error;
+  }
+  return { id: storyId, media_path: path };
 }
 
 
-export async function createTextStory({ text, background, visibility = 'friends' } = {}) {
+export async function createTextStory({ text, background, visibility = 'friends', audienceUserIds = [] } = {}) {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
   const user = userData.user;
@@ -612,10 +645,12 @@ export async function createTextStory({ text, background, visibility = 'friends'
     'linear-gradient(135deg,#f59e0b,#ea580c)'
   ];
   const safeBackground = allowedBackgrounds.includes(background) ? background : allowedBackgrounds[0];
-  const safeVisibility = ['public', 'friends'].includes(String(visibility).toLowerCase())
+  const safeVisibility = ['public', 'friends', 'custom'].includes(String(visibility).toLowerCase())
     ? String(visibility).toLowerCase() : 'friends';
-
+  const audience = await validateStoryAudience(user.id, safeVisibility, audienceUserIds);
+  const storyId = crypto.randomUUID();
   const { error } = await supabase.from('stories').insert({
+    id: storyId,
     user_id: user.id,
     media_path: null,
     media_type: 'text',
@@ -625,6 +660,7 @@ export async function createTextStory({ text, background, visibility = 'friends'
     expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
   });
   if (error) throw new Error(`Text Story could not be saved: ${error.message}`);
+  await saveStoryAudience(storyId, audience);
   return true;
 }
 
