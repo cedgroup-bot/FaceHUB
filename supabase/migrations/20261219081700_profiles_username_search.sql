@@ -14,7 +14,7 @@ begin
     base_name := lower(regexp_replace(coalesce(new.display_name, 'member'), '[^a-zA-Z0-9]+', '.', 'g'));
     base_name := trim(both '.' from base_name);
     if base_name = '' then base_name := 'member'; end if;
-    new.username := left(base_name, 20) || '.' || left(replace(new.id::text, '-', ''), 6);
+    new.username := left(base_name, 20) || '.' || left(replace(new.id::text, '-', ''), 8);
   else
     new.username := lower(regexp_replace(trim(both '@' from btrim(new.username)), '[^a-zA-Z0-9._]', '', 'g'));
   end if;
