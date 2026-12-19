@@ -1,11 +1,13 @@
 package com.facehub.app;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.graphics.drawable.Icon;
@@ -21,7 +23,6 @@ import java.util.Collections;
 @CapacitorPlugin(name = "ChatBubbles")
 public class ChatBubblePlugin extends Plugin {
     private static final String CHANNEL_ID = "facehub_messages";
-    private static final String TAG = "FaceHUBBubbles";
 
     @Override
     public void load() {
@@ -37,10 +38,11 @@ public class ChatBubblePlugin extends Plugin {
             call.reject("A valid conversationId is required");
             return;
         }
-        postMessage(getContext(), conversationId, title, body);
+        boolean posted = postMessage(getContext(), conversationId, title, body);
         JSObject result = new JSObject();
-        result.put("shown", Build.VERSION.SDK_INT >= 29);
-        result.put("fallback", Build.VERSION.SDK_INT < 29);
+        result.put("posted", posted);
+        result.put("shown", posted && Build.VERSION.SDK_INT >= 29);
+        result.put("fallback", posted && Build.VERSION.SDK_INT < 29);
         call.resolve(result);
     }
 
@@ -56,10 +58,21 @@ public class ChatBubblePlugin extends Plugin {
         call.resolve();
     }
 
-    static void postMessage(Context context, String conversationId, String title, String body) {
+    static boolean postMessage(Context context, String conversationId, String title, String body) {
         ensureChannel(context);
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (manager == null) return;
+        if (manager == null || !manager.areNotificationsEnabled()) return false;
+        if (Build.VERSION.SDK_INT >= 33
+                && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel channel = manager.getNotificationChannel(CHANNEL_ID);
+            if (channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
+        }
+
+        String safeTitle = title == null || title.trim().isEmpty() ? "FaceHUB" : title;
+        String safeBody = body == null || body.trim().isEmpty() ? "New message" : body;
         String shortcutId = "facehub-conversation-" + conversationId;
         Intent open = new Intent(context, MainActivity.class);
         open.setAction(Intent.ACTION_VIEW);
@@ -74,8 +87,8 @@ public class ChatBubblePlugin extends Plugin {
             ShortcutManager shortcuts = context.getSystemService(ShortcutManager.class);
             if (shortcuts != null) {
                 ShortcutInfo.Builder shortcutBuilder = new ShortcutInfo.Builder(context, shortcutId)
-                        .setShortLabel(title.length() > 25 ? title.substring(0, 25) : title)
-                        .setLongLabel(title)
+                        .setShortLabel(safeTitle.length() > 25 ? safeTitle.substring(0, 25) : safeTitle)
+                        .setLongLabel(safeTitle)
                         .setIcon(icon)
                         .setIntent(open);
                 if (Build.VERSION.SDK_INT >= 30) shortcutBuilder.setLongLived(true);
@@ -89,15 +102,16 @@ public class ChatBubblePlugin extends Plugin {
                 ? new Notification.Builder(context, CHANNEL_ID)
                 : new Notification.Builder(context);
         builder.setSmallIcon(R.drawable.ic_stat_facehub)
-                .setContentTitle(title)
-                .setContentText(body)
+                .setContentTitle(safeTitle)
+                .setContentText(safeBody)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setAutoCancel(true)
                 .setContentIntent(content)
                 .setGroup("facehub-messages");
         if (Build.VERSION.SDK_INT >= 24) {
-            Notification.MessagingStyle style = new Notification.MessagingStyle(title);
-            style.addMessage(body, System.currentTimeMillis(), title);
+            Notification.MessagingStyle style = new Notification.MessagingStyle(safeTitle);
+            style.addMessage(safeBody, System.currentTimeMillis(), safeTitle);
             builder.setStyle(style);
         }
         if (Build.VERSION.SDK_INT >= 26) builder.setShortcutId(shortcutId);
@@ -106,13 +120,11 @@ public class ChatBubblePlugin extends Plugin {
             builder.setLocusId(new android.content.LocusId(shortcutId));
         }
         if (Build.VERSION.SDK_INT >= 30) {
-            // Android 11+ requires the conversation shortcut association.
             Notification.BubbleMetadata bubble = new Notification.BubbleMetadata.Builder(shortcutId)
                     .setDesiredHeight(560)
                     .build();
             builder.setBubbleMetadata(bubble);
         } else if (Build.VERSION.SDK_INT >= 29) {
-            // Android 10 uses the original PendingIntent + icon bubble contract.
             Notification.BubbleMetadata bubble = new Notification.BubbleMetadata.Builder(content, icon)
                     .setDesiredHeight(560)
                     .setAutoExpandBubble(false)
@@ -121,6 +133,7 @@ public class ChatBubblePlugin extends Plugin {
             builder.setBubbleMetadata(bubble);
         }
         manager.notify(requestCode, builder.build());
+        return true;
     }
 
     private static void ensureChannel(Context context) {
