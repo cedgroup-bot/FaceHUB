@@ -101,7 +101,6 @@ export async function syncPushRegistration(userId) {
       name: 'FaceHUB Calls',
       description: 'Incoming voice and video calls',
       importance: 5,
-      sound: 'default',
       vibration: true,
       visibility: 1
     });
