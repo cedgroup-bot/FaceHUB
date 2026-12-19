@@ -797,6 +797,17 @@
     }
 
     // ==================== NAVIGATION & SEARCH ====================
+    const ACTIVE_TAB_KEY = 'facehub_active_tab_v1';
+    const VALID_TABS = new Set(['feed', 'videos', 'messenger', 'menu']);
+    function getSavedActiveTab() {
+      try {
+        const saved = localStorage.getItem(ACTIVE_TAB_KEY);
+        return VALID_TABS.has(saved) ? saved : 'feed';
+      } catch (error) {
+        return 'feed';
+      }
+    }
+
     let activeTab = 'feed';
     let globalQuery = '';
 
@@ -806,6 +817,10 @@
     }
 
     function switchTab(tab) {
+      if (!VALID_TABS.has(tab) || !document.getElementById(`tab-${tab}`)) return;
+      try { localStorage.setItem(ACTIVE_TAB_KEY, tab); } catch (error) {
+        console.warn('[FaceHUB] Could not save the selected tab:', error);
+      }
       if (tab !== 'menu') closeFriendsOverlays();
       if (tab !== activeTab) pauseAllVideos();
       activeTab = tab;
@@ -3389,7 +3404,7 @@
         if (login && !state.loggedIn) login.classList.remove('hidden');
         updateBadges();
         syncProfileRefs();
-        switchTab('feed');
+        switchTab(getSavedActiveTab());
         document.documentElement.dataset.facehubShellReady = 'true';
       } catch (error) {
         console.error('[FaceHUB] Shell startup failed:', error);

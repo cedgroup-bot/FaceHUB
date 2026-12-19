@@ -31,8 +31,8 @@ let authEventGeneration = 0;
 async function applySession(session, eventGeneration) {
   const requestedUserId = session?.user?.id || null;
   if (requestedUserId) {
-    // Verify both the persisted session and the server-validated user before
-    // exposing account data. This runs outside onAuthStateChange's callback.
+    // Confirm against Supabase's persisted session. The SDK owns token refresh;
+    // a separate getUser request here would make offline resume look like logout.
     session = await confirmSession(requestedUserId);
     if (eventGeneration !== authEventGeneration) return;
   }
@@ -54,26 +54,37 @@ async function applySession(session, eventGeneration) {
   }
 }
 
-function queueAuthEvent(session) {
+function queueAuthEvent(event, session) {
   const eventGeneration = ++authEventGeneration;
   // Avoid calling Supabase auth methods while its auth-state callback is active.
   setTimeout(() => {
     applySession(session, eventGeneration).catch(async error => {
       if (eventGeneration !== authEventGeneration) return;
       console.error('[FaceHUB] Could not confirm the active account:', error);
-      // A transient getUser/network failure during token refresh must not sign
-      // the user out of the UI. Keep the already-confirmed identity when the
-      // auth event still belongs to that same account; only clear on a real
-      // sign-out or identity transition.
+
+      // Auth events are emitted by Supabase from its persisted session state.
+      // Keep that identity if a transient refresh/network error prevents a
+      // follow-up read. Only an explicit SIGNED_OUT event may clear the UI.
       const eventUserId = session?.user?.id || null;
-      if (eventUserId && eventUserId === lastAppliedSessionId && runtime.session?.user?.id === eventUserId) {
+      if (eventUserId) {
+        if (runtime.session?.user?.id === eventUserId) return;
+        runtime.session = session;
+        lastAppliedSessionId = eventUserId;
+        hasAppliedInitialSession = true;
+        watchIncomingCalls();
+        if (typeof window.faceHubHandleSession === 'function') {
+          await window.faceHubHandleSession(session);
+        }
         return;
       }
+      if (event !== 'SIGNED_OUT' && runtime.session?.user) return;
+
       runtime.session = null;
       lastAppliedSessionId = null;
       hasAppliedInitialSession = true;
+      stopWatchingIncomingCalls();
       if (typeof window.faceHubHandleSession === 'function') {
-        window.faceHubHandleSession(null);
+        await window.faceHubHandleSession(null);
       }
     });
   }, 0);
@@ -84,7 +95,7 @@ try {
   // listener registration. The generation check prevents stale initial state.
   watchAuth((event, session) => {
     if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED' || event === 'INITIAL_SESSION' || event === 'PASSWORD_RECOVERY') {
-      queueAuthEvent(session);
+      queueAuthEvent(event, session);
     }
     if (event === 'PASSWORD_RECOVERY') {
       window.dispatchEvent(new CustomEvent('facehub:password-recovery'));
