@@ -56,20 +56,20 @@ $test$;
 
 -- The same authenticated owner can add metadata for their own post.
 do $test$
-declare post_id uuid;
+declare v_post_id uuid;
 begin
   insert into public.posts (author_id, body, visibility)
   values (auth.uid(), 'Feed media metadata test', 'public')
-  returning id into post_id;
+  returning id into v_post_id;
 
   insert into public.post_media (post_id, owner_id, storage_path, media_type, mime_type, byte_size)
-  values (post_id, auth.uid(),
-          auth.uid()::text || '/posts/' || post_id::text || '/test.jpg',
+  values (v_post_id, auth.uid(),
+          auth.uid()::text || '/posts/' || v_post_id::text || '/test.jpg',
           'image', 'image/jpeg', 128);
 
   if not exists (
     select 1 from public.post_media
-    where post_id = post_id and owner_id = auth.uid()
+    where post_media.post_id = v_post_id and post_media.owner_id = auth.uid()
   ) then
     raise exception 'Feed media metadata insert failed';
   end if;
