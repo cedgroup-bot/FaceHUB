@@ -73,7 +73,7 @@ end $test$;
 delete from public.stories where id='d4440000-0000-4000-8000-000000000004';
 do $test$ begin
  if not exists(select 1 from public.stories where id='d4440000-0000-4000-8000-000000000004') then
-   raise exception 'A mutual friend deleted another user\'s public Story';
+   raise exception 'A mutual friend deleted another user''s public Story';
  end if;
 end $test$;
 do $test$ declare denied boolean:=false; begin
@@ -91,7 +91,7 @@ select set_config('request.jwt.claim.sub','c3330000-0000-4000-8000-000000000003'
 do $test$ declare denied boolean:=false; begin
  delete from public.stories where id='d4440000-0000-4000-8000-000000000004';
  if not exists(select 1 from public.stories where id='d4440000-0000-4000-8000-000000000004') then
-   raise exception 'An outsider deleted another user\'s public Story';
+   raise exception 'An outsider deleted another user''s public Story';
  end if;
  if exists(select 1 from public.stories where id='e5550000-0000-4000-8000-000000000005') then raise exception 'Outsider can read Friends Story'; end if;
  if exists(select 1 from public.stories where id='99990000-0000-4000-8000-000000000009') then raise exception 'Outsider can read private cloud text Story'; end if;
