@@ -84,6 +84,7 @@ select set_config('request.jwt.claim.sub','c3330000-0000-4000-8000-000000000003'
 do $test$ declare denied boolean:=false; begin
  if exists(select 1 from public.stories where id='e5550000-0000-4000-8000-000000000005') then raise exception 'Outsider can read Friends Story'; end if;
  if exists(select 1 from public.stories where id='99990000-0000-4000-8000-000000000009') then raise exception 'Outsider can read private cloud text Story'; end if;
+ if exists(select 1 from public.stories where id='f6660000-0000-4000-8000-000000000006') then raise exception 'Outsider can read a custom-audience Story'; end if;
  if not exists(select 1 from public.stories where id='d4440000-0000-4000-8000-000000000004') then raise exception 'Public Story hidden from outsider'; end if;
  if exists(select 1 from public.stories where id='77770000-0000-4000-8000-000000000007') then raise exception 'Outsider can view archived public Story'; end if;
  if exists(select 1 from public.stories where id='88880000-0000-4000-8000-000000000008') then raise exception 'Outsider can view expired public Story'; end if;

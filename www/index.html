@@ -148,9 +148,9 @@
             <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 px-3 py-1.5 rounded-xl hover:bg-emerald-50 dark:hover:bg-emerald-900/20 cursor-pointer transition">
               <i class="fa-solid fa-photo-film"></i>
               <span>Photo / Video</span>
-              <input id="feed-media-input" type="file" accept="image/*,video/*" class="hidden" onchange="handleComposerMedia(event)" />
+              <input id="feed-media-input" type="file" accept="image/jpeg,image/png,image/webp,image/avif,video/mp4,video/webm,video/quicktime,.jpg,.jpeg,.png,.webp,.avif,.mp4,.webm,.mov" class="hidden" onchange="handleComposerMedia(event)" />
             </label>
-            <button onclick="publishFeedPost()" class="px-5 py-1.5 rounded-xl bg-fh-blue text-white text-xs font-bold shadow hover:bg-blue-600 transition">Post</button>
+            <button id="feed-publish-btn" type="button" onclick="publishFeedPost()" class="px-5 py-1.5 rounded-xl bg-fh-blue text-white text-xs font-bold shadow hover:bg-blue-600 transition">Post</button>
           </div>
         </div>
 
@@ -377,7 +377,7 @@
           </div>
         </div>
       </div>
-      <div id="story-viewer-media" class="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden" onpointerdown="storyPointerDown(event)" onpointerup="storyPointerUp(event)" onpointercancel="storyPointerCancel()"></div>
+      <div id="story-viewer-media" class="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden" onpointerdown="storyPointerDown(event)" onpointerup="storyPointerUp(event)" onpointercancel="storyPointerCancel()" onclick="handleStoryTap(event)"></div>
       <div id="story-owner-actions" class="hidden p-3 flex items-center justify-between"><button onclick="showStoryViewers()" class="text-sm font-semibold"><i class="fa-regular fa-eye"></i> Viewers <span id="story-viewer-count">0</span></button><span class="text-xs text-white/60">Your story</span></div>
       <div id="story-reply-actions" class="p-3 space-y-2">
         <div class="flex items-center justify-between" id="story-reactions"><button onclick="reactToStory('❤️')">❤️</button><button onclick="reactToStory('😂')">😂</button><button onclick="reactToStory('😮')">😮</button><button onclick="reactToStory('😢')">😢</button><button onclick="reactToStory('🔥')">🔥</button><button onclick="reactToStory('👏')">👏</button></div>
@@ -392,8 +392,8 @@
           <div class="flex gap-2 flex-wrap"><select id="story-gradient" class="border rounded-lg p-2 text-xs" onchange="updateStoryTextPreview()"><option value="linear-gradient(135deg,#1877f2,#6d28d9)">Blue purple</option><option value="linear-gradient(135deg,#ec4899,#7c3aed)">Pink</option><option value="linear-gradient(135deg,#f97316,#dc2626)">Sunset</option><option value="linear-gradient(135deg,#059669,#0f766e)">Green</option><option value="linear-gradient(135deg,#111827,#475569)">Dark</option><option value="linear-gradient(135deg,#f59e0b,#ea580c)">Gold</option></select><select id="story-font" class="border rounded-lg p-2 text-xs" onchange="updateStoryTextPreview()"><option value="clean">Clean</option><option value="classic">Classic</option><option value="bold">Bold</option></select><select id="story-align" class="border rounded-lg p-2 text-xs" onchange="updateStoryTextPreview()"><option value="center">Center</option><option value="left">Left</option></select><input id="story-emoji" class="border rounded-lg p-2 w-20 text-xs" placeholder="Emoji"></div></div>
         <div id="story-photo-editor" class="hidden space-y-2"><input id="story-photo-file" type="file" accept="image/*" class="text-sm"><div id="story-photo-preview" class="relative rounded-xl overflow-hidden bg-gray-100 min-h-40"></div><input id="story-photo-caption" placeholder="Add a caption..." class="w-full border rounded-xl p-3 text-sm"></div>
         <div id="story-video-editor" class="hidden space-y-2"><input id="story-video-file" type="file" accept="video/*" class="text-sm"><video id="story-video-preview" class="hidden w-full max-h-72 bg-black rounded-xl" controls playsinline></video><p class="text-xs text-gray-500">Video preview is limited to 20 seconds. Video files are not stored in localStorage.</p></div>
-        <label class="text-xs font-semibold">Privacy<select id="story-privacy" class="block w-full border rounded-xl p-3 mt-1"><option value="public">Public</option><option value="friends" selected>Friends</option><option value="custom" disabled>Custom audience (coming soon)</option></select></label>
-        <div id="story-custom-friends" class="hidden text-xs text-gray-500">Custom audiences are not available yet. Stories can currently be shared publicly or with mutual friends.</div>
+        <label class="text-xs font-semibold">Privacy<select id="story-privacy" onchange="toggleStoryPrivacy()" class="block w-full border rounded-xl p-3 mt-1"><option value="public">Public</option><option value="friends" selected>Friends</option><option value="custom">Specific friends</option></select></label>
+        <div id="story-custom-friends" class="hidden rounded-xl border border-gray-200 dark:border-fh-darkBorder p-3 space-y-2"><div class="flex items-center justify-between"><b class="text-xs">Share with specific friends</b><span id="story-audience-count" class="text-[11px] text-gray-500">0 selected</span></div><p class="text-[11px] text-gray-500">Only the mutual friends you select can view this Story.</p><div id="story-audience-options" class="max-h-48 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-800"><p class="text-xs text-gray-500">Choose Specific friends to load your list.</p></div></div>
       </div>
       <div class="p-3 border-t"><button onclick="publishLocalStory()" class="w-full rounded-xl bg-blue-600 text-white font-bold py-3">Share to Story</button></div>
     </div>
@@ -939,7 +939,7 @@
       fhExpireStories();const strip=document.getElementById('stories-strip');if(!strip)return;
       const remote=(state.stories||[]).map((x,i)=>({...x,id:x.id||'remote-'+i,createdAt:x.createdAt||Date.now(),expiresAt:x.expiresAt||Date.now()+86400000,media:x.media||{type:'image',url:x.media_url||x.url},isRemote:true}));
       const all=[...fhLocalStories,...remote].filter(x=>x.expiresAt>Date.now());
-      const groups=new Map();all.forEach(x=>{const k=x.userId||x.author; if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x);});
+      const groups=new Map();all.forEach(x=>{const k=x.userId||x.author; if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x);});groups.forEach(group=>group.sort((a,b)=>a.createdAt-b.createdAt));
       const ordered=[...groups.values()].sort((a,b)=>Number(a.every(x=>fhViewed.has(x.id)))-Number(b.every(x=>fhViewed.has(x.id))));
       const me=fhMe();
       storyDisplayList=ordered.flat();
@@ -957,7 +957,7 @@
       });
       const memory=faceHubMemories[0];
       const create='<button onclick="openStoryCreator()" class="fh-story-card bg-white dark:bg-gray-800 text-gray-900 dark:text-white"><div class="h-[126px] overflow-hidden"><img class="w-full h-full object-cover" src="'+esc(me.avatar)+'"></div><div class="absolute left-0 right-0 bottom-0 h-[55px] bg-white dark:bg-gray-800 flex items-end justify-center pb-2"><b class="text-[11px]">Create story</b></div><span class="absolute left-1/2 -translate-x-1/2 top-[112px] w-8 h-8 rounded-full bg-blue-600 border-4 border-white dark:border-gray-800 text-white flex items-center justify-center">+</span></button>';
-      const cards=ordered.map(group=>{const x=group[0],viewed=group.every(y=>fhViewed.has(y.id)),m=x.media||{},bg=m.type==='text'?(x.background||fhGradients[0]):'';
+      const cards=ordered.map(group=>{const x=group.find(y=>!fhViewed.has(y.id))||group[0],viewed=group.every(y=>fhViewed.has(y.id)),m=x.media||{},bg=m.type==='text'?(x.background||fhGradients[0]):'';
         const preview=bg?'<div class="w-full h-full flex items-center justify-center p-2 text-center text-white text-xs font-bold" style="background:'+bg+'">'+esc(x.text||'')+'</div>':(m.type==='video'?'<div class="w-full h-full bg-gray-800 flex items-center justify-center"><i class="fa-solid fa-play text-white"></i></div>':'<img class="cover" src="'+(m.url||'')+'" loading="lazy">');
         const idx=storyDisplayList.indexOf(x);
         return '<button onclick="openStoryViewer('+idx+')" class="fh-story-card '+(viewed?'viewed':'')+'">'+preview+'<div class="shade"></div><img class="avatar" src="'+esc(x.avatar||DEFAULT_AVATAR)+'"><span class="name">'+esc(x.author||'FaceHUB member')+'</span></button>';
@@ -972,7 +972,12 @@
       const index=storyDisplayList.findIndex(item=>item.isMemory);
       if(index>=0) openStoryViewer(index);
     }
-    function openStoryCreator(){storyMode='text';document.getElementById('story-create-modal').classList.remove('hidden');setStoryMode('text');}
+    let storyAudienceFriends=[],storyAudienceSelected=new Set(),storyAudienceLoading=false;
+    function openStoryCreator(){storyMode='text';storyAudienceSelected.clear();renderStoryAudiencePicker();document.getElementById('story-privacy').value='friends';document.getElementById('story-create-modal').classList.remove('hidden');document.getElementById('story-custom-friends').classList.add('hidden');setStoryMode('text');}
+    async function toggleStoryPrivacy(){const custom=document.getElementById('story-privacy').value==='custom',panel=document.getElementById('story-custom-friends');panel.classList.toggle('hidden',!custom);if(custom&&!storyAudienceFriends.length&&!storyAudienceLoading)await loadStoryAudiencePicker();}
+    async function loadStoryAudiencePicker(){const list=document.getElementById('story-audience-options');if(!list)return;storyAudienceLoading=true;list.innerHTML='<p class="text-xs text-gray-500">Loading your mutual friends…</p>';try{storyAudienceFriends=await window.FaceHUB.api.loadStoryFriends();renderStoryAudiencePicker();}catch(error){list.innerHTML='<p class="text-xs text-red-500">'+esc(error?.message||'Could not load friends.')+'</p>';}finally{storyAudienceLoading=false;}}
+    function renderStoryAudiencePicker(){const list=document.getElementById('story-audience-options'),count=document.getElementById('story-audience-count');if(!list)return;if(count)count.textContent=storyAudienceSelected.size+' selected';list.innerHTML=storyAudienceFriends.length?storyAudienceFriends.map(friend=>'<label class="flex items-center gap-3 p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800"><img src="'+esc(friend.avatar_url||DEFAULT_AVATAR)+'" class="w-9 h-9 rounded-full object-cover"><span class="flex-1 text-sm font-medium">'+esc(friend.display_name||'FaceHUB member')+'</span><input type="checkbox" '+(storyAudienceSelected.has(friend.id)?'checked':'')+' onchange="toggleStoryAudience(\''+friend.id+'\',this.checked)" class="w-4 h-4 accent-blue-600"></label>').join(''):'<p class="text-xs text-gray-500 p-2">You have no mutual friends to add yet. Follow each other to become mutual friends.</p>';}
+    function toggleStoryAudience(userId,checked){if(checked)storyAudienceSelected.add(userId);else storyAudienceSelected.delete(userId);const count=document.getElementById('story-audience-count');if(count)count.textContent=storyAudienceSelected.size+' selected';}
     function closeStoryCreator(){document.getElementById('story-create-modal').classList.add('hidden');if(storyVideoUrl){URL.revokeObjectURL(storyVideoUrl);storyVideoUrl=null;}}
     function setStoryMode(mode){storyMode=mode;['text','photo','video'].forEach(x=>document.getElementById('story-'+x+'-editor').classList.toggle('hidden',x!==mode));document.querySelectorAll('.story-mode').forEach((b,i)=>{const active=['text','photo','video'][i]===mode;b.className='story-mode px-3 py-2 rounded-full text-xs '+(active?'bg-blue-600 text-white':'bg-gray-100 text-gray-700');});}
     function updateStoryTextPreview(){const box=document.getElementById('story-text-canvas'),t=document.getElementById('story-text-input');box.style.background=document.getElementById('story-gradient').value;t.style.textAlign=document.getElementById('story-align').value;t.style.fontFamily=document.getElementById('story-font').value==='classic'?'Georgia,serif':'system-ui';t.style.fontWeight=document.getElementById('story-font').value==='bold'?'900':'700';}
@@ -996,7 +1001,8 @@
           await window.FaceHUB.api.createTextStory({
             text,
             background:document.getElementById('story-gradient').value,
-            visibility:privacy
+            visibility:privacy,
+            audienceUserIds:privacy==='custom'?[...storyAudienceSelected]:[]
           });
           state.stories=await window.FaceHUB.api.loadStories();
           renderStories();
@@ -1014,7 +1020,7 @@
           if(!file)throw Error('Choose a video.');
         }
         if(!window.FaceHUB?.api?.createStory)throw Error('FaceHUB services are still starting. Please try again.');
-        await window.FaceHUB.api.createStory(file,caption,{visibility:privacy});
+        await window.FaceHUB.api.createStory(file,caption,{visibility:privacy,audienceUserIds:privacy==='custom'?[...storyAudienceSelected]:[]});
         state.stories=await window.FaceHUB.api.loadStories();
         renderStories();
         closeStoryCreator();
@@ -1033,17 +1039,17 @@
       const media=document.getElementById('story-viewer-media');if(m.type==='text'){media.innerHTML='<div class="w-full h-full flex items-center justify-center p-8 text-center text-white text-3xl font-extrabold" style="background:'+ (x.background||fhGradients[0])+'">'+esc(x.text||'')+'</div>';storyRemaining=5000;}
       else if(m.type==='video'){media.innerHTML='<video id="fh-story-video" src="'+m.url+'" class="max-w-full max-h-full" playsinline autoplay></video>';const v=document.getElementById('fh-story-video');v.onended=nextStory;v.ontimeupdate=()=>{if(v.currentTime>=20)nextStory();};const soundBtn=document.getElementById('story-mute-btn');soundBtn.classList.remove('hidden');v.muted=true;document.getElementById('story-mute-icon').className='fa-solid fa-volume-xmark';soundBtn.title='Tap to turn video sound on';v.play().catch(()=>{});storyRemaining=20000;}
       else{media.innerHTML='<div class="relative w-full h-full flex items-center justify-center"><img src="'+m.url+'" class="max-w-full max-h-full object-contain"><div class="absolute bottom-10 left-5 right-5 text-center text-white text-xl font-bold drop-shadow">'+esc(x.caption||'')+'</div></div>';storyRemaining=5000;document.getElementById('story-mute-btn').classList.add('hidden');}
-      const p=document.getElementById('story-progress-list');p.innerHTML=storyDisplayList.filter(y=>(y.userId||y.author)===(x.userId||x.author)).map((y,i)=>'<div class="fh-progress"><i style="width:'+(fhViewed.has(y.id)?'100%':'0%')+'"></i></div>').join('');
-      fhViewed.add(x.id);fhSaveStories();renderStories();if(x.isRemote&&!owner&&window.FaceHUB?.api?.recordStoryView){window.FaceHUB.api.recordStoryView(x.id).catch(e=>console.warn('[FaceHUB] Story view could not be recorded:',e.message));}storyStarted=Date.now();if(m.type!=='video')storyTimeout=setTimeout(nextStory,storyRemaining);
+      fhViewed.add(x.id);const groupStories=storyDisplayList.filter(y=>(y.userId||y.author)===(x.userId||x.author));const activeSegment=groupStories.findIndex(y=>y.id===x.id);const p=document.getElementById('story-progress-list');p.innerHTML=groupStories.map((y,i)=>'<div class="fh-progress"><i style="'+(i<activeSegment?'width:100%':i===activeSegment?'width:0%;animation:storyProgress '+storyRemaining+'ms linear forwards':'width:0%')+'"></i></div>').join('');
+      fhSaveStories();renderStories();if(x.isRemote&&!owner&&window.FaceHUB?.api?.recordStoryView){window.FaceHUB.api.recordStoryView(x.id).catch(e=>console.warn('[FaceHUB] Story view could not be recorded:',e.message));}storyStarted=Date.now();if(m.type!=='video')storyTimeout=setTimeout(nextStory,storyRemaining);
     }
-    function handleStoryTap(e){const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left+r.width*.3)prevStory();else nextStory();}
+    function handleStoryTap(e){if(storyGestureHandled)return;const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left+r.width*.3)prevStory();else nextStory();}
     function nextStory(){clearTimeout(storyTimeout);if(currentStoryIdx<storyDisplayList.length-1){currentStoryIdx++;renderCurrentStory();}else closeStoryViewer();}
     function prevStory(){clearTimeout(storyTimeout);if(currentStoryIdx>0){currentStoryIdx--;renderCurrentStory();}}
     function closeStoryViewer(){clearTimeout(storyTimeout);const v=document.getElementById('fh-story-video');if(v){v.pause();v.removeAttribute('src');}document.getElementById('story-viewer').classList.add('hidden');document.getElementById('story-viewer-media').innerHTML='';}
     let storyGestureStartX=0,storyGestureStartY=0,storyGestureHandled=false;
     function storyPointerDown(e){
       storyGestureStartX=e.clientX;storyGestureStartY=e.clientY;storyGestureHandled=false;
-      storyHoldTimer=setTimeout(()=>{storyPaused=true;clearTimeout(storyTimeout);const v=document.getElementById('fh-story-video');if(v)v.pause();document.getElementById('story-pause-icon').className='fa-solid fa-play';},220);
+      storyHoldTimer=setTimeout(()=>{storyPaused=true;storyGestureHandled=true;clearTimeout(storyTimeout);const v=document.getElementById('fh-story-video');if(v)v.pause();document.getElementById('story-pause-icon').className='fa-solid fa-play';},220);
     }
     function storyPointerUp(e){
       clearTimeout(storyHoldTimer);
@@ -1054,7 +1060,7 @@
         if(dx>0)prevStory();else nextStory();
         return;
       }
-      if(storyPaused){storyPaused=false;const v=document.getElementById('fh-story-video');if(v)v.play().catch(()=>{});document.getElementById('story-pause-icon').className='fa-solid fa-pause';if(!v)storyTimeout=setTimeout(nextStory,storyRemaining);}
+      if(storyPaused){storyPaused=false;storyGestureHandled=true;const v=document.getElementById('fh-story-video');if(v)v.play().catch(()=>{});document.getElementById('story-pause-icon').className='fa-solid fa-pause';if(!v)storyTimeout=setTimeout(nextStory,storyRemaining);}
     }
     function storyPointerCancel(){clearTimeout(storyHoldTimer);}
     function toggleStoryPause(){storyPaused=!storyPaused;const v=document.getElementById('fh-story-video');if(v){storyPaused?v.pause():v.play().catch(()=>{});}else if(storyPaused)clearTimeout(storyTimeout);else storyTimeout=setTimeout(nextStory,storyRemaining);document.getElementById('story-pause-icon').className=storyPaused?'fa-solid fa-play':'fa-solid fa-pause';}
@@ -1087,7 +1093,20 @@
         function handleComposerMedia(event) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
-      const type = file.type.startsWith('video/') ? 'video' : 'image';
+      const supportedMime = new Set(['image/jpeg','image/png','image/webp','image/avif','video/mp4','video/webm','video/quicktime']);
+      const extension = String(file.name || '').split('.').pop().toLowerCase();
+      const supportedExtension = new Set(['jpg','jpeg','png','webp','avif','mp4','webm','mov']);
+      const suppliedMime = String(file.type || '').toLowerCase();
+      const canInferMime = !suppliedMime || suppliedMime === 'application/octet-stream';
+      if (!supportedMime.has(suppliedMime) && !(canInferMime && supportedExtension.has(extension))) {
+        event.target.value = '';
+        return showToast('Unsupported format. Use JPG, PNG, WebP, AVIF, MP4, WebM, or MOV.');
+      }
+      if (file.size > 100 * 1024 * 1024) {
+        event.target.value = '';
+        return showToast('Feed photos and videos must be 100 MB or smaller.');
+      }
+      const type = String(file.type || '').startsWith('video/') || ['mp4','webm','mov'].includes(extension) ? 'video' : 'image';
       const url = URL.createObjectURL(file);
       pendingFeedMedia = { type, url };
       pendingFeedFile = file;
@@ -1107,23 +1126,57 @@
       document.getElementById('feed-media-input').value = '';
     }
 
+    let feedPostPublishing = false;
+
     async function publishFeedPost() {
       const txtEl = document.getElementById('feed-composer-text');
-      const text = txtEl.value.trim();
+      const button = document.getElementById('feed-publish-btn');
+      const text = String(txtEl?.value || '').trim();
       if (!text && !pendingFeedFile) return showToast('Write something or attach media');
-      if (!window.FaceHUB?.runtime?.session) return showToast('Sign in before publishing');
-      const button = document.querySelector('button[onclick="publishFeedPost()"]');
-      if (button) button.disabled = true;
+      if (!window.FaceHUB?.runtime?.session?.user?.id) return showToast('Your session is not ready. Please sign in again.');
+      if (feedPostPublishing) return;
+
+      feedPostPublishing = true;
+      if (button) {
+        button.disabled = true;
+        button.textContent = 'Posting…';
+        button.setAttribute('aria-busy', 'true');
+      }
+
+      let createdPost = false;
       try {
-        await window.FaceHUB.api.createPost({ body: text, visibility: 'public', files: pendingFeedFile ? [pendingFeedFile] : [] });
-        txtEl.value = '';
+        await window.FaceHUB.api.createPost({
+          body: text,
+          visibility: 'public',
+          files: pendingFeedFile ? [pendingFeedFile] : []
+        });
+        createdPost = true;
+
+        // Clear only after the server confirms creation. A failed insert/upload
+        // keeps the user's text and selected media available for retry.
+        if (txtEl) txtEl.value = '';
         clearComposerMedia();
-        await faceHubRefreshFeed();
-        showToast('Post published online!');
+        showToast('Post published.');
+
+        // Feed refresh is a separate operation. Do not tell the user publishing
+        // failed after the post has already been committed to Supabase.
+        try {
+          await faceHubRefreshFeed();
+        } catch (refreshError) {
+          console.warn('[FaceHUB] Post saved, but Feed refresh failed:', refreshError);
+          showToast('Your post was saved. Feed refresh failed; pull down to retry.');
+        }
       } catch (error) {
-        showToast(error.message || 'Could not publish post');
+        console.error('[FaceHUB] Feed post publishing failed:', error);
+        const message = error?.message || 'Unknown publishing error';
+        showToast((createdPost ? 'Post saved, but Feed refresh failed: ' : 'Could not publish: ') + message);
       } finally {
-        if (button) button.disabled = false;
+        feedPostPublishing = false;
+        if (button) {
+          button.disabled = false;
+          button.textContent = 'Post';
+          button.removeAttribute('aria-busy');
+        }
       }
     }
 
@@ -1156,6 +1209,106 @@
       { type: 'sad', label: 'Sad', emoji: '😢' },
       { type: 'angry', label: 'Angry', emoji: '😡' }
     ];
+
+    // Shared Facebook-style press-and-hold reaction picker for Feed and Page posts.
+    const feedReactionPressTimers = new Map();
+    const feedReactionLongPressTriggered = new Set();
+
+    function startFeedReactionPress(event, postId) {
+      if (event && event.button !== undefined && event.button !== 0) return;
+      clearFeedReactionPress(postId);
+      const timer = setTimeout(() => {
+        feedReactionPressTimers.delete(postId);
+        if (pageReactionPending.has(postId)) return;
+        feedReactionLongPressTriggered.add(postId);
+        // Some WebViews suppress the synthetic click after a long press. Expire
+        // the guard so a later intentional tap is never swallowed.
+        setTimeout(() => feedReactionLongPressTriggered.delete(postId), 900);
+        pageReactionPickerOpen.add(postId);
+        renderFeed();
+      }, 480);
+      feedReactionPressTimers.set(postId, timer);
+    }
+
+    function clearFeedReactionPress(postId) {
+      const timer = feedReactionPressTimers.get(postId);
+      if (timer) clearTimeout(timer);
+      feedReactionPressTimers.delete(postId);
+    }
+
+    function handleFeedReactionTap(event, postId) {
+      clearFeedReactionPress(postId);
+      if (feedReactionLongPressTriggered.has(postId)) {
+        feedReactionLongPressTriggered.delete(postId);
+        if (event) { event.preventDefault(); event.stopPropagation(); }
+        return;
+      }
+      const post = state.posts.find(item => item.id === postId);
+      if (!post || pageReactionPending.has(postId)) return;
+      if (post.isPagePost) toggleFeedPagePostLike(postId, 'like');
+      else chooseFeedPostReaction(postId, 'like');
+    }
+
+    function renderFeedReactionPicker(postId, selectedType = null, handler = 'chooseFeedReactionFromPicker') {
+      return `<div class="absolute left-2 bottom-full mb-2 z-30 flex items-center gap-1.5 rounded-full bg-white dark:bg-fh-darkCard px-2 py-2 shadow-xl border border-gray-200 dark:border-fh-darkBorder" role="group" aria-label="Choose a reaction">
+        ${PAGE_REACTIONS.map(reaction => `<button type="button" onclick="${handler}('${postId}','${reaction.type}')" title="${reaction.label}" aria-label="${reaction.label}" class="w-9 h-9 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 active:scale-125 transition-transform ${selectedType === reaction.type ? 'bg-blue-50 dark:bg-blue-900/30' : ''}"><span class="text-2xl leading-none">${reaction.emoji}</span></button>`).join('')}
+      </div>`;
+    }
+
+    function startPageSurfaceReactionPress(event, postId, surface) {
+      if (event && event.button !== undefined && event.button !== 0) return;
+      clearFeedReactionPress(postId);
+      const timer = setTimeout(() => {
+        feedReactionPressTimers.delete(postId);
+        if (pageReactionPending.has(postId)) return;
+        feedReactionLongPressTriggered.add(postId);
+        setTimeout(() => feedReactionLongPressTriggered.delete(postId), 900);
+        pageReactionPickerOpen.add(postId);
+        if (surface === 'public') renderPublicPageView();
+        else renderPageView();
+      }, 480);
+      feedReactionPressTimers.set(postId, timer);
+    }
+
+    function handlePageSurfaceReactionTap(event, postId, surface) {
+      clearFeedReactionPress(postId);
+      if (feedReactionLongPressTriggered.has(postId)) {
+        feedReactionLongPressTriggered.delete(postId);
+        if (event) { event.preventDefault(); event.stopPropagation(); }
+        return;
+      }
+      if (pageReactionPending.has(postId)) return;
+      if (surface === 'public') togglePublicPagePostReaction(postId, 'like');
+      else togglePagePostReaction(postId, 'like');
+    }
+
+    function choosePageSurfaceReaction(postId, reaction) {
+      pageReactionPickerOpen.delete(postId);
+      if (currentPublicPage?.posts.some(item => item.id === postId)) togglePublicPagePostReaction(postId, reaction);
+      else togglePagePostReaction(postId, reaction);
+    }
+
+    function chooseFeedReactionFromPicker(postId, reaction) {
+      pageReactionPickerOpen.delete(postId);
+      const post = state.posts.find(item => item.id === postId);
+      if (post && post.isPagePost) toggleFeedPagePostLike(postId, reaction);
+      else chooseFeedPostReaction(postId, reaction);
+    }
+
+    async function chooseFeedPostReaction(postId, reaction) {
+      if (pageReactionPending.has(postId)) return;
+      pageReactionPending.add(postId);
+      pageReactionPickerOpen.delete(postId);
+      renderFeed();
+      try {
+        await window.FaceHUB.api.togglePostReaction(postId, reaction);
+        await faceHubRefreshFeed();
+      } catch (error) {
+        showToast(error.message || 'Could not react to post');
+      } finally {
+        pageReactionPending.delete(postId);
+      }
+    }
 
     function togglePageReactionPicker(postId) {
       if (pageReactionPending.has(postId)) return;
@@ -1207,7 +1360,7 @@
 
     function renderPostCardHTML(p, scope) {
       if (p.isPagePost) return `
-        <article class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm fade-in space-y-2.5">
+        <article class="relative bg-white dark:bg-fh-darkCard p-3.5 shadow-sm fade-in space-y-2.5">
           <div class="flex items-center gap-2.5">
             ${p.avatar ? `<img src="${esc(p.avatar)}" alt="" class="w-10 h-10 rounded-full object-cover">` : `<div class="w-10 h-10 rounded-full flex items-center justify-center text-white" style="background:${esc(p.themeColor)}"><i class="fa-solid fa-flag"></i></div>`}
             <div class="min-w-0 flex-1"><p class="text-sm font-bold">${esc(p.pageName)}</p><p class="text-[11px] text-gray-500">${esc(p.time)} · Page</p></div>
@@ -1216,12 +1369,14 @@
           ${p.text ? `<p class="text-sm whitespace-pre-line">${esc(p.text)}</p>` : ''}
           ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
           <div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500">
-            <button onclick="togglePageReactionPicker('${p.id}')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(p.id)}" class="flex-1 py-1.5 font-semibold ${p.liked ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${(PAGE_REACTIONS.find(r => r.type === p.myReaction)?.label) || (p.liked ? 'Liked' : 'Like')} (${p.likes})</button>
+            <div class="relative flex-1">
+              ${pageReactionPickerOpen.has(p.id) ? renderFeedReactionPicker(p.id, p.myReaction) : ''}
+              <button onpointerdown="startFeedReactionPress(event,'${p.id}')" onpointerup="clearFeedReactionPress('${p.id}')" onpointerleave="clearFeedReactionPress('${p.id}')" onpointercancel="clearFeedReactionPress('${p.id}')" oncontextmenu="event.preventDefault()" onclick="handleFeedReactionTap(event,'${p.id}')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(p.id)}" class="w-full py-1.5 font-semibold ${p.liked ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${(PAGE_REACTIONS.find(r => r.type === p.myReaction)?.label) || (p.liked ? 'Liked' : 'Like')} (${p.likes})</button>
+            </div>
             <button onclick="openPublicPage('${p.pageId}')" class="flex-1 py-1.5 font-semibold"><i class="fa-regular fa-comment mr-1"></i>Comment (${p.commentCount})</button>
             <button onclick="openRepostModal('feed','${p.id}')" class="flex-1 py-1.5 font-semibold"><i class="fa-solid fa-retweet mr-1"></i>Repost (${p.reposts||0})</button>
             <button onclick="openPublicPage('${p.pageId}')" class="flex-1 py-1.5 font-semibold"><i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Visit</button>
           </div>
-          ${pageReactionPickerOpen.has(p.id) ? `<div class="flex items-center justify-around gap-1 pt-1 border-t border-gray-100 dark:border-fh-darkBorder" role="group" aria-label="Choose a reaction">${PAGE_REACTIONS.map(reaction => `<button type="button" onclick="toggleFeedPagePostLike('${p.id}','${reaction.type}')" title="${reaction.label}" aria-label="${reaction.label}" class="flex flex-col items-center gap-0.5 px-1.5 py-1 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 ${p.myReaction === reaction.type ? 'bg-blue-50 dark:bg-blue-900/30' : ''}" ${pageReactionPending.has(p.id) ? 'disabled' : ''}><span class="text-xl">${reaction.emoji}</span><span class="text-[9px]">${reaction.label}</span></button>`).join('')}</div>` : ''}
         </article>`;
       const quoteBlock = p.repostOf ? `
         <div class="mt-2 p-2.5 rounded-xl border border-gray-200 dark:border-fh-darkBorder bg-gray-50 dark:bg-fh-darkBg space-y-1.5">
@@ -1256,9 +1411,12 @@
             ${p.isPageRepost ? `<button onclick="openSharedPagePost('${p.sourcePostId}')" class="flex-1 py-1.5 font-semibold text-fh-blue"><i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Open original Page post</button>` : `<span class="flex-1 py-1.5 font-semibold">Original Feed post</span>`}
             <span class="text-[10px]">${esc(p.repostOf.author)}</span>
           </div>` : `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500 dark:text-gray-400">
-            <button onclick="toggleLikePost('${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5 ${p.liked ? 'text-fh-blue' : ''}">
-              <i class="${p.liked ? 'fa-solid' : 'fa-regular'} fa-thumbs-up"></i><span>${p.likes}</span>
-            </button>
+            <div class="relative flex-1">
+              ${pageReactionPickerOpen.has(p.id) ? renderFeedReactionPicker(p.id, p.myReaction) : ''}
+              <button onpointerdown="startFeedReactionPress(event,'${p.id}')" onpointerup="clearFeedReactionPress('${p.id}')" onpointerleave="clearFeedReactionPress('${p.id}')" onpointercancel="clearFeedReactionPress('${p.id}')" oncontextmenu="event.preventDefault()" onclick="handleFeedReactionTap(event,'${p.id}')" class="w-full py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5 ${p.liked ? 'text-fh-blue' : ''}" ${pageReactionPending.has(p.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(p.id)}">
+                <i class="${p.liked ? 'fa-solid' : 'fa-regular'} fa-thumbs-up"></i><span>${(PAGE_REACTIONS.find(r => r.type === p.myReaction)?.label) || 'Like'} · ${p.likes}</span>
+              </button>
+            </div>
             <button onclick="openCommentsModal('feed','${p.id}')" class="flex-1 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold flex items-center justify-center gap-1.5">
               <i class="fa-regular fa-comment"></i><span>${(p.comments || []).length}</span>
             </button>
@@ -2351,7 +2509,7 @@
                 <p class="text-xs">${esc(p.text)}</p>
                 ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
                 <div class="flex items-center gap-3 pt-1 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500">
-                  <button id="page-reaction-${p.id}" onclick="togglePagePostReaction('${p.id}')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} class="font-semibold disabled:opacity-50 ${p.myReaction ? 'text-fh-blue' : 'hover:text-fh-blue'}"><i class="fa-solid fa-thumbs-up mr-1"></i>${p.myReaction ? 'Liked' : 'Like'} (${p.reactionCount||0})</button>
+                  <div class="relative"><button id="page-reaction-${p.id}" onpointerdown="startPageSurfaceReactionPress(event,'${p.id}','own')" onpointerup="clearFeedReactionPress('${p.id}')" onpointerleave="clearFeedReactionPress('${p.id}')" onpointercancel="clearFeedReactionPress('${p.id}')" oncontextmenu="event.preventDefault()" onclick="handlePageSurfaceReactionTap(event,'${p.id}','own')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(p.id)}" class="font-semibold disabled:opacity-50 ${p.myReaction ? 'text-fh-blue' : 'hover:text-fh-blue'}"><i class="fa-solid fa-thumbs-up mr-1"></i>${PAGE_REACTIONS.find(r => r.type === p.myReaction)?.label || 'Like'} (${p.reactionCount||0})</button>${pageReactionPickerOpen.has(p.id) ? renderFeedReactionPicker(p.id,p.myReaction,'choosePageSurfaceReaction') : ''}</div>
                   <button onclick="togglePagePostComments('${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-regular fa-comment mr-1"></i>Comment (${p.commentCount||0})</button>
                   <button onclick="openRepostModal('page','${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-retweet mr-1"></i>Repost (${p.reposts||0})</button>
                   <button onclick="sharePagePost('${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-share-nodes mr-1"></i>Share</button>
@@ -2590,7 +2748,7 @@
                 ${post.media ? renderMediaWithDataSaver(post.id, post.media) : ''}
                 <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder flex items-center justify-between text-[11px] text-gray-500">
                   <div class="flex items-center gap-3">
-                    <button id="page-reaction-${post.id}" onclick="togglePublicPagePostReaction('${post.id}')" ${pageReactionPending.has(post.id) ? 'disabled' : ''} class="font-semibold ${post.myReaction ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${post.myReaction ? 'Liked' : 'Like'} (${post.reactionCount})</button>
+                    <div class="relative"><button id="page-reaction-${post.id}" onpointerdown="startPageSurfaceReactionPress(event,'${post.id}','public')" onpointerup="clearFeedReactionPress('${post.id}')" onpointerleave="clearFeedReactionPress('${post.id}')" onpointercancel="clearFeedReactionPress('${post.id}')" oncontextmenu="event.preventDefault()" onclick="handlePageSurfaceReactionTap(event,'${post.id}','public')" ${pageReactionPending.has(post.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(post.id)}" class="font-semibold ${post.myReaction ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${PAGE_REACTIONS.find(r => r.type === post.myReaction)?.label || 'Like'} (${post.reactionCount})</button>${pageReactionPickerOpen.has(post.id) ? renderFeedReactionPicker(post.id,post.myReaction,'choosePageSurfaceReaction') : ''}</div>
                     <button onclick="togglePublicPagePostComments('${post.id}')" class="font-semibold"><i class="fa-regular fa-comment mr-1"></i>Comment (${post.commentCount})</button>
                     <button onclick="openRepostModal('page','${post.id}')" class="font-semibold"><i class="fa-solid fa-retweet mr-1"></i>Repost (${post.reposts||0})</button>
                   </div>
@@ -2614,18 +2772,18 @@
       return engagement;
     }
 
-    async function togglePublicPagePostReaction(postId) {
+    async function togglePublicPagePostReaction(postId, reaction = 'like') {
       const post = currentPublicPage?.posts.find(item => item.id === postId);
       const button = document.getElementById('page-reaction-' + postId);
       if (!post || !button || pageReactionPending.has(postId)) return;
       const previousReaction = post.myReaction;
       const previousCount = Number(post.reactionCount || 0);
-      const wasLiked = previousReaction === 'like';
-      post.myReaction = wasLiked ? null : 'like';
-      post.reactionCount = Math.max(0, previousCount + (wasLiked ? -1 : (previousReaction ? 0 : 1)));
+      const wasSameReaction = previousReaction === reaction;
+      post.myReaction = wasSameReaction ? null : reaction;
+      post.reactionCount = Math.max(0, previousCount + (wasSameReaction ? -1 : (previousReaction ? 0 : 1)));
       const paintReaction = () => {
         button.innerHTML = '<i class="fa-solid fa-thumbs-up mr-1"></i>' +
-          (post.myReaction ? 'Liked' : 'Like') + ' (' + post.reactionCount + ')';
+          (PAGE_REACTIONS.find(item => item.type === post.myReaction)?.label || 'Like') + ' (' + post.reactionCount + ')';
         button.classList.toggle('text-fh-blue', !!post.myReaction);
       };
       paintReaction();
@@ -2633,7 +2791,7 @@
       button.disabled = true;
       button.classList.add('opacity-60');
       try {
-        await window.FaceHUB.api.setPagePostReaction(postId, 'like');
+        await window.FaceHUB.api.setPagePostReaction(postId, reaction);
         await refreshPublicPageEngagement(postId);
         paintReaction();
       } catch (error) {
@@ -2889,7 +3047,7 @@
         </div>`;
     }
 
-    async function togglePagePostReaction(postId) {
+    async function togglePagePostReaction(postId, reaction = 'like') {
       const post = state.page.posts.find(item => item.id === postId);
       const button = document.getElementById('page-reaction-' + postId);
       if (!post || !button || pageReactionPending.has(postId)) return;
@@ -2898,12 +3056,12 @@
       // surrounding content when someone reacts.
       const previousReaction = post.myReaction;
       const previousCount = Number(post.reactionCount || 0);
-      const wasLiked = previousReaction === 'like';
-      post.myReaction = wasLiked ? null : 'like';
-      post.reactionCount = Math.max(0, previousCount + (wasLiked ? -1 : (previousReaction ? 0 : 1)));
+      const wasSameReaction = previousReaction === reaction;
+      post.myReaction = wasSameReaction ? null : reaction;
+      post.reactionCount = Math.max(0, previousCount + (wasSameReaction ? -1 : (previousReaction ? 0 : 1)));
       const paintReaction = () => {
         button.innerHTML = '<i class="fa-solid fa-thumbs-up mr-1"></i>' +
-          (post.myReaction ? 'Liked' : 'Like') + ' (' + post.reactionCount + ')';
+          (PAGE_REACTIONS.find(item => item.type === post.myReaction)?.label || 'Like') + ' (' + post.reactionCount + ')';
         button.classList.toggle('text-fh-blue', !!post.myReaction);
         button.classList.toggle('hover:text-fh-blue', !post.myReaction);
       };
@@ -2913,7 +3071,7 @@
       button.classList.add('opacity-60');
 
       try {
-        await window.FaceHUB.api.setPagePostReaction(postId, 'like');
+        await window.FaceHUB.api.setPagePostReaction(postId, reaction);
         const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
         post.myReaction = engagement.myReaction;
         post.reactionCount = engagement.reactionCount;
