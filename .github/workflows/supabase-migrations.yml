@@ -50,7 +50,7 @@ jobs:
           node --check www/src/calls.js
           deno check supabase/functions/page-media-cleanup/index.ts
           deno check supabase/functions/messenger-turn-credentials/index.ts
-          deno check supabase/functions/send-push-notification/index.ts
+          deno check --node-modules-dir=auto supabase/functions/send-push-notification/index.ts
           deno test supabase/functions/messenger-turn-credentials/turn-credentials_test.ts
 
       - name: Verify CLI and Docker
