@@ -1,4 +1,5 @@
 import { App } from '@capacitor/app';
+import { syncPushRegistration } from './push-notifications.js';
 import { watchIncomingCalls, stopWatchingIncomingCalls, startCall } from './calls.js';
 import { getSession, confirmSession, watchAuth, signUp, signIn, signOut, sendPasswordReset, updatePassword, ensureProfile, getProfile, loadFeed, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadFriendsHubData, sendFriendRequest, respondFriendRequest, cancelFriendRequest, unfriendUser, blockFriendUser, unblockFriendUser, getFriendHubProfile, getUserFollowCounts, loadFriendProfilePosts, getProfileViewSettings, updateProfileViewSettings, getProfileViewHistory, clearProfileViewHistory, restoreFriendRequest, loadAffinity, addAffinityPoints, sendAffinityRequest, respondAffinityRequest, removeAffinitySlot, loadStories, loadStoryFriends, createStory, createTextStory, reactToStory, replyToStory, recordStoryView, archiveStory, loadStoryEngagement, loadStoryArchive, deleteStory, loadNotifications, watchNotifications, markNotificationsRead, createConversation, loadConversations, loadMessages, watchConversationMessages, watchMessengerInbox, sendMessage, deleteMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, searchPublicPages, loadFollowedPages, loadPublicPageById, loadPagePostById, createPage, deletePage, createPagePost, createPagePostRepost, deletePagePostRepost, addPageAdmin, removePageAdmin, uploadPageBranding, updatePageSettings, setPagePostPinned, updatePagePost, deletePagePost, loadPagePostEngagement, setPagePostReaction, addPagePostComment, updatePagePostComment, deletePagePostComment, retryPageMediaCleanup, followPage, unfollowPage, loadChannelDashboard, listPublicChannels, joinPublicChannel, leaveChannel, createChannel, deleteChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, updateChannelMessage, startMessengerPresence, stopMessengerPresence, supabase } from './backend.js';
 
@@ -41,7 +42,11 @@ async function applySession(session, eventGeneration, { skipConfirmation = false
   if (hasAppliedInitialSession && userId === lastAppliedSessionId) return;
   hasAppliedInitialSession = true;
   lastAppliedSessionId = userId;
+  const previousUserId = lastAppliedSessionId;
   runtime.session = session || null;
+  syncPushRegistration(userId, previousUserId).catch(error => {
+    console.warn('[FaceHUB] Push registration is not ready:', error.message || error);
+  });
   if (session?.user) watchIncomingCalls(); else stopWatchingIncomingCalls();
 
   if (typeof window.faceHubHandleSession === 'function') {
