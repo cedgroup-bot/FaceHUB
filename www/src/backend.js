@@ -377,9 +377,15 @@ export async function searchProfiles(searchText, limit = 20, offset = 0) {
   if (profilesResult.error) throw profilesResult.error;
   if (blocksResult.error) throw blocksResult.error;
   if (relationshipsResult.error) throw relationshipsResult.error;
+  const rawProfiles = profilesResult.data || [];
   const blockedIds = new Set((blocksResult.data || []).map(row => row.blocked_id));
-  const profiles = (profilesResult.data || []).filter(profile => !blockedIds.has(profile.id));
-  if (!profiles.length) return [];
+  const profiles = rawProfiles.filter(profile => !blockedIds.has(profile.id));
+  if (!profiles.length) {
+    const empty = [];
+    empty.hasMore = rawProfiles.length === safeLimit;
+    empty.nextOffset = safeOffset + rawProfiles.length;
+    return empty;
+  }
   const { data: mutualRows, error: mutualError } = await supabase.rpc('get_friend_mutual_counts', {
     p_target_ids: profiles.map(profile => profile.id)
   });
@@ -394,11 +400,14 @@ export async function searchProfiles(searchText, limit = 20, offset = 0) {
       direction: relation.requester_id === userId ? 'outgoing' : 'incoming'
     });
   }
-  return profiles.map(profile => ({
+  const results = profiles.map(profile => ({
     ...profile,
     mutual_count: mutualById.get(profile.id) || 0,
     relationship: relationshipByTarget.get(profile.id) || { status: 'none', direction: null }
   }));
+  results.hasMore = rawProfiles.length === safeLimit;
+  results.nextOffset = safeOffset + rawProfiles.length;
+  return results;
 }
 
 export async function loadStoryFriends() {
