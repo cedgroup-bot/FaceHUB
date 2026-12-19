@@ -1271,7 +1271,7 @@
 
     function renderPostCardHTML(p, scope) {
       if (p.isPagePost) return `
-        <article class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm fade-in space-y-2.5">
+        <article class="relative bg-white dark:bg-fh-darkCard p-3.5 shadow-sm fade-in space-y-2.5">
           <div class="flex items-center gap-2.5">
             ${p.avatar ? `<img src="${esc(p.avatar)}" alt="" class="w-10 h-10 rounded-full object-cover">` : `<div class="w-10 h-10 rounded-full flex items-center justify-center text-white" style="background:${esc(p.themeColor)}"><i class="fa-solid fa-flag"></i></div>`}
             <div class="min-w-0 flex-1"><p class="text-sm font-bold">${esc(p.pageName)}</p><p class="text-[11px] text-gray-500">${esc(p.time)} · Page</p></div>
