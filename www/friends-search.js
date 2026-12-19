@@ -3,6 +3,11 @@
   let sequence = 0;
   let debounce = null;
   let currentQuery = '';
+  let results = [];
+  let nextOffset = 0;
+  let hasMore = false;
+  let loadingMore = false;
+  const PAGE_SIZE = 30;
   const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function host() {
     const root = document.getElementById('menu-sub-friends');
@@ -22,11 +27,14 @@
     const panel = host();
     if (panel) panel.innerHTML = '<div style="background:white;border-radius:12px;padding:14px;font-size:13px">' + esc(message) + '</div>';
   }
-  function renderResults(rows, query) {
+  function renderResults(rows, query, append) {
     const panel = host();
     if (!panel || currentQuery !== query) return;
-    if (!rows.length) { showMessage('No people found. Try another full name or username.'); return; }
-    panel.innerHTML = '<div style="font-weight:800;font-size:15px;margin:0 0 9px">People on FaceHUB</div>' + rows.map(person => {
+    results = append ? results.concat(rows) : rows.slice();
+    hasMore = !!rows.hasMore;
+    nextOffset = Number(rows.nextOffset || (nextOffset + rows.length));
+    if (!results.length) { showMessage('No people found. Try another full name or username.'); return; }
+    panel.innerHTML = '<div style="font-weight:800;font-size:15px;margin:0 0 9px">People on FaceHUB</div>' + results.map(person => {
       const name = esc(person.display_name || 'FaceHUB member');
       const username = person.username ? '@' + esc(person.username) : '';
       const relation = person.relationship || { status: 'none' };
@@ -43,15 +51,13 @@
         '<div style="font-size:11px;color:#65676b">' + username + '</div>' +
         '<div style="font-size:11px;color:#65676b">' + Number(person.mutual_count || 0) + ' mutual friends</div></div>' +
         action + '</article>';
-    }).join('');
+    }).join('') + (hasMore ? '<button data-load-more style="width:100%;border:0;border-radius:9px;padding:12px;background:white;color:#0866ff;font-weight:800">' + (loadingMore ? 'Loading…' : 'Load more people') + '</button>' : '');
     panel.querySelectorAll('[data-profile]').forEach(button => button.addEventListener('click', () => window.fhFriendsProfile(button.dataset.profile)));
     panel.querySelectorAll('[data-accept]').forEach(button => button.addEventListener('click', async () => {
       button.disabled = true; button.textContent = 'Accepting…';
       try {
         await window.FaceHUB.api.respondFriendRequest(button.dataset.accept, 'confirm');
-        button.textContent = 'Friends';
-        button.style.background = '#e4e6eb'; button.style.color = '#1c1e21';
-        if (typeof window.fhFriendsRefresh === 'function') window.fhFriendsRefresh();
+        search(query);
       } catch (error) {
         button.disabled = false; button.textContent = 'Accept';
         showMessage(error && error.message ? error.message : 'Could not accept request.');
@@ -61,9 +67,7 @@
       button.disabled = true; button.textContent = 'Sending…';
       try {
         await window.FaceHUB.api.sendFriendRequest(button.dataset.add);
-        button.textContent = 'Request Sent';
-        button.style.background = '#e4e6eb'; button.style.color = '#1c1e21';
-        if (typeof window.fhFriendsRefresh === 'function') window.fhFriendsRefresh();
+        search(query);
       } catch (error) {
         button.disabled = false; button.textContent = 'Add Friend';
         const msg = error && error.message ? error.message : 'Could not send friend request.';
@@ -71,23 +75,43 @@
         else showMessage(msg);
       }
     }));
+    const more = panel.querySelector('[data-load-more]');
+    if (more) more.addEventListener('click', () => loadMore(query));
+  }
+  async function loadMore(query) {
+    if (loadingMore || !hasMore || currentQuery !== query) return;
+    loadingMore = true;
+    const panel = host();
+    const button = panel && panel.querySelector('[data-load-more]');
+    if (button) { button.disabled = true; button.textContent = 'Loading…'; }
+    try {
+      const rows = await window.FaceHUB.api.searchProfiles(query, PAGE_SIZE, nextOffset);
+      if (currentQuery !== query) return;
+      loadingMore = false;
+      renderResults(rows, query, true);
+    } catch (error) {
+      loadingMore = false;
+      if (button) { button.disabled = false; button.textContent = 'Retry loading people'; }
+      else showMessage(error && error.message ? error.message : 'Could not load more people.');
+    }
   }
   function search(value) {
     currentQuery = String(value || '').trim();
     const query = currentQuery;
     const id = ++sequence;
     clearTimeout(debounce);
+    results = []; nextOffset = 0; hasMore = false; loadingMore = false;
     if (query.length < 2) {
       const panel = document.getElementById('fhf-global-results');
       if (panel) panel.remove();
       return;
     }
-    showMessage('Searching all FaceHUB members…');
+    showMessage('Searching FaceHUB by full name or username…');
     debounce = setTimeout(async () => {
       try {
-        const rows = await window.FaceHUB.api.searchProfiles(query, 30);
+        const rows = await window.FaceHUB.api.searchProfiles(query, PAGE_SIZE, 0);
         if (id !== sequence) return;
-        renderResults(rows, query);
+        renderResults(rows, query, false);
       } catch (error) {
         if (id !== sequence) return;
         showMessage(error && error.message ? error.message : 'People search is temporarily unavailable.');
@@ -105,6 +129,11 @@
   }
   const priorRender = window.renderFriendsView;
   if (typeof priorRender === 'function') {
-    window.renderFriendsView = () => { sequence++; currentQuery = ''; const panel = document.getElementById('fhf-global-results'); if (panel) panel.remove(); priorRender(); };
+    window.renderFriendsView = () => {
+      sequence++; currentQuery = ''; results = []; nextOffset = 0; hasMore = false;
+      const panel = document.getElementById('fhf-global-results');
+      if (panel) panel.remove();
+      priorRender();
+    };
   }
 })();
