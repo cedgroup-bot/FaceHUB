@@ -221,6 +221,20 @@ begin
   ) then
     raise exception 'Original sender cannot receive the non-friend recipient reply';
   end if;
+
+  -- A third account that is not a conversation member must not see this thread.
+  perform set_config('request.jwt.claim.sub', 'b6700000-0000-4000-8000-000000000067', true);
+  if exists (
+    select 1 from public.conversations where id = new_conversation_id
+  ) then
+    raise exception 'Unrelated third account can read the non-friend direct conversation';
+  end if;
+  if exists (
+    select 1 from public.messages where conversation_id = new_conversation_id
+  ) then
+    raise exception 'Unrelated third account can read messages in the non-friend direct conversation';
+  end if;
+  perform set_config('request.jwt.claim.sub', 'a6700000-0000-4000-8000-000000000067', true);
 end;
 $test$;
 
