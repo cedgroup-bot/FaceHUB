@@ -64,6 +64,8 @@ do $test$ begin
  if exists(select 1 from public.story_custom_audience where story_id='f6660000-0000-4000-8000-000000000006') then raise exception 'Custom audience leaked to non-owner'; end if;
  if exists(select 1 from public.stories where id='77770000-0000-4000-8000-000000000007') then raise exception 'Mutual friend can view archived Story'; end if;
  if exists(select 1 from public.stories where id='88880000-0000-4000-8000-000000000008') then raise exception 'Mutual friend can view expired Story'; end if;
+ if not exists(select 1 from public.story_reactions where story_id='e5550000-0000-4000-8000-000000000005' and user_id='b2220000-0000-4000-8000-000000000002' and emoji='❤️') then raise exception 'Story reactor cannot read own persisted reaction'; end if;
+ if not exists(select 1 from public.story_replies where story_id='e5550000-0000-4000-8000-000000000005' and user_id='b2220000-0000-4000-8000-000000000002' and body='Hello') then raise exception 'Story replier cannot read own persisted reply'; end if;
 end $test$;
 update public.stories set archived_at=now() where id='e5550000-0000-4000-8000-000000000005';
 do $test$ begin
@@ -107,7 +109,8 @@ select set_config('request.jwt.claim.sub','a1110000-0000-4000-8000-000000000001'
 do $test$ begin
  if not exists(select 1 from public.stories where id='77770000-0000-4000-8000-000000000007' and user_id='a1110000-0000-4000-8000-000000000001') then raise exception 'Owner cannot retrieve explicitly archived Story'; end if;
  if not exists(select 1 from public.stories where id='88880000-0000-4000-8000-000000000008' and user_id='a1110000-0000-4000-8000-000000000001') then raise exception 'Owner cannot retrieve expired Story'; end if;
- if not exists(select 1 from public.story_replies where story_id='e5550000-0000-4000-8000-000000000005') then raise exception 'Owner cannot inspect replies'; end if;
+ if not exists(select 1 from public.story_reactions where story_id='e5550000-0000-4000-8000-000000000005' and user_id='b2220000-0000-4000-8000-000000000002') then raise exception 'Story owner cannot inspect reactions'; end if;
+ if not exists(select 1 from public.story_replies where story_id='e5550000-0000-4000-8000-000000000005' and user_id='b2220000-0000-4000-8000-000000000002') then raise exception 'Owner cannot inspect replies'; end if;
  if not exists(select 1 from public.story_views where story_id='e5550000-0000-4000-8000-000000000005') then raise exception 'Owner cannot inspect viewers'; end if;
  if not exists(select 1 from public.story_custom_audience where story_id='f6660000-0000-4000-8000-000000000006') then raise exception 'Owner cannot inspect custom audience'; end if;
 end $test$;
