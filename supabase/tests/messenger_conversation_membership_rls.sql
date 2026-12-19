@@ -25,6 +25,14 @@ begin
     raise exception 'public.messages must be enabled for Supabase Realtime';
   end if;
   if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'conversation_members'
+  ) then
+    raise exception 'public.conversation_members must be enabled for live Messenger inbox delivery';
+  end if;
+  if not exists (
     select 1 from information_schema.columns
     where table_schema = 'public' and table_name = 'messages' and column_name = 'media_type'
   ) then
@@ -171,20 +179,104 @@ begin
 end;
 $test$;
 
--- The RPC must reject an unrelated account, even if its UUID exists.
+-- Direct messages may be started with any registered account that has not blocked the sender.
+do $test$
+declare new_conversation_id uuid; member_count integer;
+begin
+  new_conversation_id := public.create_messenger_conversation(
+    array['c6700000-0000-4000-8000-000000000067'::uuid],
+    'Non-friend direct Messenger test'
+  );
+
+  select count(*) into member_count
+  from public.conversation_members
+  where conversation_id = new_conversation_id;
+
+  if member_count <> 2 then
+    raise exception 'Direct messaging a non-friend did not create both memberships';
+  end if;
+
+  if not exists (
+    select 1 from public.conversations
+    where id = new_conversation_id
+      and created_by = 'a6700000-0000-4000-8000-000000000067'
+  ) then
+    raise exception 'Non-friend direct conversation was not created by the authenticated sender';
+  end if;
+
+  -- The recipient can read the new thread and its messages under their own JWT.
+  perform set_config('request.jwt.claim.sub', 'c6700000-0000-4000-8000-000000000067', true);
+  if not exists (
+    select 1 from public.conversations where id = new_conversation_id
+  ) then
+    raise exception 'Non-friend recipient cannot read the direct conversation';
+  end if;
+  insert into public.messages (conversation_id, sender_id, body)
+  values (new_conversation_id, 'c6700000-0000-4000-8000-000000000067', 'Reply from non-friend recipient');
+  perform set_config('request.jwt.claim.sub', 'a6700000-0000-4000-8000-000000000067', true);
+  if not exists (
+    select 1 from public.messages
+    where conversation_id = new_conversation_id
+      and sender_id = 'c6700000-0000-4000-8000-000000000067'
+  ) then
+    raise exception 'Original sender cannot receive the non-friend recipient reply';
+  end if;
+
+  -- A third account that is not a conversation member must not see this thread.
+  perform set_config('request.jwt.claim.sub', 'b6700000-0000-4000-8000-000000000067', true);
+  if exists (
+    select 1 from public.conversations where id = new_conversation_id
+  ) then
+    raise exception 'Unrelated third account can read the non-friend direct conversation';
+  end if;
+  if exists (
+    select 1 from public.messages where conversation_id = new_conversation_id
+  ) then
+    raise exception 'Unrelated third account can read messages in the non-friend direct conversation';
+  end if;
+  perform set_config('request.jwt.claim.sub', 'a6700000-0000-4000-8000-000000000067', true);
+end;
+$test$;
+
+-- Group conversations retain the accepted-friend requirement.
+do $test$
+declare denied boolean := false;
+begin
+  begin
+    perform public.create_messenger_conversation(
+      array[
+        'b6700000-0000-4000-8000-000000000067'::uuid,
+        'c6700000-0000-4000-8000-000000000067'::uuid
+      ],
+      'Group with non-friend test'
+    );
+  exception when insufficient_privilege then
+    denied := true;
+  end;
+  if not denied then
+    raise exception 'Group conversation allowed a non-friend participant';
+  end if;
+end;
+$test$;
+
+-- A blocked account must still be denied, even for a direct conversation.
+insert into public.blocked_users (blocker_id, blocked_id)
+values ('a6700000-0000-4000-8000-000000000067', 'c6700000-0000-4000-8000-000000000067')
+on conflict do nothing;
+
 do $test$
 declare denied boolean := false;
 begin
   begin
     perform public.create_messenger_conversation(
       array['c6700000-0000-4000-8000-000000000067'::uuid],
-      'Must be denied'
+      'Blocked Messenger test'
     );
   exception when insufficient_privilege then
     denied := true;
   end;
   if not denied then
-    raise exception 'Conversation RPC allowed messaging a non-friend';
+    raise exception 'Conversation RPC allowed messaging a blocked account';
   end if;
 end;
 $test$;

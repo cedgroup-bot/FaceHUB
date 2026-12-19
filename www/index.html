@@ -3279,6 +3279,7 @@
     let faceHubActiveSessionId = undefined;
     let faceHubSessionGeneration = 0;
     let activeNotificationWatch = null;
+    let activeInboxWatch = null;
     let faceHubFirstRenderSignaled = false;
 
     function faceHubSignalFirstRender() {
@@ -3296,6 +3297,7 @@
       if (faceHubActiveSessionId === userId) return;
       // Stop the previous account's private subscriptions before state is reset.
       if (activeNotificationWatch) { activeNotificationWatch(); activeNotificationWatch = null; }
+      if (activeInboxWatch) { activeInboxWatch(); activeInboxWatch = null; }
       messageOpenGeneration++;
       if (activeMessageWatch) { activeMessageWatch(); activeMessageWatch = null; }
       activeChatId = null;
@@ -3418,6 +3420,14 @@
           updateBadges();
         });
       }
+      if (stillCurrent()) {
+        activeInboxWatch = window.FaceHUB.api.watchMessengerInbox(userId, conversations => {
+          if (!stillCurrent()) return;
+          faceHubLoadConversations(conversations).catch(error => {
+            console.warn('[FaceHUB] Live Messenger inbox refresh failed:', error.message || error);
+          });
+        });
+      }
       await safeLoad('Conversations', () => faceHubLoadConversations(), null);
       await safeLoad('Pages', () => window.FaceHUB.api.loadPageDashboard(), value => { state.page = value; });
       await safeLoad('Followed Pages', () => window.FaceHUB.api.loadFollowedPages(), value => { followedPages = value; });
@@ -3435,20 +3445,27 @@
     }
 
 
-    async function faceHubLoadConversations() {
+    async function faceHubLoadConversations(conversationRows = null) {
       const myId = window.FaceHUB.runtime.session?.user?.id;
       if (!myId) return;
-      const conversations = await window.FaceHUB.api.loadConversations();
+      const conversations = Array.isArray(conversationRows)
+        ? conversationRows
+        : await window.FaceHUB.api.loadConversations();
       if (window.FaceHUB.runtime.session?.user?.id !== myId) return;
+      const existingChats = new Map(state.chats.map(chat => [chat.id, chat]));
       state.chats = conversations.map(conversation => {
         const others = (conversation.members || []).filter(member => member.id !== myId);
-        return {
+        const chat = existingChats.get(conversation.id) || { messages: [], unread: 0 };
+        Object.assign(chat, {
           id: conversation.id,
           name: conversation.title || others.map(member => member.display_name).join(', ') || 'Conversation',
           avatar: others[0]?.avatar_url || DEFAULT_AVATAR,
           userId: others[0]?.id || null,
-          unread: 0, autoReply: false, messages: []
-        };
+          unread: chat.unread || 0,
+          autoReply: false,
+          messages: Array.isArray(chat.messages) ? chat.messages : []
+        });
+        return chat;
       });
       renderChatsList();
     }
