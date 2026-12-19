@@ -404,7 +404,7 @@ async function handleIncomingCall(call, uid) {
   if (active) {
     const { error: signalError } = await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
     if (signalError) { console.error('[FaceHUB] Could not signal busy incoming call:', signalError); return; }
-    const { error } = await supabase.from('call_sessions').update({ status: accept === 'missed' ? 'missed' : 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
+    const { error } = await supabase.from('call_sessions').update({ status: 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
     if (error) console.error('[FaceHUB] Could not decline busy incoming call:', error);
     return;
   }
@@ -420,7 +420,7 @@ async function handleIncomingCall(call, uid) {
     else if (accept === 'missed' || accept === 'decline') {
       const { error: signalError } = await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
       if (signalError) throw signalError;
-      const { error: updateError } = await supabase.from('call_sessions').update({ status: 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
+      const { error: updateError } = await supabase.from('call_sessions').update({ status: accept === 'missed' ? 'missed' : 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
       if (updateError) throw updateError;
     }
   } catch (error) {
