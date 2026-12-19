@@ -106,7 +106,7 @@ async function handleSignal(signal) {
   } else if (signal.signal_type === 'answer') {
     if (!active.pc || active.pc.signalingState !== 'have-local-offer') return;
     await active.pc.setRemoteDescription(signal.payload);
-    showCall('Connected');
+    showCall('Connecting…');
     for (const candidate of pendingIce) await active.pc.addIceCandidate(candidate);
     pendingIce = [];
   } else if (signal.signal_type === 'ice' && signal.payload?.candidate) {
