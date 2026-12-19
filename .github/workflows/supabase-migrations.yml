@@ -2,13 +2,13 @@ name: FaceHUB Supabase Migration Tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, integration/friends-after-messenger, feat/friends-global-name-username-search]
     paths:
       - "supabase/**"
       - "www/**"
       - ".github/workflows/supabase-migrations.yml"
   push:
-    branches: [feat/page-post-reactions-comments, feat/page-post-sharing-reposts, feat/messenger-turn-relay, integration/messenger-main-sync, integration/friends-after-messenger]
+    branches: [feat/page-post-reactions-comments, feat/page-post-sharing-reposts, feat/messenger-turn-relay, integration/messenger-main-sync, integration/friends-after-messenger, feat/friends-global-name-username-search]
     paths:
       - "supabase/**"
       - "www/**"
@@ -46,6 +46,7 @@ jobs:
           node --check www/src/backend.js
           node --check www/src/main.js
           node --check www/friends-system.js
+          node --check www/friends-search.js
           node --check www/src/calls.js
           deno check supabase/functions/page-media-cleanup/index.ts
           deno check supabase/functions/messenger-turn-credentials/index.ts
@@ -74,6 +75,14 @@ jobs:
           set -euo pipefail
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/friends_system_authorization.sql
+
+      - name: Run profile username generation and uniqueness tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/profile_username_search.sql
 
       - name: Run Messenger call signaling authorization tests
         env:
