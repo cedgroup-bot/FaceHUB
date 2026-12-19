@@ -365,7 +365,14 @@ export async function searchProfiles(searchText, limit = 20) {
     .order('display_name', { ascending: true })
     .limit(safeLimit);
   if (error) throw error;
-  return data || [];
+  const profiles = data || [];
+  if (!profiles.length) return [];
+  const { data: mutualRows, error: mutualError } = await supabase.rpc('get_friend_mutual_counts', {
+    p_target_ids: profiles.map(profile => profile.id)
+  });
+  if (mutualError) throw mutualError;
+  const mutualById = new Map((mutualRows || []).map(row => [row.target_user_id, Number(row.mutual_count || 0)]));
+  return profiles.map(profile => ({ ...profile, mutual_count: mutualById.get(profile.id) || 0 }));
 }
 
 export async function loadStoryFriends() {
