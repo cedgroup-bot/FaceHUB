@@ -198,11 +198,13 @@
           <div class="px-3 py-2.5 border-b border-gray-200 dark:border-fh-darkBorder flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0">
               <button onclick="closeChatThread()" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center"><i class="fa-solid fa-arrow-left text-sm"></i></button>
-              <img id="chat-header-avatar" src="" alt="" class="w-9 h-9 rounded-full object-cover shrink-0" />
-              <div class="min-w-0">
-                <p id="chat-header-name" class="text-sm font-bold truncate"></p>
-                <p id="chat-header-status" class="text-[11px] text-emerald-500 font-medium">Active now</p>
-              </div>
+              <button type="button" onclick="openMessengerProfile()" class="flex items-center gap-2 min-w-0 text-left rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800/60 p-1" aria-label="View this person's profile">
+                <img id="chat-header-avatar" src="" alt="" class="w-9 h-9 rounded-full object-cover shrink-0" />
+                <span class="min-w-0">
+                  <span id="chat-header-name" class="block text-sm font-bold truncate"></span>
+                  <span id="chat-header-status" class="block text-[11px] text-emerald-500 font-medium">Active now</span>
+                </span>
+              </button>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               <button onclick="startMessengerCall('audio')" title="Voice call" class="w-8 h-8 rounded-full hover:bg-blue-50 dark:hover:bg-blue-900/20 text-fh-blue flex items-center justify-center"><i class="fa-solid fa-phone text-xs"></i></button>
@@ -1628,6 +1630,13 @@
         }));
         renderChatMessages();
       } catch (error) { showToast(error.message || 'Could not load conversation'); }
+    }
+
+    async function openMessengerProfile() {
+      const chat = state.chats.find(item => item.id === activeChatId);
+      if (!chat?.userId) return showToast('Profile is unavailable for this conversation.');
+      if (typeof window.fhFriendsProfile !== 'function') return showToast('Profile viewer is unavailable.');
+      await window.fhFriendsProfile(chat.userId);
     }
 
     function closeChatThread() {
