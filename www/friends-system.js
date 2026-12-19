@@ -120,7 +120,7 @@ window.fhFriendsSort=v=>{sort=v;render();};
 window.fhFriendsViewAll=()=>{showAll=!showAll;render();};
 let showAll=false;
 window.fhFriendsRefresh=()=>{prefs.dismissed=[];save();refresh();};
-window.fhFriendsProfile=async id=>{const generation=++profileLoadGeneration;selected=null;profilePosts=[];profileLoading=true;try{const fresh=await window.FaceHUB.api.getFriendHubProfile(id);if(generation!==profileLoadGeneration)return;selected={...(person(id)||{}),...fresh};profileTab='posts';profilePosts=[];profileModal(selected);await loadProfilePosts(id,generation);}catch(e){if(generation===profileLoadGeneration)toast(e.message||'Could not open profile.');}finally{if(generation===profileLoadGeneration&&!selected)profileLoading=false;}};
+window.fhFriendsProfile=async id=>{const generation=++profileLoadGeneration;selected=null;profilePosts=[];profileLoading=true;close('fhf-profile');close('fhf-image');try{const fresh=await window.FaceHUB.api.getFriendHubProfile(id);if(generation!==profileLoadGeneration)return;selected={...(person(id)||{}),...fresh};profileTab='posts';profilePosts=[];profileModal(selected);await loadProfilePosts(id,generation);}catch(e){if(generation===profileLoadGeneration)toast(e.message||'Could not open profile.');}finally{if(generation===profileLoadGeneration&&!selected)profileLoading=false;}};
 window.fhFriendsCloseProfile=()=>{profileLoadGeneration++;selected=null;profilePosts=[];profileLoading=false;close('fhf-profile');};
 window.fhFriendsCloseImage=()=>close('fhf-image');
 window.fhFriendsSheet=sheet;window.fhFriendsCloseSheet=()=>close('fhf-sheet');
