@@ -124,6 +124,11 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/messenger_media_storage_authorization.sql
 
+      - name: Run Messenger media Storage HTTP API tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: bash supabase/tests/messenger_media_storage_http_api.sh
+
       - name: Run Channel authorization and owner protection tests
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
