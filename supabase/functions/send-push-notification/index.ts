@@ -62,9 +62,11 @@ Deno.serve(async req => {
         }
       })
     });
-    return { ok: response.ok, status: response.status, token: device.token };
+    const responseBody = await response.json().catch(() => ({}));
+    const unregistered = (responseBody?.error?.details || []).some((detail: any) => detail?.errorCode === "UNREGISTERED");
+    return { ok: response.ok, status: response.status, token: device.token, unregistered };
   }));
-  const invalidTokens = results.filter(r => !r.ok && [400, 404].includes(r.status)).map(r => r.token);
+  const invalidTokens = results.filter(r => r.unregistered).map(r => r.token);
   if (invalidTokens.length) await service.from("push_devices").delete().in("token", invalidTokens);
   return json({ sent: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length });
 });
