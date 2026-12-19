@@ -11,17 +11,17 @@ window.FaceHUB.api = { signUp, signIn, signOut: faceHubSignOut, confirmSession, 
 window.FaceHUB.api.showMessengerBubble = showMessengerBubble;
 window.FaceHUB.api.hideMessengerBubble = hideMessengerBubble;
 
-// Foreground Messenger events can create a native conversation bubble. The
-// standard FCM notification remains the fallback while the app is backgrounded
-// or terminated; Android may also suppress bubbles when the user disables them.
+// Foreground Messenger events update the same native bubble notification that
+// the Firebase service can create from data-only messages in the background.
+// Android may still show a normal notification or suppress bubbles by policy.
 window.addEventListener('facehub:push-received', event => {
   const notification = event.detail || {};
   const data = notification.data || {};
   if (data.kind !== 'message' || data.entity_type !== 'conversation' || !data.entity_id) return;
   showMessengerBubble({
     conversationId: data.entity_id,
-    title: notification.title || 'FaceHUB',
-    body: notification.body || 'New message'
+    title: notification.title || data.title || 'FaceHUB',
+    body: notification.body || data.body || 'New message'
   }).catch(error => console.warn('[FaceHUB] Could not show Messenger bubble:', error.message || error));
 });
 
