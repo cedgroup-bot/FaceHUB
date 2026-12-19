@@ -783,6 +783,47 @@ export async function loadMessages(conversationId, limit = 100) {
   }));
 }
 
+
+export function watchConversationMessages(conversationId, onMessages) {
+  if (!conversationId || typeof onMessages !== 'function') return () => {};
+  let active = true;
+  let refreshGeneration = 0;
+
+  const refresh = async () => {
+    const generation = ++refreshGeneration;
+    try {
+      const messages = await loadMessages(conversationId);
+      if (active && generation === refreshGeneration) onMessages(messages);
+    } catch (error) {
+      if (active) console.warn('[FaceHUB] Could not refresh Messenger messages:', error.message || error);
+    }
+  };
+
+  const channel = supabase.channel('facehub:conversation-messages:' + conversationId)
+    .on('postgres_changes', {
+      event: 'INSERT',
+      schema: 'public',
+      table: 'messages',
+      filter: 'conversation_id=eq.' + conversationId
+    }, () => { refresh(); })
+    .subscribe(status => {
+      if (status === 'SUBSCRIBED') {
+        // Reconcile messages sent before the Realtime channel finished joining.
+        refresh();
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        console.warn('[FaceHUB] Messenger message channel status:', status);
+      }
+    });
+
+  return () => {
+    active = false;
+    refreshGeneration++;
+    supabase.removeChannel(channel).catch(error => {
+      console.warn('[FaceHUB] Could not close Messenger message channel:', error.message || error);
+    });
+  };
+}
+
 async function awardAffinitySafely(friendId, eventType, sourceId) {
   if (!friendId || !sourceId) return;
   try {
