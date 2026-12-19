@@ -1137,7 +1137,7 @@
           '<div class="min-w-0"><h3 class="text-sm font-extrabold">On This Day</h3><p class="text-[11px] text-gray-500 dark:text-gray-400">Your posts from past six-month and yearly anniversaries</p></div></div>' +
           faceHubMemories.map(memory => '<div class="space-y-1"><p class="text-[11px] font-semibold text-blue-700 dark:text-blue-300"><i class="fa-solid fa-calendar-day mr-1"></i>' +
             esc(memory.memoryAgeLabel || 'A memory from the past') + '</p>' +
-            renderPostCardHTML({...memory, isOwn:true}, 'memory') + '</div>').join('') +
+            renderPostCardHTML({...memory, isOwn:true, isMemory:true}, 'memory') + '</div>').join('') +
           '</section>'
         : '';
       if (!filtered.length) {
