@@ -943,16 +943,19 @@
       const ordered=[...groups.values()].sort((a,b)=>Number(a.every(x=>fhViewed.has(x.id)))-Number(b.every(x=>fhViewed.has(x.id))));
       const me=fhMe();
       storyDisplayList=ordered.flat();
-      const memory=faceHubMemories[0];
-      if(memory){
+      faceHubMemories.forEach(memory=>{
         storyDisplayList.push({
           id:'memory-'+memory.id, userId:me.id, author:me.author, avatar:me.avatar,
           createdAt:memory.createdAt, expiresAt:Date.now()+86400000,
-          media:memory.media||{type:'text'}, text:memory.text||'A memory from this day',
+          media:memory.media?.url
+            ? {type:memory.media.type==='video'?'video':'image',url:memory.media.url}
+            : {type:'text'},
+          text:memory.text||'A memory from this day',
           caption:memory.text||'', background:fhGradients[0],
           memoryAgeLabel:memory.memoryAgeLabel, isMemory:true
         });
-      }
+      });
+      const memory=faceHubMemories[0];
       const create='<button onclick="openStoryCreator()" class="fh-story-card bg-white dark:bg-gray-800 text-gray-900 dark:text-white"><div class="h-[126px] overflow-hidden"><img class="w-full h-full object-cover" src="'+esc(me.avatar)+'"></div><div class="absolute left-0 right-0 bottom-0 h-[55px] bg-white dark:bg-gray-800 flex items-end justify-center pb-2"><b class="text-[11px]">Create story</b></div><span class="absolute left-1/2 -translate-x-1/2 top-[112px] w-8 h-8 rounded-full bg-blue-600 border-4 border-white dark:border-gray-800 text-white flex items-center justify-center">+</span></button>';
       const cards=ordered.map(group=>{const x=group[0],viewed=group.every(y=>fhViewed.has(y.id)),m=x.media||{},bg=m.type==='text'?(x.background||fhGradients[0]):'';
         const preview=bg?'<div class="w-full h-full flex items-center justify-center p-2 text-center text-white text-xs font-bold" style="background:'+bg+'">'+esc(x.text||'')+'</div>':(m.type==='video'?'<div class="w-full h-full bg-gray-800 flex items-center justify-center"><i class="fa-solid fa-play text-white"></i></div>':'<img class="cover" src="'+(m.url||'')+'" loading="lazy">');
@@ -962,7 +965,7 @@
       const memoryPreview=memory?.media?.url
         ? '<img class="cover" src="'+esc(memory.media.url)+'" loading="lazy">'
         : '<div class="w-full h-full flex items-center justify-center bg-gradient-to-br from-blue-600 to-violet-700 text-white"><i class="fa-solid fa-clock-rotate-left text-3xl"></i></div>';
-      const memoryCard=memory?'<button type="button" onclick="openMemoryStory()" class="fh-story-card"><div class="w-full h-full">'+memoryPreview+'</div><div class="shade"></div><span class="absolute top-2 left-2 w-8 h-8 rounded-full bg-white text-blue-600 flex items-center justify-center shadow"><i class="fa-solid fa-clock-rotate-left"></i></span><span class="name">Memories</span></button>':'';
+      const memoryCard=memory?'<button type="button" onclick="openMemoryStory()" class="fh-story-card"><div class="w-full h-full">'+memoryPreview+'</div><div class="shade"></div><span class="absolute top-2 left-2 w-8 h-8 rounded-full bg-white text-blue-600 flex items-center justify-center shadow"><i class="fa-solid fa-clock-rotate-left"></i></span><span class="name">Memories'+(faceHubMemories.length>1?' ('+faceHubMemories.length+')':'')+'</span></button>':'';
       strip.innerHTML=create+memoryCard+cards;
     }
     function openMemoryStory(){
@@ -1238,17 +1241,17 @@
               </div>
             </div>
             <div class="flex items-center gap-1">
-              ${!p.isPageRepost ? `<button onclick="toggleBookmark('feed','${p.id}')" title="Save" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center ${p.bookmarked ? 'text-purple-500' : 'text-gray-400'}">
+              ${!p.isMemory && !p.isPageRepost ? `<button onclick="toggleBookmark('feed','${p.id}')" title="Save" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center justify-center ${p.bookmarked ? 'text-purple-500' : 'text-gray-400'}">
                 <i class="${p.bookmarked ? 'fa-solid' : 'fa-regular'} fa-bookmark text-xs"></i>
               </button>` : ''}
               ${p.isPageRepost && p.isOwn ? `<button onclick="removePagePostRepost('${p.id}')" title="Remove repost" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
-              ${p.isOwn && !p.isPageRepost ? `<button onclick="deleteFeedPost('${p.id}')" title="Delete" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
+              ${p.isOwn && !p.isMemory && !p.isPageRepost ? `<button onclick="deleteFeedPost('${p.id}')" title="Delete" class="w-8 h-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
             </div>
           </div>
           ${p.text ? `<p class="text-sm whitespace-pre-line">${esc(p.text)}</p>` : ''}
           ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
           ${quoteBlock}
-          ${p.isPageRepost ? `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500">
+          ${p.isMemory ? `<div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500"><i class="fa-solid fa-clock-rotate-left mr-1"></i>Memory from ${esc(p.memoryAgeLabel||'the past')} · Original post unchanged</div>` : p.isPageRepost ? `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500">
             <button onclick="openSharedPagePost('${p.sourcePostId}')" class="flex-1 py-1.5 font-semibold text-fh-blue"><i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Open original Page post</button>
             <span class="text-[10px]">${esc(p.repostOf.author)}</span>
           </div>` : `<div class="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-fh-darkBorder text-xs text-gray-500 dark:text-gray-400">
