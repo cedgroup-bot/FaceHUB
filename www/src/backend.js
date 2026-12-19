@@ -596,9 +596,10 @@ export async function deleteStory(storyId) {
     .select('id, user_id, media_path').eq('id', storyId).eq('user_id', user.id).maybeSingle();
   if (findError) throw new Error(`Could not verify story ownership: ${findError.message}`);
   if (!story) throw new Error('Story not found or you do not own it.');
-  const { error: deleteError } = await supabase.from('stories').delete()
-    .eq('id', story.id).eq('user_id', user.id);
+  const { data: deletedStory, error: deleteError } = await supabase.from('stories').delete()
+    .eq('id', story.id).eq('user_id', user.id).select('id').maybeSingle();
   if (deleteError) throw new Error(`Could not delete story: ${deleteError.message}`);
+  if (!deletedStory) throw new Error('Story was not deleted because ownership could not be confirmed.');
   if (story.media_path) {
     const { error: storageError } = await supabase.storage.from('facehub-media').remove([story.media_path]);
     if (storageError) console.warn('[FaceHUB] Story deleted but media cleanup failed:', storageError.message);
@@ -1360,9 +1361,10 @@ export async function deletePost(postId) {
     .select('storage_path').eq('post_id', post.id).eq('owner_id', user.id);
   if (mediaError) throw mediaError;
 
-  const { error: deleteError } = await supabase.from('posts').delete()
-    .eq('id', post.id).eq('author_id', user.id);
+  const { data: deletedPost, error: deleteError } = await supabase.from('posts').delete()
+    .eq('id', post.id).eq('author_id', user.id).select('id').maybeSingle();
   if (deleteError) throw deleteError;
+  if (!deletedPost) throw new Error('Post was not deleted because ownership could not be confirmed.');
 
   const paths = (media || []).map(item => item.storage_path).filter(Boolean);
   if (paths.length) {
