@@ -137,6 +137,13 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
   if (followsError) throw followsError;
   const profileById = new Map((profiles || []).map(profile => [profile.id, profile]));
   const followingIds = new Set((follows || []).map(row => row.following_id));
+  const feedPostIds = (posts || []).map(post => post.id);
+  const { data: repostRows, error: repostRowsError } = feedPostIds.length
+    ? await supabase.from('post_reposts').select('source_post_id').in('source_post_id', feedPostIds)
+    : { data: [], error: null };
+  if (repostRowsError) throw repostRowsError;
+  const feedRepostCounts = new Map();
+  for (const row of repostRows || []) feedRepostCounts.set(row.source_post_id, (feedRepostCounts.get(row.source_post_id) || 0) + 1);
 
   const regularPosts = await Promise.all((posts || []).map(async post => {
     const author = profileById.get(post.author_id);
@@ -160,9 +167,9 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       likes: reactions.length,
       liked: reactions.some(reaction => reaction.user_id === currentUserId),
       shares: 0,
-      reposts: 0,
+      reposts: feedRepostCounts.get(post.id) || 0,
       bookmarked: (post.bookmarks || []).some(bookmark => bookmark.user_id === currentUserId),
-      isOwn: false,
+      isOwn: post.author_id === currentUserId,
       comments: post.comments || [],
       visibility: post.visibility,
       authorId: post.author_id,
