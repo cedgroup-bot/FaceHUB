@@ -148,7 +148,7 @@
             <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 px-3 py-1.5 rounded-xl hover:bg-emerald-50 dark:hover:bg-emerald-900/20 cursor-pointer transition">
               <i class="fa-solid fa-photo-film"></i>
               <span>Photo / Video</span>
-              <input id="feed-media-input" type="file" accept="image/*,video/*" class="hidden" onchange="handleComposerMedia(event)" />
+              <input id="feed-media-input" type="file" accept="image/jpeg,image/png,image/webp,image/avif,video/mp4,video/webm,video/quicktime,.jpg,.jpeg,.png,.webp,.avif,.mp4,.webm,.mov" class="hidden" onchange="handleComposerMedia(event)" />
             </label>
             <button id="feed-publish-btn" type="button" onclick="publishFeedPost()" class="px-5 py-1.5 rounded-xl bg-fh-blue text-white text-xs font-bold shadow hover:bg-blue-600 transition">Post</button>
           </div>
@@ -1093,7 +1093,18 @@
         function handleComposerMedia(event) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
-      const type = file.type.startsWith('video/') ? 'video' : 'image';
+      const supportedMime = new Set(['image/jpeg','image/png','image/webp','image/avif','video/mp4','video/webm','video/quicktime']);
+      const extension = String(file.name || '').split('.').pop().toLowerCase();
+      const supportedExtension = new Set(['jpg','jpeg','png','webp','avif','mp4','webm','mov']);
+      if (!supportedMime.has(String(file.type || '').toLowerCase()) && !supportedExtension.has(extension)) {
+        event.target.value = '';
+        return showToast('Unsupported format. Use JPG, PNG, WebP, AVIF, MP4, WebM, or MOV.');
+      }
+      if (file.size > 100 * 1024 * 1024) {
+        event.target.value = '';
+        return showToast('Feed photos and videos must be 100 MB or smaller.');
+      }
+      const type = String(file.type || '').startsWith('video/') || ['mp4','webm','mov'].includes(extension) ? 'video' : 'image';
       const url = URL.createObjectURL(file);
       pendingFeedMedia = { type, url };
       pendingFeedFile = file;
