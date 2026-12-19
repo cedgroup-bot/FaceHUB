@@ -1629,13 +1629,13 @@
         return;
       }
       box.innerHTML = filtered.map(c => {
-        const last = c.messages[c.messages.length - 1];
+        const activeLast = activeChatId === c.id ? c.messages[c.messages.length - 1] : null;
         const summary = c.lastMessage;
-        const preview = last
-          ? (last.media ? `[${last.media.type}] ` : '') + (last.text || '')
+        const preview = activeLast
+          ? (activeLast.media ? `[${activeLast.media.type}] ` : '') + (activeLast.text || '')
           : summary ? (summary.media_type ? `[${summary.media_type}] ` : '') + (summary.body || (summary.media_type ? 'Attachment' : 'Message'))
           : 'No messages yet';
-        const previewTime = last?.time || (summary?.created_at ? new Date(summary.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+        const previewTime = activeLast?.time || (summary?.created_at ? new Date(summary.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
         return `
           <div onclick="openChatThread('${c.id}')" class="px-3.5 py-3 flex items-center gap-3 hover:bg-gray-50 dark:hover:bg-gray-800/60 cursor-pointer">
             <img src="${c.avatar || DEFAULT_AVATAR}" class="w-12 h-12 rounded-full object-cover shrink-0" />
@@ -1646,7 +1646,7 @@
               </div>
               <div class="flex items-center gap-2"><p class="text-xs text-gray-500 dark:text-gray-400 truncate flex-1">${esc(preview)}</p>${c.unread > 0 ? `<span class="min-w-5 h-5 px-1 rounded-full bg-fh-blue text-white text-[10px] font-bold flex items-center justify-center">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</div>
             </div>
-            ${c.unread ? `<span class="min-w-[18px] h-[18px] px-1 rounded-full bg-fh-blue text-white text-[10px] font-bold flex items-center justify-center">${c.unread}</span>` : ''}
+
           </div>`;
       }).join('');
     }
