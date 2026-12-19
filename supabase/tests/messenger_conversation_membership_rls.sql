@@ -8,6 +8,12 @@ values
   ('c6700000-0000-4000-8000-000000000067', 'authenticated', 'authenticated', 'messenger-outsider-67@example.invalid', '', now(), now(), now())
 on conflict (id) do nothing;
 
+-- Seed one accepted friendship for the atomic conversation RPC test.
+insert into public.friend_requests (requester_id, recipient_id, status)
+values
+  ('a6700000-0000-4000-8000-000000000067', 'b6700000-0000-4000-8000-000000000067', 'accepted')
+on conflict do nothing;
+
 do $test$
 begin
   if not exists (
@@ -162,6 +168,24 @@ begin
     if affected <> 0 then
       raise exception 'Creator deleted a conversation that already has messages';
     end if;
+  end if;
+end;
+$test$;
+
+-- The RPC must reject an unrelated account, even if its UUID exists.
+do $test$
+declare denied boolean := false;
+begin
+  begin
+    perform public.create_messenger_conversation(
+      array['c6700000-0000-4000-8000-000000000067'::uuid],
+      'Must be denied'
+    );
+  exception when insufficient_privilege then
+    denied := true;
+  end;
+  if not denied then
+    raise exception 'Conversation RPC allowed messaging a non-friend';
   end if;
 end;
 $test$;
