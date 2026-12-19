@@ -33,21 +33,21 @@ for (const name of required) {
   }
 }
 const lifecycle = [
-  ['foreground app resume', /isActive\\s*\\?\\s*startMessengerPresence\\(userId\\)/],
-  ['background app pause', /:\\s*stopMessengerPresence\\(\\)/],
-  ['browser visibility lifecycle', /document\\.addEventListener\\('visibilitychange'/],
-  ['network recovery retry', /window\\.addEventListener\\('online'/],
-  ['push registration retry', /syncPushRegistration\\(userId\\)/]
+  ['foreground app resume', /isActive\s*\?\s*startMessengerPresence\(userId\)/],
+  ['background app pause', /:\s*stopMessengerPresence\(\)/],
+  ['browser visibility lifecycle', /document\.addEventListener\('visibilitychange'/],
+  ['network recovery retry', /window\.addEventListener\('online'/],
+  ['push registration retry', /syncPushRegistration\(userId\)/]
 ];
 for (const [label, pattern] of lifecycle) {
   if (!pattern.test(main)) throw new Error('Missing presence/push lifecycle handling: ' + label);
 }
 
 const push = readFileSync('supabase/functions/send-push-notification/index.ts', 'utf8');
-if (!/notification:\\s*\\{\\s*title,\\s*body\\s*\\}/.test(push)) {
+if (!/notification:\s*\{\s*title,\s*body\s*\}/.test(push)) {
   throw new Error('FCM notification payload must include an OS-visible notification for background delivery');
 }
-if (!/channel_id:\\s*notification\\.kind\\s*===\\s*["']call["']\\s*\\?\\s*["']facehub_calls["']/.test(push)) {
+if (!/channel_id:\s*notification\.kind\s*===\s*["']call["']\s*\?\s*["']facehub_calls["']/.test(push)) {
   throw new Error('Incoming calls are not routed to the dedicated Android call notification channel');
 }
 console.log('Messenger API audit passed: ' + required.join(', '));
