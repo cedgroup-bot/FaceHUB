@@ -277,6 +277,8 @@ jobs:
           JAVA_DIR="android/app/src/main/java/com/facehub/app"
           mkdir -p "$JAVA_DIR"
           cp native-android/src/main/java/com/facehub/app/ChatBubblePlugin.java "$JAVA_DIR/ChatBubblePlugin.java"
+          mkdir -p android/app/src/main/res/drawable
+          cp native-android/src/main/res/drawable/ic_stat_facehub.xml android/app/src/main/res/drawable/ic_stat_facehub.xml
           node <<'NODE'
           const fs = require('fs');
           const file = 'android/app/src/main/AndroidManifest.xml';
