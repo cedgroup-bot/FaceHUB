@@ -12,12 +12,10 @@ async function installListeners() {
   await PushNotifications.addListener('registration', async token => {
     currentToken = token.value;
     if (!activeUserId || !currentToken) return;
-    const { error } = await supabase.from('push_devices').upsert({
-      user_id: activeUserId,
-      token: currentToken,
-      platform: Capacitor.getPlatform(),
-      last_seen_at: new Date().toISOString()
-    }, { onConflict: 'token' });
+    const { error } = await supabase.rpc('register_push_device', {
+      p_token: currentToken,
+      p_platform: Capacitor.getPlatform()
+    });
     if (error) console.warn('[FaceHUB] Push token registration failed:', error.message);
   });
   await PushNotifications.addListener('registrationError', error => {
@@ -33,16 +31,8 @@ async function installListeners() {
 
 export async function syncPushRegistration(userId, previousUserId = null) {
   if (!Capacitor.isNativePlatform()) return false;
-  if (previousUserId && previousUserId !== userId && currentToken) {
-    await supabase.from('push_devices').delete().eq('token', currentToken).eq('user_id', previousUserId);
-  }
   activeUserId = userId || null;
-  if (!activeUserId) {
-    if (currentToken && previousUserId) {
-      await supabase.from('push_devices').delete().eq('token', currentToken).eq('user_id', previousUserId);
-    }
-    return false;
-  }
+  if (!activeUserId) return false;
   await installListeners();
   if (Capacitor.getPlatform() === 'android') {
     await PushNotifications.createChannel({
@@ -58,4 +48,11 @@ export async function syncPushRegistration(userId, previousUserId = null) {
   if (permission.receive !== 'granted') return false;
   await PushNotifications.register();
   return true;
+}
+
+export async function unregisterCurrentPushDevice() {
+  if (!Capacitor.isNativePlatform() || !currentToken) return;
+  const { error } = await supabase.rpc('unregister_push_device', { p_token: currentToken });
+  if (error) throw error;
+  activeUserId = null;
 }
