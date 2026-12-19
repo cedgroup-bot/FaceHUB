@@ -1751,20 +1751,14 @@
     }
 
     async function startMessengerCall(type) {
-      const chat = state.chats.find(c => c.id === activeChatId);
-      if (!chat) return showToast('Open a conversation before calling.');
-      const currentId = window.FaceHUB?.runtime?.session?.user?.id;
-      const members = Array.isArray(chat.members) ? chat.members : [];
-      // userId is the direct-chat fallback for older in-memory chat objects;
-      // the full membership list remains authoritative for group detection.
-      const others = members.filter(member => member?.id && member.id !== currentId);
-      const otherId = others.length === 1 ? others[0].id
-        : (members.length === 0 && chat.userId && chat.userId !== currentId ? chat.userId : null);
-      if (!otherId || others.length > 1) {
-        return showToast('Voice and video calls are available in one-to-one conversations only.');
-      }
-      try { await window.FaceHUB.calls.startCall(activeChatId, otherId, type); }
-      catch (error) { showToast(error.message || 'Could not start call.'); }
+      if (!activeChatId) return showToast('Open a conversation before calling.');
+      try {
+        // Re-read membership under the signed-in user's RLS rather than trusting
+        // potentially stale in-memory inbox data when classifying direct vs group chats.
+        const otherId = await window.FaceHUB.api.getConversationCallTarget(activeChatId);
+        if (!otherId) return showToast('Voice and video calls are available in one-to-one conversations only.');
+        await window.FaceHUB.calls.startCall(activeChatId, otherId, type);
+      } catch (error) { showToast(error.message || 'Could not start call.'); }
     }
 
     async function sendChatMessage() {
