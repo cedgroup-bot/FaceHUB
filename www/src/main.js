@@ -22,11 +22,36 @@ function dispatchFaceHubUrl(url) {
 }
 App.addListener('appUrlOpen', event => dispatchFaceHubUrl(event.url));
 App.addListener('appStateChange', ({ isActive }) => {
+  const userId = runtime.session?.user?.id;
+  if (userId) {
+    const presenceTask = isActive
+      ? startMessengerPresence(userId)
+      : stopMessengerPresence();
+    Promise.resolve(presenceTask).catch(error => {
+      console.warn('[FaceHUB] Messenger presence lifecycle update failed:', error.message || error);
+    });
+  }
   if (isActive && runtime.session?.user) {
+    // Re-sync the device token when the app returns. This repairs transient
+    // registration/network failures without waiting for a fresh login.
+    syncPushRegistration(runtime.session.user.id).catch(error => {
+      console.warn('[FaceHUB] Push registration retry deferred:', error.message || error);
+    });
     retryPageMediaCleanup().catch(error => {
       console.warn('[FaceHUB] Page media cleanup retry deferred:', error.message);
     });
   }
+});
+
+document.addEventListener('visibilitychange', () => {
+  const userId = runtime.session?.user?.id;
+  if (!userId) return;
+  const task = document.visibilityState === 'visible'
+    ? startMessengerPresence(userId)
+    : stopMessengerPresence();
+  Promise.resolve(task).catch(error => {
+    console.warn('[FaceHUB] Messenger tab presence update failed:', error.message || error);
+  });
 });
 App.getLaunchUrl().then(result => dispatchFaceHubUrl(result?.url)).catch(error => {
   console.warn('[FaceHUB] Could not read launch URL:', error);
