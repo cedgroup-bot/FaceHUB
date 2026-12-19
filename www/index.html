@@ -278,6 +278,11 @@
               <p class="font-bold text-sm">Saved</p>
               <p class="text-[11px] text-gray-500 dark:text-gray-400">Bookmarked items</p>
             </button>
+            <button onclick="openMenuSub('story-archive')" class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm border border-gray-100 dark:border-fh-darkBorder text-left hover:opacity-90 transition">
+              <div class="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-2"><i class="fa-solid fa-clock-rotate-left text-lg"></i></div>
+              <p class="font-bold text-sm">Story Archive</p>
+              <p class="text-[11px] text-gray-500 dark:text-gray-400">Your expired and archived Stories</p>
+            </button>
           </div>
 
           <!-- Storage & App Section -->
@@ -333,6 +338,7 @@
         <!-- SUB: CHANNEL VIEW -->
         <div id="menu-sub-channel" class="hidden min-h-full bg-gray-100 dark:bg-fh-darkBg pb-20"></div>
         <div id="menu-sub-friends" class="hidden min-h-full pb-20"></div>
+        <div id="menu-sub-story-archive" class="hidden min-h-full bg-gray-100 dark:bg-fh-darkBg pb-20"></div>
       </section>
     </main>
 
@@ -1082,8 +1088,8 @@
     function storyPointerCancel(){clearTimeout(storyHoldTimer);}
     function toggleStoryPause(){storyPaused=!storyPaused;const v=document.getElementById('fh-story-video');if(v){storyPaused?v.pause():v.play().catch(()=>{});}else if(storyPaused)clearTimeout(storyTimeout);else storyTimeout=setTimeout(nextStory,storyRemaining);document.getElementById('story-pause-icon').className=storyPaused?'fa-solid fa-play':'fa-solid fa-pause';}
     function toggleStoryMute(){const v=document.getElementById('fh-story-video');if(!v)return;v.muted=!v.muted;if(!v.muted)v.play().catch(()=>{});document.getElementById('story-mute-icon').className=v.muted?'fa-solid fa-volume-xmark':'fa-solid fa-volume-high';document.getElementById('story-mute-btn').title=v.muted?'Tap to turn video sound on':'Tap to mute video';}
-    async function reactToStory(emoji){const x=fhCurrentStory();if(!x)return;if(x.isMemory){showToast('Memories are read-only.');return;}try{if(x.isRemote){await window.FaceHUB.api.reactToStory(x.id,emoji);}else{x.reactions=x.reactions||[];x.reactions.push({emoji,from:fhMe().author,at:Date.now()});fhSaveStories();}const b=document.createElement('span');b.className='fh-burst';b.textContent=emoji;document.getElementById('story-viewer-media').appendChild(b);setTimeout(()=>b.remove(),900);}catch(e){showToast(e?.message||'Could not send reaction.');}}
-    async function sendStoryReply(){const input=document.getElementById('story-reply-input'),msg=input.value.trim();if(!msg)return;const x=fhCurrentStory();if(!x)return;if(x.isMemory){showToast('Memories are read-only.');return;}try{if(x.isRemote){await window.FaceHUB.api.replyToStory(x.id,msg);}else{x.replies=x.replies||[];x.replies.push({text:msg,from:fhMe().author,at:Date.now()});fhSaveStories();}input.value='';showToast(x.isRemote?'Reply sent.':'Reply saved on this device.');}catch(e){showToast(e?.message||'Could not send story reply.');}}
+    async function reactToStory(emoji){const x=fhCurrentStory();if(!x)return;if(x.isMemory){showToast('Memories are read-only.');return;}if(!x.isRemote){showToast('This legacy Story is stored only on this device and cannot accept a synced reaction.');return;}try{await window.FaceHUB.api.reactToStory(x.id,emoji);const b=document.createElement('span');b.className='fh-burst';b.textContent=emoji;document.getElementById('story-viewer-media').appendChild(b);setTimeout(()=>b.remove(),900);}catch(e){showToast(e?.message||'Could not send reaction.');}}
+    async function sendStoryReply(){const input=document.getElementById('story-reply-input'),msg=input.value.trim();if(!msg)return;const x=fhCurrentStory();if(!x)return;if(x.isMemory){showToast('Memories are read-only.');return;}if(!x.isRemote){showToast('This legacy Story is stored only on this device and cannot accept a synced reply.');return;}try{await window.FaceHUB.api.replyToStory(x.id,msg);input.value='';showToast('Reply sent.');}catch(e){showToast(e?.message||'Could not send story reply.');}}
     async function showStoryViewers(){const x=fhCurrentStory();if(!x)return;const list=document.getElementById('story-viewers-list');list.innerHTML='<p class="text-gray-500">Loading…</p>';document.getElementById('story-viewers-sheet').classList.remove('hidden');try{const engagement=x.isRemote?await window.FaceHUB.api.loadStoryEngagement(x.id):{views:x.views||[]};const views=engagement.views||[];document.getElementById('story-viewer-count').textContent=views.length;list.innerHTML=views.length?views.map(v=>'<div class="py-2">'+esc(v.name||'FaceHUB member')+'</div>').join(''):'<p class="text-gray-500">No viewers yet.</p>';}catch(e){list.innerHTML='<p class="text-red-500">'+esc(e?.message||'Could not load viewers.')+'</p>';}}
     function storyOverflow(){document.getElementById('story-overflow-sheet').classList.remove('hidden');}
     async function deleteCurrentStory(){
@@ -1927,7 +1933,7 @@
 
     function backToMenuHome() {
       closeFriendsOverlays();
-      ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends','menu-sub-story-archive'].forEach(id => document.getElementById(id).classList.add('hidden'));
       document.getElementById('menu-home').classList.remove('hidden');
     }
 
@@ -1935,13 +1941,47 @@
       if (sub !== 'friends') closeFriendsOverlays();
       if (activeTab !== 'menu') switchTab('menu');
       document.getElementById('menu-home').classList.add('hidden');
-      ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends','menu-sub-story-archive'].forEach(id => document.getElementById(id).classList.add('hidden'));
       document.getElementById(`menu-sub-${sub}`).classList.remove('hidden');
       if (sub === 'profile') { if (opt) profileTab = opt; renderProfileView(); }
       if (sub === 'notif') renderNotifView();
       if (sub === 'friends') renderFriendsView();
+      if (sub === 'story-archive') loadAndRenderStoryArchive();
       if (sub === 'page') { renderPageView(); refreshPageDashboard().catch(error => showToast(error.message || 'Pages are not ready yet')); }
       if (sub === 'channel') { renderChannelView(); refreshChannelDashboard().catch(error => showToast(error.message || 'Channels are not ready yet')); }
+    }
+
+    let storyArchiveRequest = 0;
+    async function loadAndRenderStoryArchive() {
+      const target = document.getElementById('menu-sub-story-archive');
+      const request = ++storyArchiveRequest;
+      const userId = window.FaceHUB?.runtime?.session?.user?.id;
+      target.innerHTML = subHeader('Story Archive') + '<div class="p-5 text-center text-sm text-gray-500">Loading your archived Stories…</div>';
+      if (!userId) {
+        target.innerHTML = subHeader('Story Archive') + '<div class="p-5 text-center text-sm text-gray-500">Sign in to view your Story Archive.</div>';
+        return;
+      }
+      try {
+        const stories = await window.FaceHUB.api.loadStoryArchive();
+        if (request !== storyArchiveRequest || userId !== window.FaceHUB?.runtime?.session?.user?.id) return;
+        const cards = (stories || []).map(story => {
+          const date = new Date(story.archivedAt || story.expiresAt || story.createdAt);
+          const media = story.media?.url || story.media?.storagePath
+            ? renderMediaWithDataSaver('story-archive-' + story.id, story.media, 'w-full max-h-72 object-contain bg-black')
+            : story.text
+              ? '<div class="min-h-36 p-5 flex items-center justify-center text-white text-xl font-bold text-center" style="background:' + esc(story.background || 'linear-gradient(135deg,#1877f2,#6d28d9)') + '">' + esc(story.text) + '</div>'
+              : '<div class="p-8 text-center text-xs text-gray-500">No media attached</div>';
+          return '<article class="overflow-hidden rounded-2xl bg-white dark:bg-fh-darkCard border border-gray-100 dark:border-fh-darkBorder shadow-sm">' +
+            media + '<div class="p-3"><p class="text-sm font-semibold">' + esc(story.caption || story.text || 'Story') + '</p>' +
+            '<p class="mt-1 text-[11px] text-gray-500">Archived ' + esc(Number.isNaN(date.getTime()) ? 'previously' : date.toLocaleString()) + '</p></div></article>';
+        }).join('');
+        target.innerHTML = subHeader('Story Archive', '<button onclick="loadAndRenderStoryArchive()" class="text-xs font-semibold text-fh-blue">Refresh</button>') +
+          (cards ? '<div class="p-3 grid grid-cols-1 gap-3">' + cards + '</div>' : '<div class="p-8 text-center text-sm text-gray-500">No archived Stories yet. Stories remain here after they expire or you archive them.</div>');
+      } catch (error) {
+        if (request !== storyArchiveRequest) return;
+        target.innerHTML = subHeader('Story Archive', '<button onclick="loadAndRenderStoryArchive()" class="text-xs font-semibold text-fh-blue">Retry</button>') +
+          '<div class="p-5 text-center text-sm text-red-500">' + esc(error?.message || 'Could not load your Story Archive.') + '</div>';
+      }
     }
 
     function subHeader(title, rightHtml = '') {
@@ -2565,7 +2605,7 @@
         currentPublicPage = page;
         if (activeTab !== 'menu') switchTab('menu');
         document.getElementById('menu-home').classList.add('hidden');
-        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends'].forEach(key => document.getElementById(key).classList.add('hidden'));
+        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends','menu-sub-story-archive'].forEach(key => document.getElementById(key).classList.add('hidden'));
         const view = document.getElementById('menu-sub-page');
         view.classList.remove('hidden');
         renderPublicPageView();
@@ -2791,7 +2831,7 @@
         currentSharedPagePost = post;
         if (activeTab !== 'menu') switchTab('menu');
         document.getElementById('menu-home').classList.add('hidden');
-        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends'].forEach(key => document.getElementById(key).classList.add('hidden'));
+        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends','menu-sub-story-archive'].forEach(key => document.getElementById(key).classList.add('hidden'));
         const view = document.getElementById('menu-sub-page');
         view.classList.remove('hidden');
         const media = post.media ? renderMediaWithDataSaver(post.id, post.media) : '';
@@ -2817,7 +2857,7 @@
             sessionUserId !== (window.FaceHUB.runtime.session?.user?.id || null)) return;
         if (activeTab !== 'menu') switchTab('menu');
         document.getElementById('menu-home').classList.add('hidden');
-        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends'].forEach(key => document.getElementById(key).classList.add('hidden'));
+        ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends','menu-sub-story-archive'].forEach(key => document.getElementById(key).classList.add('hidden'));
         const view = document.getElementById('menu-sub-page'); view.classList.remove('hidden');
         view.innerHTML = `
           <div class="p-3 border-b border-gray-200 dark:border-fh-darkBorder"><button onclick="openMenuSub('page')" class="text-fh-blue text-xs font-bold"><i class="fa-solid fa-arrow-left mr-2"></i>Back to Pages</button></div>
