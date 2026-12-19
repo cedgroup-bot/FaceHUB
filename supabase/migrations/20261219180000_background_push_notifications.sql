@@ -30,6 +30,43 @@ values (true, encode(extensions.gen_random_bytes(32), 'hex'))
 on conflict (singleton) do nothing;
 revoke all on private.push_webhook_config from public, anon, authenticated;
 
+create or replace function public.register_push_device(p_token text, p_platform text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+set row_security = off
+as $
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_token is null or length(p_token) < 20 or length(p_token) > 4096 then raise exception 'Invalid push token'; end if;
+  if p_platform not in ('android','ios') then raise exception 'Unsupported push platform'; end if;
+  insert into public.push_devices(token,user_id,platform,last_seen_at)
+  values (p_token, auth.uid(), p_platform, pg_catalog.now())
+  on conflict (token) do update set
+    user_id = excluded.user_id,
+    platform = excluded.platform,
+    last_seen_at = pg_catalog.now();
+end;
+$;
+
+create or replace function public.unregister_push_device(p_token text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+set row_security = off
+as $
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  delete from public.push_devices where token = p_token and user_id = auth.uid();
+end;
+$;
+revoke all on function public.register_push_device(text,text) from public, anon;
+grant execute on function public.register_push_device(text,text) to authenticated;
+revoke all on function public.unregister_push_device(text) from public, anon;
+grant execute on function public.unregister_push_device(text) to authenticated;
+
 create or replace function public.verify_push_webhook_secret(p_secret text)
 returns boolean
 language sql
