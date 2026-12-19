@@ -152,8 +152,8 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     if (firstMedia) {
       const { data: signed, error: signedError } = await supabase.storage
         .from('facehub-media').createSignedUrl(firstMedia.storage_path, 3600);
-      if (signedError) throw signedError;
-      media = { type: firstMedia.media_type, url: signed.signedUrl, storagePath: firstMedia.storage_path };
+      // Keep the post visible if a temporary URL cannot be minted; the client can retry.
+      media = { type: firstMedia.media_type, url: signedError ? null : signed.signedUrl, storagePath: firstMedia.storage_path };
     }
     const reactions = post.post_reactions || [];
     return {
@@ -523,8 +523,8 @@ export async function loadStories() {
     if (story.media_path) {
       const { data: signed, error: signedError } = await supabase.storage
         .from('facehub-media').createSignedUrl(story.media_path, 3600);
-      if (signedError) throw signedError;
-      mediaUrl = signed.signedUrl;
+      // Keep the Story record visible and let the client retry its temporary URL.
+      mediaUrl = signedError ? null : signed.signedUrl;
     }
     const profile = byId.get(story.user_id);
     return {
@@ -532,7 +532,7 @@ export async function loadStories() {
       avatar: profile?.avatar_url || '', createdAt: new Date(story.created_at).getTime(),
       expiresAt: new Date(story.expires_at).getTime(), time: new Date(story.created_at).toLocaleString(),
       media: story.media_type === 'text' ? { type: 'text' } :
-        story.media_path ? { type: story.media_type || (/\.(mp4|webm|mov)$/i.test(story.media_path) ? 'video' : 'image'), url: mediaUrl } : null,
+        story.media_path ? { type: story.media_type || (/\.(mp4|webm|mov)$/i.test(story.media_path) ? 'video' : 'image'), url: mediaUrl, storagePath: story.media_path } : null,
       text: story.text_content || '', background: story.background || '', caption: story.caption || '',
       captionX: story.caption_x ?? 50, captionY: story.caption_y ?? 82,
       privacy: story.visibility || 'friends', isRemote: true
@@ -1354,6 +1354,20 @@ async function uploadSocialMedia(user, scope, parentId, file) {
 async function signedSocialMedia(path) {
   if (!path) return null;
   const { data, error } = await supabase.storage.from('facehub-media').createSignedUrl(path, 3600);
+  if (error) throw error;
+  return data.signedUrl;
+}
+
+// Re-mint short-lived URLs on demand; Storage RLS remains the access authority.
+export async function refreshMediaUrl(path) {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user) throw new Error('Sign in to view this media.');
+  const safePath = String(path || '');
+  if (!safePath || safePath.length > 1024 || safePath.includes('..') || safePath.startsWith('/')) {
+    throw new Error('Invalid media reference.');
+  }
+  const { data, error } = await supabase.storage.from('facehub-media').createSignedUrl(safePath, 3600);
   if (error) throw error;
   return data.signedUrl;
 }
