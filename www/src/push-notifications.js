@@ -33,6 +33,13 @@ export async function syncPushRegistration(userId, previousUserId = null) {
   if (!Capacitor.isNativePlatform()) return false;
   activeUserId = userId || null;
   if (!activeUserId) return false;
+  if (currentToken) {
+    const { error } = await supabase.rpc('register_push_device', {
+      p_token: currentToken,
+      p_platform: Capacitor.getPlatform()
+    });
+    if (error) console.warn('[FaceHUB] Push token reassignment failed:', error.message);
+  }
   await installListeners();
   if (Capacitor.getPlatform() === 'android') {
     await PushNotifications.createChannel({
