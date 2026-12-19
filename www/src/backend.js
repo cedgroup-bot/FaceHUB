@@ -9,7 +9,7 @@ if (!config.supabaseUrl || !config.supabasePublishableKey) {
 const AUTH_REDIRECT_URL = 'https://cedgroup-bot.github.io/FaceHUB/';
 
 export const supabase = createClient(config.supabaseUrl, config.supabasePublishableKey, {
-  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+  auth: { storage: window.localStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
 
 // Coalesce overlapping create taps/retries from the same signed-in account.
@@ -32,15 +32,14 @@ export async function getSession() {
 
 export async function confirmSession(expectedUserId) {
   if (!expectedUserId) throw new Error('A signed-in account is required.');
-  const [{ data: sessionData, error: sessionError }, { data: userData, error: userError }] = await Promise.all([
-    supabase.auth.getSession(), supabase.auth.getUser()
-  ]);
-  if (sessionError) throw sessionError;
-  if (userError) throw userError;
-  const session = sessionData.session;
-  const user = userData.user;
-  if (!session || !user || session.user?.id !== expectedUserId || user.id !== expectedUserId) {
-    throw new Error('Your FaceHUB session changed. Please log in again.');
+  // getSession reads the persisted Supabase session and lets the SDK refresh it
+  // when needed. Do not require a separate getUser network round-trip just to
+  // restore the app shell: a temporary connection failure must not look like logout.
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  const session = data.session;
+  if (!session || session.user?.id !== expectedUserId) {
+    throw new Error('Your FaceHUB session is no longer available. Please sign in again.');
   }
   return session;
 }
