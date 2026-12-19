@@ -2,7 +2,7 @@ name: FaceHUB PR Android Validation
 
 on:
   pull_request:
-    branches: [main, feat/background-push-notifications, fix/android-firebase-fcm-ci, integration/pr88-pr89-social]
+    branches: [main, feat/background-push-notifications, fix/android-firebase-fcm-ci, integration/pr88-pr89-social, fix/pr90-social-publishing-hardening]
   push:
     branches: [feat/page-post-deep-links, feat/page-post-sharing-reposts, integration/messenger-main-sync]
   workflow_dispatch:
@@ -243,6 +243,57 @@ jobs:
           </resources>
           XML
           echo "Generated adaptive launcher icons and non-white Android launch theme."
+      - name: Install native Messenger bubble bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAVA_DIR="android/app/src/main/java/com/facehub/app"
+          mkdir -p "$JAVA_DIR"
+          cp native-android/src/main/java/com/facehub/app/ChatBubblePlugin.java "$JAVA_DIR/ChatBubblePlugin.java"
+          cat > "$JAVA_DIR/MainActivity.java" <<'JAVA'
+          package com.facehub.app;
+          import android.graphics.Color;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          import com.getcapacitor.BridgeActivity;
+          public class MainActivity extends BridgeActivity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(ChatBubblePlugin.class);
+                  getWindow().setStatusBarColor(Color.rgb(7, 85, 223));
+                  getWindow().setNavigationBarColor(Color.rgb(7, 85, 223));
+                  super.onCreate(savedInstanceState);
+                  if (getBridge() != null && getBridge().getWebView() != null) {
+                      WebView webView = getBridge().getWebView();
+                      webView.setBackgroundColor(Color.rgb(7, 85, 223));
+                  }
+              }
+          }
+          JAVA
+          APP_GRADLE="android/app/build.gradle"
+          if ! grep -q "firebase-messaging" "$APP_GRADLE"; then
+            printf '\ndependencies { implementation "com.google.firebase:firebase-messaging:24.1.0" }\n' >> "$APP_GRADLE"
+          fi
+          node <<'NODE'
+          const fs = require('fs');
+          const file = 'android/app/src/main/AndroidManifest.xml';
+          let xml = fs.readFileSync(file, 'utf8');
+          const activity = xml.match(/<activity\\b[^>]*android:name="[^"]*MainActivity"[^>]*>[\\s\\S]*?<\\/activity>/);
+          if (!activity) throw new Error('MainActivity missing while registering conversation deep links');
+          if (!activity[0].includes('android:scheme="facehub" android:host="conversation"')) {
+            const filter = [
+              '            <intent-filter>',
+              '                <action android:name="android.intent.action.VIEW" />',
+              '                <category android:name="android.intent.category.DEFAULT" />',
+              '                <category android:name="android.intent.category.BROWSABLE" />',
+              '                <data android:scheme="facehub" android:host="conversation" />',
+              '            </intent-filter>'
+            ].join('\\n');
+            xml = xml.replace(activity[0], activity[0].replace('</activity>', filter + '\\n        </activity>'));
+          }
+          fs.writeFileSync(file, xml);
+          NODE
+          echo "Installed native Messenger bubble bridge and conversation deep link."
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace
