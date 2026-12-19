@@ -3298,6 +3298,10 @@
     async function faceHubHandleSession(session) {
       const userId = session?.user?.id || null;
       if (faceHubActiveSessionId === userId) return;
+      // Stop the previous account's private message subscription before state is reset.
+      messageOpenGeneration++;
+      if (activeMessageWatch) { activeMessageWatch(); activeMessageWatch = null; }
+      activeChatId = null;
       // Invalidate any Page-post lookup started under the previous auth session.
       sharedPagePostRequest++;
       faceHubActiveSessionId = userId;
