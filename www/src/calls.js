@@ -113,7 +113,8 @@ function ensureCallUi() {
       </div>
       <div class="flex items-center gap-3">
         <button id="fh-call-mute" class="rounded-full bg-slate-700 w-12 h-12"><i class="fa-solid fa-microphone"></i></button>
-        <button id="fh-call-camera" class="rounded-full bg-slate-700 w-12 h-12"><i class="fa-solid fa-video"></i></button>
+        <button id="fh-call-camera" class="rounded-full bg-slate-700 w-12 h-12" title="Turn camera off" aria-label="Turn camera off"><i class="fa-solid fa-video"></i></button>
+        <button id="fh-call-switch-camera" class="rounded-full bg-slate-700 w-12 h-12" title="Switch front/back camera" aria-label="Switch front/back camera"><i class="fa-solid fa-camera-rotate"></i></button>
         <button id="fh-call-end" class="rounded-full bg-red-600 w-14 h-14"><i class="fa-solid fa-phone-slash"></i></button>
       </div>
     </div>`;
@@ -126,6 +127,14 @@ function ensureCallUi() {
   byId('fh-call-camera').onclick = () => {
     const track = localStream?.getVideoTracks()[0]; if (track) track.enabled = !track.enabled;
     byId('fh-call-camera').innerHTML = track?.enabled ? '<i class="fa-solid fa-video"></i>' : '<i class="fa-solid fa-video-slash"></i>';
+    byId('fh-call-camera').title = track?.enabled ? 'Turn camera off' : 'Turn camera on';
+    byId('fh-call-camera').setAttribute('aria-label', byId('fh-call-camera').title);
+  };
+  byId('fh-call-switch-camera').onclick = () => {
+    switchCallCamera().catch(error => {
+      console.error('[FaceHUB] Could not switch camera:', error);
+      notify(error.message || 'Could not switch camera. Check camera permissions.');
+    });
   };
 }
 function showCall(state) {
@@ -136,6 +145,7 @@ function showCall(state) {
   byId('fh-call-local').classList.toggle('hidden', !videoMode);
   byId('fh-call-audio').classList.toggle('hidden', videoMode);
   byId('fh-call-camera').classList.toggle('hidden', !videoMode);
+  byId('fh-call-switch-camera').classList.toggle('hidden', !videoMode);
   byId('fh-call-overlay').classList.remove('hidden');
 }
 function hideCall() { byId('fh-call-overlay')?.classList.add('hidden'); }
@@ -231,6 +241,52 @@ function scheduleTurnRefresh(expiresAt) {
   if (!expiresAt) return;
   const delay = Math.max(15000, expiresAt * 1000 - Date.now() - 90000);
   turnRefreshTimer = setTimeout(() => refreshTurnCredentials(), delay);
+}
+let cameraSwitchInProgress = false;
+async function switchCallCamera() {
+  if (!active || active.type !== 'video' || !localStream || !active.pc) {
+    throw new Error('Camera switching is available during video calls only.');
+  }
+  if (cameraSwitchInProgress) return;
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error('Camera switching is not supported on this device.');
+  }
+  const currentTrack = localStream.getVideoTracks()[0];
+  if (!currentTrack) throw new Error('The current camera is not available.');
+  cameraSwitchInProgress = true;
+  const wasEnabled = currentTrack.enabled;
+  const currentFacing = active.cameraFacingMode || currentTrack.getSettings?.().facingMode || 'user';
+  const nextFacing = currentFacing === 'environment' ? 'user' : 'environment';
+  let nextStream = null;
+  try {
+    nextStream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: nextFacing } }
+    });
+    const nextTrack = nextStream.getVideoTracks()[0];
+    if (!nextTrack) throw new Error('The selected camera did not provide a video track.');
+    nextTrack.enabled = wasEnabled;
+    const sender = active.pc.getSenders().find(item => item.track?.kind === 'video');
+    if (!sender) throw new Error('The video call has no active camera sender.');
+    await sender.replaceTrack(nextTrack);
+    localStream.removeTrack(currentTrack);
+    localStream.addTrack(nextTrack);
+    currentTrack.stop();
+    byId('fh-call-local').srcObject = localStream;
+    active.cameraFacingMode = nextFacing;
+    const control = byId('fh-call-switch-camera');
+    if (control) {
+      control.title = nextFacing === 'environment' ? 'Switch to front camera' : 'Switch to back camera';
+      control.setAttribute('aria-label', control.title);
+    }
+    nextStream.getTracks().filter(track => track !== nextTrack).forEach(track => track.stop());
+    notify(nextFacing === 'environment' ? 'Back camera selected.' : 'Front camera selected.');
+  } catch (error) {
+    nextStream?.getTracks().forEach(track => track.stop());
+    throw error;
+  } finally {
+    cameraSwitchInProgress = false;
+  }
 }
 async function createPeerConnection() {
   const config = await loadRtcConfiguration();
