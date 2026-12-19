@@ -350,7 +350,7 @@ export async function unfollowUser(targetUserId) {
 
 export async function searchProfiles(searchText, limit = 20, offset = 0) {
   const rawTerm = String(searchText || '').trim();
-  const term = rawTerm.replace(/^@+/, '').replace(/[,%()"'\\\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  const term = rawTerm.replace(/^@+/, '').replace(/[%_,()"'\\\\]/g, ' ').replace(/\\s+/g, ' ').trim();
   if (term.length < 2) return [];
   const { data: authData, error: authError } = await supabase.auth.getUser();
   if (authError) throw authError;
@@ -366,7 +366,8 @@ export async function searchProfiles(searchText, limit = 20, offset = 0) {
       .or('display_name.ilike.' + pattern + ',username.ilike.' + pattern)
       .order('display_name', { ascending: true })
       .range(safeOffset, safeOffset + safeLimit - 1),
-    supabase.from('blocked_users').select('blocked_id').eq('blocker_id', userId),
+    supabase.from('blocked_users').select('blocker_id, blocked_id')
+      .or('blocker_id.eq.' + userId + ',blocked_id.eq.' + userId),
     supabase.from('friend_requests')
       .select('id, requester_id, recipient_id, status')
       .or('requester_id.eq.' + userId + ',recipient_id.eq.' + userId)
@@ -375,7 +376,7 @@ export async function searchProfiles(searchText, limit = 20, offset = 0) {
   if (profilesResult.error) throw profilesResult.error;
   if (blocksResult.error) throw blocksResult.error;
   if (relationshipsResult.error) throw relationshipsResult.error;
-  const rawProfiles = profilesResult.data || [];
+  const blockedIds = new Set((blocksResult.data || []).map(row => row.blocker_id === userId ? row.blocked_id : row.blocker_id));
   const blockedIds = new Set((blocksResult.data || []).map(row => row.blocked_id));
   const profiles = rawProfiles.filter(profile => !blockedIds.has(profile.id));
   const mutualResult = profiles.length
