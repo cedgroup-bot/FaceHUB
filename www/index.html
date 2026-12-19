@@ -150,7 +150,7 @@
               <span>Photo / Video</span>
               <input id="feed-media-input" type="file" accept="image/*,video/*" class="hidden" onchange="handleComposerMedia(event)" />
             </label>
-            <button onclick="publishFeedPost()" class="px-5 py-1.5 rounded-xl bg-fh-blue text-white text-xs font-bold shadow hover:bg-blue-600 transition">Post</button>
+            <button id="feed-publish-btn" type="button" onclick="publishFeedPost()" class="px-5 py-1.5 rounded-xl bg-fh-blue text-white text-xs font-bold shadow hover:bg-blue-600 transition">Post</button>
           </div>
         </div>
 
@@ -1113,23 +1113,57 @@
       document.getElementById('feed-media-input').value = '';
     }
 
+    let feedPostPublishing = false;
+
     async function publishFeedPost() {
       const txtEl = document.getElementById('feed-composer-text');
-      const text = txtEl.value.trim();
+      const button = document.getElementById('feed-publish-btn');
+      const text = String(txtEl?.value || '').trim();
       if (!text && !pendingFeedFile) return showToast('Write something or attach media');
-      if (!window.FaceHUB?.runtime?.session) return showToast('Sign in before publishing');
-      const button = document.querySelector('button[onclick="publishFeedPost()"]');
-      if (button) button.disabled = true;
+      if (!window.FaceHUB?.runtime?.session?.user?.id) return showToast('Your session is not ready. Please sign in again.');
+      if (feedPostPublishing) return;
+
+      feedPostPublishing = true;
+      if (button) {
+        button.disabled = true;
+        button.textContent = 'Posting…';
+        button.setAttribute('aria-busy', 'true');
+      }
+
+      let createdPost = false;
       try {
-        await window.FaceHUB.api.createPost({ body: text, visibility: 'public', files: pendingFeedFile ? [pendingFeedFile] : [] });
-        txtEl.value = '';
+        await window.FaceHUB.api.createPost({
+          body: text,
+          visibility: 'public',
+          files: pendingFeedFile ? [pendingFeedFile] : []
+        });
+        createdPost = true;
+
+        // Clear only after the server confirms creation. A failed insert/upload
+        // keeps the user's text and selected media available for retry.
+        if (txtEl) txtEl.value = '';
         clearComposerMedia();
-        await faceHubRefreshFeed();
-        showToast('Post published online!');
+        showToast('Post published.');
+
+        // Feed refresh is a separate operation. Do not tell the user publishing
+        // failed after the post has already been committed to Supabase.
+        try {
+          await faceHubRefreshFeed();
+        } catch (refreshError) {
+          console.warn('[FaceHUB] Post saved, but Feed refresh failed:', refreshError);
+          showToast('Your post was saved. Feed refresh failed; pull down to retry.');
+        }
       } catch (error) {
-        showToast(error.message || 'Could not publish post');
+        console.error('[FaceHUB] Feed post publishing failed:', error);
+        const message = error?.message || 'Unknown publishing error';
+        showToast((createdPost ? 'Post saved, but Feed refresh failed: ' : 'Could not publish: ') + message);
       } finally {
-        if (button) button.disabled = false;
+        feedPostPublishing = false;
+        if (button) {
+          button.disabled = false;
+          button.textContent = 'Post';
+          button.removeAttribute('aria-busy');
+        }
       }
     }
 
