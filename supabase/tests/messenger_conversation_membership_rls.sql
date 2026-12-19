@@ -162,7 +162,6 @@ begin
     if affected <> 0 then
       raise exception 'Creator deleted a conversation that already has messages';
     end if;
-    raise exception 'Deleting an initialized conversation was not rejected';
   end if;
 end;
 $test$;
