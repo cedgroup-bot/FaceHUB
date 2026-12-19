@@ -297,6 +297,11 @@ export async function togglePostReaction(postId, reaction = 'like') {
   }
   const inserted = await supabase.from('post_reactions').insert({ post_id: postId, user_id: userId, reaction });
   if (inserted.error) throw inserted.error;
+  const { data: post, error: postError } = await supabase.from('posts')
+    .select('author_id').eq('id', postId).maybeSingle();
+  if (!postError && post?.author_id && post.author_id !== userId) {
+    await awardAffinitySafely(post.author_id, 'reaction', postId);
+  }
   return true;
 }
 
@@ -308,6 +313,11 @@ export async function addComment(postId, body) {
     .insert({ post_id: postId, author_id: userData.user.id, body: body.trim() })
     .select().single();
   if (error) throw error;
+  const { data: post, error: postError } = await supabase.from('posts')
+    .select('author_id').eq('id', postId).maybeSingle();
+  if (!postError && post?.author_id && post.author_id !== userData.user.id) {
+    await awardAffinitySafely(post.author_id, 'comment', data.id);
+  }
   return data;
 }
 
@@ -750,6 +760,19 @@ export async function loadMessages(conversationId, limit = 100) {
   }));
 }
 
+async function awardAffinitySafely(friendId, eventType, sourceId) {
+  if (!friendId || !sourceId) return;
+  try {
+    const { error } = await supabase.rpc('add_affinity_points', {
+      p_friend_id: friendId, p_event_type: eventType, p_source_id: sourceId
+    });
+    if (error) throw error;
+  } catch (error) {
+    // The social action must succeed even if the optional Affinity award is unavailable.
+    console.warn('[FaceHUB] Affinity award deferred:', error.message || error);
+  }
+}
+
 export async function sendMessage(conversationId, body, file = null) {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
@@ -769,6 +792,16 @@ export async function sendMessage(conversationId, body, file = null) {
   if (error) {
     if (mediaPath) await supabase.storage.from('facehub-media').remove([mediaPath]);
     throw error;
+  }
+  // Award only in a one-to-one conversation; group messages do not have a
+  // single unambiguous friend recipient for Affinity.
+  const { data: members, error: membersError } = await supabase
+    .from('conversation_members').select('user_id')
+    .eq('conversation_id', conversationId).neq('user_id', user.id).limit(2);
+  if (membersError) {
+    console.warn('[FaceHUB] Could not resolve direct-message recipient for Affinity:', membersError.message);
+  } else if ((members || []).length === 1) {
+    await awardAffinitySafely(members[0].user_id, 'message', data.id);
   }
   return data;
 }
@@ -1215,6 +1248,11 @@ export async function createPagePostRepost(sourcePostId, caption = '', targetPag
   }).select('id, source_post_id, target_page_id, created_at').single();
   if (error?.code === '23505') throw new Error('You have already reposted this Page post to that destination.');
   if (error) throw error;
+  const { data: source, error: sourceError } = await supabase.from('page_posts')
+    .select('author_id').eq('id', sourceId).maybeSingle();
+  if (!sourceError && source?.author_id && source.author_id !== user.id) {
+    await awardAffinitySafely(source.author_id, 'repost', data.id);
+  }
   return data;
 }
 
