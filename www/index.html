@@ -695,7 +695,13 @@
     }
 
     function renderMediaWithDataSaver(id, media, classes = '') {
-      if (!media || !media.url) return '';
+      if (!media) return '';
+      if (media.unavailable || !media.url) {
+        return `<div class="w-full rounded-xl border border-dashed border-amber-300 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-800 p-4 text-center text-xs text-amber-800 dark:text-amber-200">
+          <i class="fa-solid fa-cloud-arrow-down mr-1"></i>Media is saved, but could not be loaded.
+          <button type="button" onclick="retryFeedMedia('${id}')" class="ml-1 underline font-bold">Retry</button>
+        </div>`;
+      }
       if (dataSaverMode && !loadedMediaIds.has(id)) {
         const label = media.type === 'video' ? 'video' : 'photo';
         const icon = media.type === 'video' ? 'fa-circle-play' : 'fa-image';
@@ -3665,6 +3671,22 @@
       } finally {
         submit.disabled = false;
         submit.textContent = authMode === 'signup' ? 'Create Account' : 'Log In';
+      }
+    }
+
+    async function retryFeedMedia(postId) {
+      try {
+        await faceHubRefreshFeed();
+        const post = state.posts.find(item => item.id === postId);
+        if (post?.media?.url) {
+          loadedMediaIds.add(postId);
+          renderFeed();
+        } else {
+          showToast('Media is still unavailable. Check your connection and retry.');
+        }
+      } catch (error) {
+        console.warn('[FaceHUB] Feed media retry failed:', error);
+        showToast('Could not reload Feed media. Please try again.');
       }
     }
 
