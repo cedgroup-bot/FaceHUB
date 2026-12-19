@@ -309,9 +309,21 @@ jobs:
             const closeAt = xml.indexOf('</activity>', activityStart);
             xml = xml.slice(0, closeAt) + filter + '\n        ' + xml.slice(closeAt);
           }
-          const capacitorService = 'com.capacitorjs.plugins.pushnotifications.MessagingService';
-          if (!xml.includes(capacitorService)) throw new Error('Capacitor MessagingService declaration missing; refusing to disable token registration.');
-          xml = xml.replace(capacitorService, 'com.facehub.app.FaceHubMessagingService');
+          if (!xml.includes('xmlns:tools=')) {
+            xml = xml.replace('<manifest', '<manifest xmlns:tools="http://schemas.android.com/tools"');
+          }
+          const applicationStart = xml.indexOf('<application');
+          const applicationOpenEnd = xml.indexOf('>', applicationStart);
+          if (applicationStart < 0 || applicationOpenEnd < 0) throw new Error('Android application manifest element missing');
+          const serviceConfig = [
+            '        <service android:name="com.capacitorjs.plugins.pushnotifications.MessagingService" tools:node="remove" />',
+            '        <service android:name="com.facehub.app.FaceHubMessagingService" android:exported="false">',
+            '            <intent-filter>',
+            '                <action android:name="com.google.firebase.MESSAGING_EVENT" />',
+            '            </intent-filter>',
+            '        </service>'
+          ].join('\\n');
+          xml = xml.replace('</application>', serviceConfig + '\\n    </application>');
           fs.writeFileSync(file, xml);
           console.log('Registered FaceHUB conversation bubble deep link.');
           NODE
