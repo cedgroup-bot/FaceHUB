@@ -25,6 +25,14 @@ begin
     raise exception 'public.messages must be enabled for Supabase Realtime';
   end if;
   if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'conversation_members'
+  ) then
+    raise exception 'public.conversation_members must be enabled for live Messenger inbox delivery';
+  end if;
+  if not exists (
     select 1 from information_schema.columns
     where table_schema = 'public' and table_name = 'messages' and column_name = 'media_type'
   ) then
