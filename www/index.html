@@ -1096,7 +1096,9 @@
       const supportedMime = new Set(['image/jpeg','image/png','image/webp','image/avif','video/mp4','video/webm','video/quicktime']);
       const extension = String(file.name || '').split('.').pop().toLowerCase();
       const supportedExtension = new Set(['jpg','jpeg','png','webp','avif','mp4','webm','mov']);
-      if (!supportedMime.has(String(file.type || '').toLowerCase()) && !supportedExtension.has(extension)) {
+      const suppliedMime = String(file.type || '').toLowerCase();
+      const canInferMime = !suppliedMime || suppliedMime === 'application/octet-stream';
+      if (!supportedMime.has(suppliedMime) && !(canInferMime && supportedExtension.has(extension))) {
         event.target.value = '';
         return showToast('Unsupported format. Use JPG, PNG, WebP, AVIF, MP4, WebM, or MOV.');
       }
