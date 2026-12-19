@@ -694,8 +694,31 @@
       showToast(dataSaverMode ? 'Data Saver Mode ON' : 'Data Saver Mode OFF');
     }
 
+    async function retrySavedMedia(element, storagePath) {
+      if (!element || !storagePath || element.dataset.mediaRetrying === 'true' || element.dataset.mediaRetried === 'true') return;
+      element.dataset.mediaRetrying = 'true';
+      try {
+        const freshUrl = await window.FaceHUB?.api?.refreshMediaUrl?.(storagePath);
+        if (!freshUrl) throw new Error('Could not refresh media URL.');
+        element.dataset.mediaRetried = 'true';
+        element.src = freshUrl;
+        if (element.tagName === 'VIDEO') element.load();
+      } catch (error) {
+        console.warn('[FaceHUB] Media URL refresh failed:', error?.message || error);
+        if (element.tagName === 'IMG') element.src = 'https://placehold.co/600x360/64748B/FFFFFF?text=Media+Unavailable';
+      } finally {
+        element.dataset.mediaRetrying = 'false';
+      }
+    }
+
     function renderMediaWithDataSaver(id, media, classes = '') {
-      if (!media || !media.url) return '';
+      if (!media) return '';
+      const storagePath = media.storagePath ? esc(media.storagePath) : '';
+      if (!media.url) {
+        return storagePath
+          ? `<button type="button" onclick="retrySavedMedia(this,'${storagePath}')" class="w-full py-8 rounded-xl bg-gray-100 dark:bg-gray-800 text-sm text-fh-blue font-semibold">Media unavailable — tap to retry</button>`
+          : '';
+      }
       if (dataSaverMode && !loadedMediaIds.has(id)) {
         const label = media.type === 'video' ? 'video' : 'photo';
         const icon = media.type === 'video' ? 'fa-circle-play' : 'fa-image';
@@ -705,9 +728,9 @@
         </button>`;
       }
       if (media.type === 'video') {
-        return `<video src="${media.url}" controls playsinline preload="metadata" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="${classes || 'w-full rounded-xl bg-black max-h-80'}"></video>`;
+        return `<video src="${media.url}" controls playsinline preload="metadata" onerror="retrySavedMedia(this,'${storagePath}')" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="${classes || 'w-full rounded-xl bg-black max-h-80'}"></video>`;
       }
-      return `<img src="${media.url}" onclick="openLightbox('${media.url}')" onerror="this.src='https://placehold.co/600x360/64748B/FFFFFF?text=Media+Unavailable'" class="${classes || 'w-full rounded-xl object-cover max-h-96 cursor-pointer'}" />`;
+      return `<img src="${media.url}" onclick="openLightbox('${media.url}')" onerror="retrySavedMedia(this,'${storagePath}')" class="${classes || 'w-full rounded-xl object-cover max-h-96 cursor-pointer'}" />`;
     }
 
     // Capture a representative frame with a separate muted probe; never seek the visible player.
@@ -1031,8 +1054,8 @@
     function renderCurrentStory(){clearTimeout(storyTimeout);const x=fhCurrentStory();if(!x)return closeStoryViewer();const m=x.media||{};document.getElementById('story-viewer-avatar').src=x.avatar||DEFAULT_AVATAR;document.getElementById('story-viewer-name').textContent=x.author||'FaceHUB member';document.getElementById('story-viewer-time').textContent=x.isMemory?(x.memoryAgeLabel+' · On This Day'):(x.createdAt?new Date(x.createdAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):x.time||'');
       const owner=x.userId===fhMe().id&&!x.isMemory;document.getElementById('story-owner-actions').classList.toggle('hidden',!owner);document.getElementById('story-reply-actions').classList.toggle('hidden',owner||x.isMemory);document.getElementById('story-viewer-count').textContent=(x.views||[]).length;
       const media=document.getElementById('story-viewer-media');if(m.type==='text'){media.innerHTML='<div class="w-full h-full flex items-center justify-center p-8 text-center text-white text-3xl font-extrabold" style="background:'+ (x.background||fhGradients[0])+'">'+esc(x.text||'')+'</div>';storyRemaining=5000;}
-      else if(m.type==='video'){media.innerHTML='<video id="fh-story-video" src="'+m.url+'" class="max-w-full max-h-full" playsinline autoplay></video>';const v=document.getElementById('fh-story-video');v.onended=nextStory;v.ontimeupdate=()=>{if(v.currentTime>=20)nextStory();};const soundBtn=document.getElementById('story-mute-btn');soundBtn.classList.remove('hidden');v.muted=true;document.getElementById('story-mute-icon').className='fa-solid fa-volume-xmark';soundBtn.title='Tap to turn video sound on';v.play().catch(()=>{});storyRemaining=20000;}
-      else{media.innerHTML='<div class="relative w-full h-full flex items-center justify-center"><img src="'+m.url+'" class="max-w-full max-h-full object-contain"><div class="absolute bottom-10 left-5 right-5 text-center text-white text-xl font-bold drop-shadow">'+esc(x.caption||'')+'</div></div>';storyRemaining=5000;document.getElementById('story-mute-btn').classList.add('hidden');}
+      else if(m.type==='video'){media.innerHTML='<video id="fh-story-video" src="'+(m.url||'')+'" onerror="retrySavedMedia(this,\''+esc(m.storagePath||'')+'\')" class="max-w-full max-h-full" playsinline autoplay></video>';const v=document.getElementById('fh-story-video');v.onended=nextStory;v.ontimeupdate=()=>{if(v.currentTime>=20)nextStory();};const soundBtn=document.getElementById('story-mute-btn');soundBtn.classList.remove('hidden');v.muted=true;document.getElementById('story-mute-icon').className='fa-solid fa-volume-xmark';soundBtn.title='Tap to turn video sound on';v.play().catch(()=>{});storyRemaining=20000;}
+      else{media.innerHTML='<div class="relative w-full h-full flex items-center justify-center"><img src="'+(m.url||'')+'" onerror="retrySavedMedia(this,\''+esc(m.storagePath||'')+'\')" class="max-w-full max-h-full object-contain"><div class="absolute bottom-10 left-5 right-5 text-center text-white text-xl font-bold drop-shadow">'+esc(x.caption||'')+'</div></div>';storyRemaining=5000;document.getElementById('story-mute-btn').classList.add('hidden');}
       const p=document.getElementById('story-progress-list');p.innerHTML=storyDisplayList.filter(y=>(y.userId||y.author)===(x.userId||x.author)).map((y,i)=>'<div class="fh-progress"><i style="width:'+(fhViewed.has(y.id)?'100%':'0%')+'"></i></div>').join('');
       fhViewed.add(x.id);fhSaveStories();renderStories();if(x.isRemote&&!owner&&window.FaceHUB?.api?.recordStoryView){window.FaceHUB.api.recordStoryView(x.id).catch(e=>console.warn('[FaceHUB] Story view could not be recorded:',e.message));}storyStarted=Date.now();if(m.type!=='video')storyTimeout=setTimeout(nextStory,storyRemaining);
     }
