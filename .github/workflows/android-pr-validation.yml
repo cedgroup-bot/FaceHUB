@@ -2,7 +2,7 @@ name: FaceHUB PR Android Validation
 
 on:
   pull_request:
-    branches: [main, feat/background-push-notifications]
+    branches: [main, feat/background-push-notifications, fix/android-firebase-fcm-ci]
   push:
     branches: [feat/page-post-deep-links, feat/page-post-sharing-reposts, integration/messenger-main-sync]
   workflow_dispatch:
@@ -58,6 +58,52 @@ jobs:
           NODE
       - name: Generate Android project
         run: npx cap add android
+
+      - name: Configure required Firebase Cloud Messaging Android integration
+        shell: bash
+        env:
+          FACEHUB_GOOGLE_SERVICES_JSON: ${{ secrets.FACEHUB_GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          CONFIG="${FACEHUB_GOOGLE_SERVICES_JSON:-${GOOGLE_SERVICES_JSON:-}}"
+          if [ -z "$CONFIG" ]; then
+            echo "::error::Set FACEHUB_GOOGLE_SERVICES_JSON (or GOOGLE_SERVICES_JSON) to the Firebase Android google-services.json contents."
+            exit 1
+          fi
+          printf '%s' "$CONFIG" > android/app/google-services.json
+          node <<'NODE'
+          const fs = require('fs');
+          const file = 'android/app/google-services.json';
+          const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+          const clients = config.client || [];
+          const expectedPackage = 'com.facehub.app';
+          const match = clients.some(client =>
+            client.client_info?.android_client_info?.package_name === expectedPackage
+          );
+          if (!config.project_info?.project_id || !match) {
+            throw new Error('Firebase google-services.json must contain project_info.project_id and an Android client for ' + expectedPackage);
+          }
+          console.log('Validated Firebase project and Android application ID.');
+          NODE
+          ROOT_GRADLE="android/build.gradle"
+          APP_GRADLE="android/app/build.gradle"
+          test -f "$ROOT_GRADLE" && test -f "$APP_GRADLE"
+          if ! grep -q "com.google.gms:google-services" "$ROOT_GRADLE"; then
+            node <<'NODE'
+          const fs = require('fs');
+          const file = 'android/build.gradle';
+          let source = fs.readFileSync(file, 'utf8');
+          const dependencies = source.match(/dependencies\s*\{[\s\S]*?\n\s*\}/);
+          if (!dependencies) throw new Error('Could not locate root Gradle buildscript dependencies block.');
+          const updated = dependencies[0].replace(/\n\s*\}/, "\n        classpath 'com.google.gms:google-services:4.4.4'\n    }");
+          fs.writeFileSync(file, source.replace(dependencies[0], updated));
+          NODE
+          fi
+          if ! grep -q "com.google.gms.google-services" "$APP_GRADLE"; then
+            printf '\napply plugin: "com.google.gms.google-services"\n' >> "$APP_GRADLE"
+          fi
+          echo "Firebase Google Services Gradle plugin configured; google-services.json is CI-only."
 
       - name: Sync Capacitor plugins and web assets
         run: npx cap sync android
