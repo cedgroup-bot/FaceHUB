@@ -311,6 +311,26 @@ jobs:
           console.log('Registered FaceHUB conversation bubble deep link.');
           NODE
           echo "Installed native ChatBubbles Capacitor plugin."
+      - name: Register native Messenger plugin with Capacitor MainActivity
+        shell: bash
+        run: |
+          set -euo pipefail
+          MAIN="android/app/src/main/java/com/facehub/app/MainActivity.java"
+          cat > "$MAIN" <<'JAVA'
+          package com.facehub.app;
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(ChatBubblePlugin.class);
+                  super.onCreate(savedInstanceState);
+              }
+          }
+          JAVA
+          echo "Registered ChatBubblePlugin with the Capacitor bridge."
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace
