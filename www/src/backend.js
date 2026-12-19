@@ -348,37 +348,45 @@ export async function unfollowUser(targetUserId) {
   if (error) throw error;
 }
 
-export async function searchProfiles(searchText, limit = 20) {
+export async function searchProfiles(searchText, limit = 20, offset = 0) {
   const rawTerm = String(searchText || '').trim();
-  const term = rawTerm.replace(/^@+/, '').replace(/[,%()]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!term) return [];
+  const term = rawTerm.replace(/^@+/, '').replace(/[,%()"'\\\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (term.length < 2) return [];
   const { data: authData, error: authError } = await supabase.auth.getUser();
   if (authError) throw authError;
   const userId = authData.user?.id;
   if (!userId) throw new Error('Sign in to search FaceHUB members.');
   const safeLimit = Math.max(1, Math.min(Number(limit) || 20, 50));
+  const safeOffset = Math.max(0, Math.min(Number(offset) || 0, 100000));
   const pattern = '%' + term + '%';
-  const { data, error } = await supabase.from('profiles')
-    .select('id, display_name, username, bio, avatar_url')
-    .neq('id', userId)
-    .or('display_name.ilike.' + pattern + ',username.ilike.' + pattern)
-    .order('display_name', { ascending: true })
-    .limit(safeLimit);
-  if (error) throw error;
-  const profiles = data || [];
+  const from = safeOffset;
+  const to = safeOffset + safeLimit - 1;
+  const [profilesResult, blocksResult, relationshipsResult] = await Promise.all([
+    supabase.from('profiles')
+      .select('id, display_name, username, bio, avatar_url')
+      .neq('id', userId)
+      .or('display_name.ilike.' + pattern + ',username.ilike.' + pattern)
+      .order('display_name', { ascending: true })
+      .range(from, to),
+    supabase.from('blocked_users').select('blocked_id').eq('blocker_id', userId),
+    supabase.from('friend_requests')
+      .select('id, requester_id, recipient_id, status')
+      .or('requester_id.eq.' + userId + ',recipient_id.eq.' + userId)
+      .in('status', ['pending', 'accepted'])
+  ]);
+  if (profilesResult.error) throw profilesResult.error;
+  if (blocksResult.error) throw blocksResult.error;
+  if (relationshipsResult.error) throw relationshipsResult.error;
+  const blockedIds = new Set((blocksResult.data || []).map(row => row.blocked_id));
+  const profiles = (profilesResult.data || []).filter(profile => !blockedIds.has(profile.id));
   if (!profiles.length) return [];
   const { data: mutualRows, error: mutualError } = await supabase.rpc('get_friend_mutual_counts', {
     p_target_ids: profiles.map(profile => profile.id)
   });
   if (mutualError) throw mutualError;
   const mutualById = new Map((mutualRows || []).map(row => [row.target_user_id, Number(row.mutual_count || 0)]));
-  const { data: relationships, error: relationshipError } = await supabase.from('friend_requests')
-    .select('id, requester_id, recipient_id, status')
-    .or('requester_id.eq.' + userId + ',recipient_id.eq.' + userId)
-    .in('status', ['pending', 'accepted']);
-  if (relationshipError) throw relationshipError;
   const relationshipByTarget = new Map();
-  for (const relation of relationships || []) {
+  for (const relation of relationshipsResult.data || []) {
     const targetId = relation.requester_id === userId ? relation.recipient_id : relation.requester_id;
     if (profiles.some(profile => profile.id === targetId)) relationshipByTarget.set(targetId, {
       request_id: relation.id,
