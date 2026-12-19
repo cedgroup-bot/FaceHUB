@@ -1196,10 +1196,43 @@
       else chooseFeedPostReaction(postId, 'like');
     }
 
-    function renderFeedReactionPicker(postId, selectedType = null) {
+    function renderFeedReactionPicker(postId, selectedType = null, handler = 'chooseFeedReactionFromPicker') {
       return `<div class="absolute left-2 bottom-full mb-2 z-30 flex items-center gap-1.5 rounded-full bg-white dark:bg-fh-darkCard px-2 py-2 shadow-xl border border-gray-200 dark:border-fh-darkBorder" role="group" aria-label="Choose a reaction">
-        ${PAGE_REACTIONS.map(reaction => `<button type="button" onclick="chooseFeedReactionFromPicker('${postId}','${reaction.type}')" title="${reaction.label}" aria-label="${reaction.label}" class="w-9 h-9 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 active:scale-125 transition-transform ${selectedType === reaction.type ? 'bg-blue-50 dark:bg-blue-900/30' : ''}"><span class="text-2xl leading-none">${reaction.emoji}</span></button>`).join('')}
+        ${PAGE_REACTIONS.map(reaction => `<button type="button" onclick="${handler}('${postId}','${reaction.type}')" title="${reaction.label}" aria-label="${reaction.label}" class="w-9 h-9 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 active:scale-125 transition-transform ${selectedType === reaction.type ? 'bg-blue-50 dark:bg-blue-900/30' : ''}"><span class="text-2xl leading-none">${reaction.emoji}</span></button>`).join('')}
       </div>`;
+    }
+
+    function startPageSurfaceReactionPress(event, postId, surface) {
+      if (event && event.button !== undefined && event.button !== 0) return;
+      clearFeedReactionPress(postId);
+      const timer = setTimeout(() => {
+        feedReactionPressTimers.delete(postId);
+        if (pageReactionPending.has(postId)) return;
+        feedReactionLongPressTriggered.add(postId);
+        setTimeout(() => feedReactionLongPressTriggered.delete(postId), 900);
+        pageReactionPickerOpen.add(postId);
+        if (surface === 'public') renderPublicPageView();
+        else renderPageView();
+      }, 480);
+      feedReactionPressTimers.set(postId, timer);
+    }
+
+    function handlePageSurfaceReactionTap(event, postId, surface) {
+      clearFeedReactionPress(postId);
+      if (feedReactionLongPressTriggered.has(postId)) {
+        feedReactionLongPressTriggered.delete(postId);
+        if (event) { event.preventDefault(); event.stopPropagation(); }
+        return;
+      }
+      if (pageReactionPending.has(postId)) return;
+      if (surface === 'public') togglePublicPagePostReaction(postId, 'like');
+      else togglePagePostReaction(postId, 'like');
+    }
+
+    function choosePageSurfaceReaction(postId, reaction) {
+      pageReactionPickerOpen.delete(postId);
+      if (currentPublicPage?.posts.some(item => item.id === postId)) togglePublicPagePostReaction(postId, reaction);
+      else togglePagePostReaction(postId, reaction);
     }
 
     function chooseFeedReactionFromPicker(postId, reaction) {
@@ -2423,7 +2456,7 @@
                 <p class="text-xs">${esc(p.text)}</p>
                 ${p.media ? renderMediaWithDataSaver(p.id, p.media) : ''}
                 <div class="flex items-center gap-3 pt-1 border-t border-gray-100 dark:border-fh-darkBorder text-[11px] text-gray-500">
-                  <button id="page-reaction-${p.id}" onclick="togglePagePostReaction('${p.id}')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} class="font-semibold disabled:opacity-50 ${p.myReaction ? 'text-fh-blue' : 'hover:text-fh-blue'}"><i class="fa-solid fa-thumbs-up mr-1"></i>${p.myReaction ? 'Liked' : 'Like'} (${p.reactionCount||0})</button>
+                  <div class="relative"><button id="page-reaction-${p.id}" onpointerdown="startPageSurfaceReactionPress(event,'${p.id}','own')" onpointerup="clearFeedReactionPress('${p.id}')" onpointerleave="clearFeedReactionPress('${p.id}')" onpointercancel="clearFeedReactionPress('${p.id}')" oncontextmenu="event.preventDefault()" onclick="handlePageSurfaceReactionTap(event,'${p.id}','own')" ${pageReactionPending.has(p.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(p.id)}" class="font-semibold disabled:opacity-50 ${p.myReaction ? 'text-fh-blue' : 'hover:text-fh-blue'}"><i class="fa-solid fa-thumbs-up mr-1"></i>${PAGE_REACTIONS.find(r => r.type === p.myReaction)?.label || 'Like'} (${p.reactionCount||0})</button>${pageReactionPickerOpen.has(p.id) ? renderFeedReactionPicker(p.id,p.myReaction,'choosePageSurfaceReaction') : ''}</div>
                   <button onclick="togglePagePostComments('${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-regular fa-comment mr-1"></i>Comment (${p.commentCount||0})</button>
                   <button onclick="openRepostModal('page','${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-retweet mr-1"></i>Repost (${p.reposts||0})</button>
                   <button onclick="sharePagePost('${p.id}')" class="font-semibold hover:text-fh-blue"><i class="fa-solid fa-share-nodes mr-1"></i>Share</button>
@@ -2662,7 +2695,7 @@
                 ${post.media ? renderMediaWithDataSaver(post.id, post.media) : ''}
                 <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder flex items-center justify-between text-[11px] text-gray-500">
                   <div class="flex items-center gap-3">
-                    <button id="page-reaction-${post.id}" onclick="togglePublicPagePostReaction('${post.id}')" ${pageReactionPending.has(post.id) ? 'disabled' : ''} class="font-semibold ${post.myReaction ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${post.myReaction ? 'Liked' : 'Like'} (${post.reactionCount})</button>
+                    <div class="relative"><button id="page-reaction-${post.id}" onpointerdown="startPageSurfaceReactionPress(event,'${post.id}','public')" onpointerup="clearFeedReactionPress('${post.id}')" onpointerleave="clearFeedReactionPress('${post.id}')" onpointercancel="clearFeedReactionPress('${post.id}')" oncontextmenu="event.preventDefault()" onclick="handlePageSurfaceReactionTap(event,'${post.id}','public')" ${pageReactionPending.has(post.id) ? 'disabled' : ''} aria-expanded="${pageReactionPickerOpen.has(post.id)}" class="font-semibold ${post.myReaction ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${PAGE_REACTIONS.find(r => r.type === post.myReaction)?.label || 'Like'} (${post.reactionCount})</button>${pageReactionPickerOpen.has(post.id) ? renderFeedReactionPicker(post.id,post.myReaction,'choosePageSurfaceReaction') : ''}</div>
                     <button onclick="togglePublicPagePostComments('${post.id}')" class="font-semibold"><i class="fa-regular fa-comment mr-1"></i>Comment (${post.commentCount})</button>
                     <button onclick="openRepostModal('page','${post.id}')" class="font-semibold"><i class="fa-solid fa-retweet mr-1"></i>Repost (${post.reposts||0})</button>
                   </div>
@@ -2686,15 +2719,15 @@
       return engagement;
     }
 
-    async function togglePublicPagePostReaction(postId) {
+    async function togglePublicPagePostReaction(postId, reaction = 'like') {
       const post = currentPublicPage?.posts.find(item => item.id === postId);
       const button = document.getElementById('page-reaction-' + postId);
       if (!post || !button || pageReactionPending.has(postId)) return;
       const previousReaction = post.myReaction;
       const previousCount = Number(post.reactionCount || 0);
-      const wasLiked = previousReaction === 'like';
-      post.myReaction = wasLiked ? null : 'like';
-      post.reactionCount = Math.max(0, previousCount + (wasLiked ? -1 : (previousReaction ? 0 : 1)));
+      const wasSameReaction = previousReaction === reaction;
+      post.myReaction = wasSameReaction ? null : reaction;
+      post.reactionCount = Math.max(0, previousCount + (wasSameReaction ? -1 : (previousReaction ? 0 : 1)));
       const paintReaction = () => {
         button.innerHTML = '<i class="fa-solid fa-thumbs-up mr-1"></i>' +
           (post.myReaction ? 'Liked' : 'Like') + ' (' + post.reactionCount + ')';
@@ -2705,7 +2738,7 @@
       button.disabled = true;
       button.classList.add('opacity-60');
       try {
-        await window.FaceHUB.api.setPagePostReaction(postId, 'like');
+        await window.FaceHUB.api.setPagePostReaction(postId, reaction);
         await refreshPublicPageEngagement(postId);
         paintReaction();
       } catch (error) {
@@ -2961,7 +2994,7 @@
         </div>`;
     }
 
-    async function togglePagePostReaction(postId) {
+    async function togglePagePostReaction(postId, reaction = 'like') {
       const post = state.page.posts.find(item => item.id === postId);
       const button = document.getElementById('page-reaction-' + postId);
       if (!post || !button || pageReactionPending.has(postId)) return;
@@ -2970,9 +3003,9 @@
       // surrounding content when someone reacts.
       const previousReaction = post.myReaction;
       const previousCount = Number(post.reactionCount || 0);
-      const wasLiked = previousReaction === 'like';
-      post.myReaction = wasLiked ? null : 'like';
-      post.reactionCount = Math.max(0, previousCount + (wasLiked ? -1 : (previousReaction ? 0 : 1)));
+      const wasSameReaction = previousReaction === reaction;
+      post.myReaction = wasSameReaction ? null : reaction;
+      post.reactionCount = Math.max(0, previousCount + (wasSameReaction ? -1 : (previousReaction ? 0 : 1)));
       const paintReaction = () => {
         button.innerHTML = '<i class="fa-solid fa-thumbs-up mr-1"></i>' +
           (post.myReaction ? 'Liked' : 'Like') + ' (' + post.reactionCount + ')';
@@ -2985,7 +3018,7 @@
       button.classList.add('opacity-60');
 
       try {
-        await window.FaceHUB.api.setPagePostReaction(postId, 'like');
+        await window.FaceHUB.api.setPagePostReaction(postId, reaction);
         const engagement = await window.FaceHUB.api.loadPagePostEngagement(postId);
         post.myReaction = engagement.myReaction;
         post.reactionCount = engagement.reactionCount;
