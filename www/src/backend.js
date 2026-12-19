@@ -376,8 +376,10 @@ export async function searchProfiles(searchText, limit = 20, offset = 0) {
   if (profilesResult.error) throw profilesResult.error;
   if (blocksResult.error) throw blocksResult.error;
   if (relationshipsResult.error) throw relationshipsResult.error;
-  const blockedIds = new Set((blocksResult.data || []).map(row => row.blocker_id === userId ? row.blocked_id : row.blocker_id));
-  const blockedIds = new Set((blocksResult.data || []).map(row => row.blocked_id));
+  const rawProfiles = profilesResult.data || [];
+  const blockedIds = new Set((blocksResult.data || []).map(row =>
+    row.blocker_id === userId ? row.blocked_id : row.blocker_id
+  ));
   const profiles = rawProfiles.filter(profile => !blockedIds.has(profile.id));
   const mutualResult = profiles.length
     ? await supabase.rpc('get_friend_mutual_counts', { p_target_ids: profiles.map(profile => profile.id) })
