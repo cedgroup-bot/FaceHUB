@@ -88,8 +88,9 @@ $function$;
 revoke all on function public.create_messenger_conversation(uuid[], text) from public, anon;
 grant execute on function public.create_messenger_conversation(uuid[], text) to authenticated;
 
--- Remove the temporary rollback-only deletion mechanism. Conversation
--- creation is now transactional inside the RPC.
+-- Remove all earlier creator rollback policies. Conversation creation is now
+-- transactional inside the RPC; no client-side conversation DELETE is needed.
+drop policy if exists conversations_delete_creator on public.conversations;
 drop policy if exists conversations_delete_creator_uninitialized on public.conversations;
 drop trigger if exists guard_conversation_bootstrap_delete on public.conversations;
 drop function if exists private.guard_conversation_bootstrap_delete();
