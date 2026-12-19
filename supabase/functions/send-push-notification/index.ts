@@ -71,35 +71,36 @@ Deno.serve(async req => {
   const title = actor?.display_name || "FaceHUB";
   const body = notification.body || (notification.kind === "call" ? "Incoming call" : "You have a new notification");
   const results = await Promise.all((devices || []).map(async device => {
+    const messengerMessage = notification.kind === "message" && notification.entity_type === "conversation";
+    const fcmMessage = {
+      token: device.token,
+      data: {
+        notification_id: notification.id,
+        kind: notification.kind,
+        entity_type: notification.entity_type || "",
+        entity_id: notification.entity_id || "",
+        title,
+        body
+      },
+      android: {
+        priority: "high",
+        ...(messengerMessage ? {} : {
+          notification: {
+            channel_id: notification.kind === "call" ? "facehub_calls" : "facehub_notifications",
+            ...(notification.kind === "call" ? { sound: "default" } : {})
+          }
+        })
+      },
+      // Messenger uses data-only delivery so the native Firebase service can
+      // create a conversation bubble while the WebView is closed. Other types
+      // keep their existing system-rendered notification behavior.
+      ...(messengerMessage ? {} : { notification: { title, body } })
+    };
     const response = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
       method: "POST",
       headers: { Authorization: `Bearer ${access_token}`, "Content-Type": "application/json" },
-      const messengerMessage = notification.kind === "message" && notification.entity_type === "conversation";
-      const fcmMessage = {
-        token: device.token,
-        data: {
-          notification_id: notification.id,
-          kind: notification.kind,
-          entity_type: notification.entity_type || "",
-          entity_id: notification.entity_id || "",
-          title,
-          body
-        },
-        android: {
-          priority: "high",
-          ...(messengerMessage ? {} : {
-            notification: {
-              channel_id: notification.kind === "call" ? "facehub_calls" : "facehub_notifications",
-              ...(notification.kind === "call" ? { sound: "default" } : {})
-            }
-          })
-        },
-        // Messenger uses data-only delivery so the native Firebase service can
-        // create a true Android conversation bubble while the WebView is closed.
-        // Other notification types retain the system-rendered notification.
-        ...(messengerMessage ? {} : { notification: { title, body } })
-      };
-      body: JSON.stringify({ message: fcmMessage })    });
+      body: JSON.stringify({ message: fcmMessage })
+    });
     const responseBody = await response.json().catch(() => ({}));
     const unregistered = (responseBody?.error?.details || []).some((detail: any) => detail?.errorCode === "UNREGISTERED");
     return { ok: response.ok, status: response.status, token: device.token, unregistered };
