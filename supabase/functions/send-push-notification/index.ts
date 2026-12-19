@@ -58,7 +58,7 @@ Deno.serve(async req => {
             notification_id: notification.id, kind: notification.kind,
             entity_type: notification.entity_type || "", entity_id: notification.entity_id || ""
           },
-          android: { priority: "high", notification: { channel_id: "facehub_notifications", click_action: "FLUTTER_NOTIFICATION_CLICK" } }
+          android: { priority: "high", notification: { channel_id: "facehub_notifications" } }
         }
       })
     });
