@@ -3445,6 +3445,7 @@
       if (activeInboxWatch) { activeInboxWatch(); activeInboxWatch = null; }
       messageOpenGeneration++;
       if (activeMessageWatch) { activeMessageWatch(); activeMessageWatch = null; }
+      if (activeCallWatch) { activeCallWatch(); activeCallWatch = null; }
       activeChatId = null;
       // Invalidate any Page-post lookup started under the previous auth session.
       sharedPagePostRequest++;
