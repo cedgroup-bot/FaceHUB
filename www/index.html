@@ -2372,6 +2372,21 @@
               ${pg.reach.map((val, i) => `<div class="flex-1 flex flex-col items-center gap-1"><div class="w-full rounded-t-lg transition-all" style="height:${Math.round((val/maxReach)*100)}%; background:${pg.themeColor}"></div><span class="text-[9px] text-gray-400">D${i+1}</span></div>`).join('')}
             </div>
           </div>`;
+      } else if (pageTab === 'photos') {
+        const mediaPosts = filteredPosts.filter(post => post.media && post.media.url);
+        body = mediaPosts.length ? `
+          <section class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-3 space-y-3">
+            <div class="flex items-center justify-between"><h3 class="font-bold text-sm">Page photos &amp; videos</h3><span class="text-[10px] text-gray-500">${mediaPosts.length} posts with media</span></div>
+            <div class="grid grid-cols-2 gap-2">${mediaPosts.map(post => `<button type="button" onclick="pageTab='posts';renderPageView();setTimeout(()=>document.getElementById('page-post-${post.id}')?.scrollIntoView({behavior:'smooth',block:'center'}),50)" class="overflow-hidden rounded-xl bg-gray-100 dark:bg-gray-800 text-left">${post.media.type === 'video' ? `<video src="${esc(post.media.url)}" preload="metadata" class="w-full aspect-square object-cover" muted></video>` : `<img src="${esc(post.media.url)}" loading="lazy" class="w-full aspect-square object-cover" alt="Page post media">`}<span class="block p-2 text-[10px] text-gray-600 dark:text-gray-300 line-clamp-2">${esc(post.text || 'View post')}</span></button>`).join('')}</div>
+          </section>` : '<div class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-8 text-center text-xs text-gray-500">Photos and videos published by this Page will appear here.</div>';
+      } else if (pageTab === 'about') {
+        body = `
+          <section class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-4 space-y-3">
+            <h3 class="font-bold text-sm">About this Page</h3>
+            <div><p class="text-[10px] uppercase tracking-wide text-gray-400">Description</p><p class="text-sm mt-1 whitespace-pre-wrap">${esc(pg.bio || 'No Page description yet.')}</p></div>
+            <div class="grid grid-cols-2 gap-3"><div class="rounded-xl bg-gray-50 dark:bg-gray-800 p-3"><p class="text-lg font-black">${Number(pg.followers || 0).toLocaleString()}</p><p class="text-[10px] text-gray-500">Followers</p></div><div class="rounded-xl bg-gray-50 dark:bg-gray-800 p-3"><p class="text-sm font-bold">${esc(pg.category || 'Community')}</p><p class="text-[10px] text-gray-500">Category</p></div></div>
+            <div><p class="text-[10px] uppercase tracking-wide text-gray-400">Page action</p><p class="text-sm mt-1">${esc(pg.ctaLabel || pg.ctaType || 'Follow')}</p></div>
+          </section>`;
       } else {
         body = `
           <div class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-4 shadow-sm space-y-3">
@@ -2420,7 +2435,7 @@
           </div>
         </div>
         <div class="bg-white dark:bg-fh-darkCard flex border-b border-gray-200 dark:border-fh-darkBorder text-xs font-bold">
-          ${['posts','insights','manage'].map(t => `<button onclick="pageTab='${t}'; renderPageView()" class="flex-1 py-2.5 capitalize border-b-2 ${pageTab===t ? 'border-fh-blue text-fh-blue' : 'border-transparent text-gray-500'}">${t}</button>`).join('')}
+          ${['posts','photos','about','insights','manage'].map(t => `<button onclick="pageTab='${t}'; renderPageView()" class="flex-1 py-2.5 capitalize border-b-2 ${pageTab===t ? 'border-fh-blue text-fh-blue' : 'border-transparent text-gray-500'}">${t}</button>`).join('')}
         </div>
         <div class="space-y-2.5 mt-2">${body}</div>`;
     }
@@ -2553,53 +2568,82 @@
     }
 
     let currentPublicPage = null;
+    let currentPublicPageTab = 'posts';
+    function openPublicPagePostFromGallery(postId) {
+      currentPublicPageTab = 'posts';
+      renderPublicPageView();
+      window.setTimeout(() => {
+        const target = document.getElementById('public-page-post-' + postId);
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 60);
+    }
     function renderPublicPageView() {
       const page = currentPublicPage;
       if (!page) return;
       const view = document.getElementById('menu-sub-page');
+      const posts = Array.isArray(page.posts) ? page.posts : [];
+      const mediaPosts = posts.filter(post => post.media && post.media.url);
+      const postCards = posts.length ? posts.map(post => `
+        <article id="public-page-post-${esc(post.id)}" class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm space-y-2">
+          ${post.isRepost ? `
+            <div class="text-xs font-bold text-gray-600 dark:text-gray-300"><i class="fa-solid fa-retweet text-emerald-500 mr-1"></i>${esc(post.reposterName)} shared to ${esc(page.name)}</div>
+            ${post.text ? `<p class="text-sm whitespace-pre-wrap">${esc(post.text)}</p>` : ''}
+            <div class="rounded-xl border border-gray-200 dark:border-fh-darkBorder p-3 space-y-2">
+              <p class="text-xs font-bold">${esc(post.originalPageName)}</p>
+              ${post.originalText ? `<p class="text-sm whitespace-pre-wrap">${esc(post.originalText)}</p>` : ''}
+              ${post.media ? renderMediaWithDataSaver(post.id, post.media) : ''}
+              <button onclick="openSharedPagePost('${esc(post.originalPostId)}')" class="text-xs font-bold text-fh-blue">View original Page post</button>
+            </div>
+          ` : `
+            <div class="flex items-center gap-2 text-xs font-bold">${esc(page.name)} ${post.pinned ? '<span class="text-[9px] text-amber-600">PINNED</span>' : ''}</div>
+            ${post.text ? `<p class="text-sm whitespace-pre-wrap break-words">${esc(post.text)}</p>` : ''}
+            ${post.media ? renderMediaWithDataSaver(post.id, post.media) : ''}
+            <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder flex items-center justify-between text-[11px] text-gray-500">
+              <div class="flex items-center gap-3">
+                <button id="page-reaction-${esc(post.id)}" onclick="togglePublicPagePostReaction('${esc(post.id)}')" ${pageReactionPending.has(post.id) ? 'disabled' : ''} class="font-semibold ${post.myReaction ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${post.myReaction ? 'Liked' : 'Like'} (${post.reactionCount})</button>
+                <button onclick="togglePublicPagePostComments('${esc(post.id)}')" class="font-semibold"><i class="fa-regular fa-comment mr-1"></i>Comment (${post.commentCount})</button>
+                <button onclick="openRepostModal('page','${esc(post.id)}')" class="font-semibold"><i class="fa-solid fa-retweet mr-1"></i>Repost (${post.reposts||0})</button>
+              </div>
+              <button onclick="sharePagePost('${esc(post.id)}')" class="font-semibold text-fh-blue">Share</button>
+            </div>
+            ${pageEngagementOpen.has(post.id) ? renderPagePostComments(post.id) : ''}
+          `}
+        </article>`).join('') : '<div class="text-center text-xs text-gray-500 py-8">This Page has not published yet.</div>';
+      const gallery = mediaPosts.length ? `
+        <div class="grid grid-cols-2 gap-2">
+          ${mediaPosts.map(post => `
+            <button type="button" onclick="openPublicPagePostFromGallery('${esc(post.id)}')" class="relative overflow-hidden rounded-xl bg-gray-100 dark:bg-gray-800 aspect-square text-left">
+              ${post.media.type === 'video'
+                ? `<video src="${esc(post.media.url)}" preload="metadata" muted playsinline class="w-full h-full object-cover pointer-events-none"></video><span class="absolute inset-0 grid place-items-center text-white"><i class="fa-solid fa-circle-play text-3xl drop-shadow"></i></span>`
+                : `<img src="${esc(post.media.url)}" loading="lazy" alt="Photo from ${esc(page.name)}" class="w-full h-full object-cover">`}
+            </button>`).join('')}
+        </div>` : '<div class="text-center text-xs text-gray-500 py-8">No public photos or videos yet.</div>';
+      const activeContent = currentPublicPageTab === 'photos' ? gallery :
+        currentPublicPageTab === 'about' ? `
+          <section class="bg-white dark:bg-fh-darkCard rounded-2xl p-4 space-y-3">
+            <h3 class="font-extrabold text-sm">About</h3>
+            <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-pre-wrap">${esc(page.bio || 'This Page has not added an About description yet.')}</p>
+            <div class="border-t border-gray-100 dark:border-fh-darkBorder pt-3 flex items-center justify-between text-xs"><span class="text-gray-500">Followers</span><b>${Number(page.followers || 0).toLocaleString()}</b></div>
+          </section>` : postCards;
       view.innerHTML = `
         <div class="sticky top-0 z-10 bg-white/95 dark:bg-fh-darkCard/95 backdrop-blur border-b border-gray-200 dark:border-fh-darkBorder px-3 py-2.5 flex items-center gap-2">
           <button onclick="openMenuSub('page')" class="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800"><i class="fa-solid fa-arrow-left"></i></button>
           <h2 class="font-extrabold text-sm truncate flex-1">${esc(page.name)}</h2>
-          <button onclick="sharePublicPage('${page.id}','${esc(page.name)}')" class="text-fh-blue text-xs font-bold"><i class="fa-solid fa-share-nodes mr-1"></i>Share</button>
+          <button onclick="sharePublicPage('${esc(page.id)}','${esc(page.name)}')" class="text-fh-blue text-xs font-bold"><i class="fa-solid fa-share-nodes mr-1"></i>Share</button>
         </div>
-        ${page.cover ? `<img src="${esc(page.cover)}" alt="" class="w-full h-32 object-cover">` : `<div class="h-24" style="background:linear-gradient(120deg,${esc(page.themeColor)},#4338ca)"></div>`}
+        ${page.cover ? `<img src="${esc(page.cover)}" alt="" class="w-full h-32 object-cover">` : `<div class="h-24" style="background:linear-gradient(120deg,${esc(page.themeColor || '#1877f2')},#4338ca)"></div>`}
         <div class="bg-white dark:bg-fh-darkCard p-4 -mt-1 space-y-2">
           <div class="flex items-center gap-3">
             ${page.avatar ? `<img src="${esc(page.avatar)}" class="w-14 h-14 rounded-full object-cover border-2 border-white shadow">` : '<span class="w-14 h-14 rounded-full bg-blue-100 text-fh-blue flex items-center justify-center"><i class="fa-solid fa-flag text-xl"></i></span>'}
-            <div class="min-w-0 flex-1"><h1 class="font-extrabold text-base truncate">${esc(page.name)}</h1><p class="text-[11px] text-gray-500">${page.followers.toLocaleString()} followers</p></div>
+            <div class="min-w-0 flex-1"><h1 class="font-extrabold text-base truncate">${esc(page.name)}</h1><p class="text-[11px] text-gray-500">${Number(page.followers || 0).toLocaleString()} followers</p></div>
             <button onclick="togglePublicPageFollow()" class="px-3 py-2 rounded-xl text-xs font-bold ${page.isFollowing ? 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200' : 'bg-fh-blue text-white'}">${page.isFollowing ? 'Following' : 'Follow'}</button>
           </div>
           ${page.bio ? `<p class="text-xs text-gray-600 dark:text-gray-300">${esc(page.bio)}</p>` : ''}
         </div>
-        <div class="px-3 py-3 space-y-3">
-          ${page.posts.length ? page.posts.map(post => `
-            <article class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm space-y-2">
-              ${post.isRepost ? `
-                <div class="text-xs font-bold text-gray-600 dark:text-gray-300"><i class="fa-solid fa-retweet text-emerald-500 mr-1"></i>${esc(post.reposterName)} shared to ${esc(page.name)}</div>
-                ${post.text ? `<p class="text-sm whitespace-pre-wrap">${esc(post.text)}</p>` : ''}
-                <div class="rounded-xl border border-gray-200 dark:border-fh-darkBorder p-3 space-y-2">
-                  <p class="text-xs font-bold">${esc(post.originalPageName)}</p>
-                  ${post.originalText ? `<p class="text-sm whitespace-pre-wrap">${esc(post.originalText)}</p>` : ''}
-                  ${post.media ? renderMediaWithDataSaver(post.id, post.media) : ''}
-                  <button onclick="openSharedPagePost('${post.originalPostId}')" class="text-xs font-bold text-fh-blue">View original Page post</button>
-                </div>
-              ` : `
-                <div class="flex items-center gap-2 text-xs font-bold">${esc(page.name)} ${post.pinned ? '<span class="text-[9px] text-amber-600">PINNED</span>' : ''}</div>
-                ${post.text ? `<p class="text-sm whitespace-pre-wrap break-words">${esc(post.text)}</p>` : ''}
-                ${post.media ? renderMediaWithDataSaver(post.id, post.media) : ''}
-                <div class="pt-2 border-t border-gray-100 dark:border-fh-darkBorder flex items-center justify-between text-[11px] text-gray-500">
-                  <div class="flex items-center gap-3">
-                    <button id="page-reaction-${post.id}" onclick="togglePublicPagePostReaction('${post.id}')" ${pageReactionPending.has(post.id) ? 'disabled' : ''} class="font-semibold ${post.myReaction ? 'text-fh-blue' : ''} disabled:opacity-50"><i class="fa-solid fa-thumbs-up mr-1"></i>${post.myReaction ? 'Liked' : 'Like'} (${post.reactionCount})</button>
-                    <button onclick="togglePublicPagePostComments('${post.id}')" class="font-semibold"><i class="fa-regular fa-comment mr-1"></i>Comment (${post.commentCount})</button>
-                    <button onclick="openRepostModal('page','${post.id}')" class="font-semibold"><i class="fa-solid fa-retweet mr-1"></i>Repost (${post.reposts||0})</button>
-                  </div>
-                  <button onclick="sharePagePost('${post.id}')" class="font-semibold text-fh-blue">Share</button>
-                </div>
-                ${pageEngagementOpen.has(post.id) ? renderPagePostComments(post.id) : ''}
-              `}
-            </article>`).join('') : '<div class="text-center text-xs text-gray-500 py-8">This Page has not published yet.</div>'}
-        </div>`;
+        <nav class="sticky top-[45px] z-[9] flex bg-white dark:bg-fh-darkCard border-y border-gray-100 dark:border-fh-darkBorder">
+          ${['posts','photos','about'].map(tab => `<button onclick="currentPublicPageTab='${tab}';renderPublicPageView()" class="flex-1 py-3 text-xs font-bold capitalize border-b-2 ${currentPublicPageTab === tab ? 'border-fh-blue text-fh-blue' : 'border-transparent text-gray-500'}">${tab === 'photos' ? 'Photos & Videos' : tab}</button>`).join('')}
+        </nav>
+        <div class="px-3 py-3 space-y-3">${activeContent}</div>`;
     }
 
     async function refreshPublicPageEngagement(postId) {
