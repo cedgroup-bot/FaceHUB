@@ -32,3 +32,6 @@ verify_jwt = true
 
 [functions.messenger-turn-credentials]
 verify_jwt = true
+
+[functions.send-push-notification]
+verify_jwt = false
