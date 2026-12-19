@@ -96,6 +96,15 @@ export async function syncPushRegistration(userId) {
       importance: 5,
       vibration: true
     });
+    await PushNotifications.createChannel({
+      id: 'facehub_calls',
+      name: 'FaceHUB Calls',
+      description: 'Incoming voice and video calls',
+      importance: 5,
+      sound: 'default',
+      vibration: true,
+      visibility: 1
+    });
   }
 
   let permission = await PushNotifications.checkPermissions();
