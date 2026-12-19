@@ -97,3 +97,15 @@ drop function if exists private.is_uninitialized_conversation(uuid);
 
 -- Conversation deletion is not exposed to client sessions. Keep it server-controlled.
 revoke delete on table public.conversations from public, anon, authenticated;
+
+
+-- RLS policies are additive by default. A restrictive false policy makes
+-- client-side conversation deletion impossible even if an older permissive
+-- DELETE policy remains in the schema.
+drop policy if exists conversations_deny_client_delete on public.conversations;
+create policy conversations_deny_client_delete
+on public.conversations
+as restrictive
+for delete
+to authenticated
+using (false);
