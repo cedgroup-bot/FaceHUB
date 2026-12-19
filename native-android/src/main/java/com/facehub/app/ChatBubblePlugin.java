@@ -73,13 +73,13 @@ public class ChatBubblePlugin extends Plugin {
         if (Build.VERSION.SDK_INT >= 25) {
             ShortcutManager shortcuts = context.getSystemService(ShortcutManager.class);
             if (shortcuts != null) {
-                ShortcutInfo shortcut = new ShortcutInfo.Builder(context, shortcutId)
+                ShortcutInfo.Builder shortcutBuilder = new ShortcutInfo.Builder(context, shortcutId)
                         .setShortLabel(title.length() > 25 ? title.substring(0, 25) : title)
                         .setLongLabel(title)
                         .setIcon(icon)
-                        .setIntent(open)
-                        .setLongLived(Build.VERSION.SDK_INT >= 30)
-                        .build();
+                        .setIntent(open);
+                if (Build.VERSION.SDK_INT >= 30) shortcutBuilder.setLongLived(true);
+                ShortcutInfo shortcut = shortcutBuilder.build();
                 try { shortcuts.addDynamicShortcuts(Collections.singletonList(shortcut)); }
                 catch (RuntimeException ignored) { /* User or launcher may limit dynamic shortcuts. */ }
             }
