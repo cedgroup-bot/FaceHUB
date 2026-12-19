@@ -51,7 +51,7 @@ async function applySession(session, eventGeneration, { skipConfirmation = false
   const previousUserId = lastAppliedSessionId;
   lastAppliedSessionId = userId;
   runtime.session = session || null;
-  syncPushRegistration(userId, previousUserId).catch(error => {
+  syncPushRegistration(userId).catch(error => {
     console.warn('[FaceHUB] Push registration is not ready:', error.message || error);
   });
   if (session?.user) watchIncomingCalls(); else stopWatchingIncomingCalls();
@@ -115,7 +115,7 @@ function queueAuthEvent(event, session) {
         hasAppliedInitialSession = true;
         // Keep device-token ownership aligned with the auth event even when
         // session confirmation is temporarily unavailable.
-        syncPushRegistration(eventUserId, previousUserId).catch(pushError => {
+        syncPushRegistration(eventUserId).catch(pushError => {
           console.warn('[FaceHUB] Push registration is not ready:', pushError.message || pushError);
         });
         watchIncomingCalls();
