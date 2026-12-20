@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { createSignedMediaUrlMap, createRepostMedia, resolveFeedMediaUrl } from './feed-media-signing.js';
 
 const config = window.FACEHUB_CONFIG || {};
 if (!config.supabaseUrl || !config.supabasePublishableKey) {
@@ -183,16 +184,28 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
   const feedRepostCounts = new Map();
   for (const row of repostRows || []) feedRepostCounts.set(row.source_post_id, (feedRepostCounts.get(row.source_post_id) || 0) + 1);
 
+  // Fetch durable repost sources before signing, then mint all regular Feed
+  // and personal-repost media URLs in one deduplicated Storage request.
+
+  const firstMediaByPost = new Map((posts || []).map(post => [
+    post.id, [...(post.post_media || [])].sort((a, b) => a.position - b.position)[0] || null
+  ]));
+  const firstMediaByRepost = new Map((persistedReposts || []).map(row => [
+    row.id, [...(row.source?.post_media || [])].sort((a, b) => a.position - b.position)[0] || null
+  ]));
+  const feedMediaPaths = [
+    ...firstMediaByPost.values(), ...firstMediaByRepost.values()
+  ].filter(Boolean).map(item => item.storage_path);
+  const feedMediaUrls = await signedSocialMediaBatch(feedMediaPaths);
+
   const regularPosts = await Promise.all((posts || []).map(async post => {
     const author = profileById.get(post.author_id);
-    const firstMedia = (post.post_media || []).sort((a,b) => a.position - b.position)[0];
-    let media = null;
-    if (firstMedia) {
-      const { data: signed, error: signedError } = await supabase.storage
-        .from('facehub-media').createSignedUrl(firstMedia.storage_path, 3600);
-      if (signedError) throw signedError;
-      media = { type: firstMedia.media_type, url: signed.signedUrl, storagePath: firstMedia.storage_path };
-    }
+    const firstMedia = firstMediaByPost.get(post.id);
+    const media = firstMedia ? {
+      type: firstMedia.media_type,
+      url: feedMediaUrls.get(firstMedia.storage_path) || null,
+      storagePath: firstMedia.storage_path
+    } : null;
     const reactions = post.post_reactions || [];
     return {
       id: post.id,
@@ -233,14 +246,8 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     if (!source) return null;
     const reposter = persistedProfileById.get(row.user_id);
     const originalAuthor = persistedProfileById.get(source.author_id);
-    const firstMedia = [...(source.post_media || [])].sort((a, b) => a.position - b.position)[0];
-    let media = null;
-    if (firstMedia) {
-      const { data: signed, error: signedError } = await supabase.storage.from('facehub-media')
-        .createSignedUrl(firstMedia.storage_path, 3600);
-      if (signedError) throw signedError;
-      media = { type: firstMedia.media_type, url: signed.signedUrl, storagePath: firstMedia.storage_path };
-    }
+    const firstMedia = firstMediaByRepost.get(row.id);
+    const media = createRepostMedia(firstMedia, feedMediaUrls);
     return {
       id: row.id, sourcePostId: source.id, createdAt: row.created_at,
       author: reposter?.display_name || 'FaceHUB member', avatar: reposter?.avatar_url || '',
@@ -271,10 +278,10 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     const repostCounts = await loadPagePostRepostCounts(ids);
     pagePosts = await Promise.all((pageRows || []).map(async row => ({
       id: row.id, createdAt: row.created_at, isPagePost: true, pageId: row.page_id, pageName: row.pages.name,
-      author: row.pages.name, avatar: row.pages.avatar_path ? await signedSocialMedia(row.pages.avatar_path) : '',
+      author: row.pages.name, avatar: row.pages.avatar_path ? await signedSocialMediaForFeed(row.pages.avatar_path) : '',
       themeColor: row.pages.theme_color || '#1877F2', text: row.body || '',
       time: new Date(row.created_at).toLocaleString(),
-      media: row.media_path ? { type: row.media_type, url: await signedSocialMedia(row.media_path), storagePath: row.media_path } : null,
+      media: row.media_path ? { type: row.media_type, url: await signedSocialMediaForFeed(row.media_path), storagePath: row.media_path } : null,
       likes: Number(summaryById.get(row.id)?.reaction_count || 0),
       liked: summaryById.get(row.id)?.my_reaction === 'like',
       commentCount: Number(summaryById.get(row.id)?.comment_count || 0),
@@ -296,7 +303,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     const source = row.source;
     const profile = repostProfileById.get(row.user_id);
     const media = source.media_path
-      ? { type: source.media_type, url: await signedSocialMedia(source.media_path), storagePath: source.media_path }
+      ? { type: source.media_type, url: await signedSocialMediaForFeed(source.media_path), storagePath: source.media_path }
       : null;
     return {
       id: row.id, createdAt: row.created_at, author: profile?.display_name || 'FaceHUB member',
@@ -1581,6 +1588,24 @@ async function uploadSocialMedia(user, scope, parentId, file) {
   });
   if (error) throw error;
   return { path, type: file.type.startsWith('video/') ? 'video' : 'image' };
+}
+
+async function signedSocialMediaBatch(paths) {
+  return createSignedMediaUrlMap(
+    paths,
+    (uniquePaths, expiresIn) =>
+      supabase.storage.from('facehub-media').createSignedUrls(uniquePaths, expiresIn),
+    error => console.warn('[FaceHUB] Batched Feed media signing failed:', error.message || error)
+  );
+}
+
+// A media failure must not hide an otherwise readable Feed card.
+async function signedSocialMediaForFeed(path) {
+  return resolveFeedMediaUrl(
+    path,
+    signedSocialMedia,
+    error => console.warn('[FaceHUB] Feed media URL signing failed; preserving card for retry:', error.message || error)
+  );
 }
 
 async function signedSocialMedia(path) {
