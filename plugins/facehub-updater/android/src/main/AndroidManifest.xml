@@ -2,7 +2,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application>
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name="com.facehub.updater.FaceHUBUpdateFileProvider"
             android:authorities="${applicationId}.facehub-updates.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
