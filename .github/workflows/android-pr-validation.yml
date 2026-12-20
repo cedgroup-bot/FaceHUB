@@ -297,7 +297,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: FaceHUB-PR-${{ github.event.pull_request.number || 'manual' }}-debug
+          name: FaceHUB-v${{ steps.app_version.outputs.name }}-PR-${{ github.event.pull_request.number || 'manual' }}-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
