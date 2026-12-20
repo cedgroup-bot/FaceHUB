@@ -144,7 +144,8 @@ begin
   from public.messages
   where conversation_id = 'd4000000-0000-4000-8000-000000000094'
     and sender_id = 'b2000000-0000-4000-8000-000000000092'
-    and shared_item->>'type' = 'note';
+    and shared_item->>'type' = 'note'
+    and shared_item->>'id' = 'c3000000-0000-4000-8000-000000000093';
   if v_count <> 1 or v_text <> 'A note to share in Messenger' then
     raise exception 'Recipient could not read shared Messenger note preview';
   end if;
