@@ -699,28 +699,74 @@
       showToast(dataSaverMode ? 'Data Saver Mode ON' : 'Data Saver Mode OFF');
     }
 
+    function showSavedMediaRetry(element, storagePath, mediaType, mediaClasses = '') {
+      if (!element?.parentNode || !storagePath) return;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'w-full py-8 rounded-xl bg-gray-100 dark:bg-gray-800 text-sm text-fh-blue font-semibold';
+      button.textContent = 'Media unavailable — tap to retry';
+      button.dataset.storagePath = storagePath;
+      button.dataset.mediaType = mediaType === 'video' ? 'video' : 'image';
+      button.dataset.mediaClasses = mediaClasses || element.className || 'w-full rounded-xl object-cover max-h-96';
+      button.onclick = () => retrySavedMedia(button, button.dataset.storagePath);
+      element.replaceWith(button);
+    }
+
+    function fhIsSameMediaSession(expectedUserId, currentUserId) {
+      return typeof expectedUserId === 'string' && expectedUserId.length > 0 && expectedUserId === currentUserId;
+    }
+
     async function retrySavedMedia(element, storagePath) {
-      if (!element || !storagePath || element.dataset.mediaRetrying === 'true' || element.dataset.mediaRetried === 'true') return;
+      if (!element || !storagePath || element.dataset.mediaRetrying === 'true') return;
+      const sessionUserId = window.FaceHUB?.runtime?.session?.user?.id || null;
+      if (!sessionUserId) return;
       element.dataset.mediaRetrying = 'true';
+      const mediaType = element.dataset.mediaType === 'video' || element.tagName === 'VIDEO' ? 'video' : 'image';
+      const mediaClasses = element.dataset.mediaClasses || element.className || 'w-full rounded-xl object-cover max-h-96';
       try {
         const freshUrl = await window.FaceHUB?.api?.refreshMediaUrl?.(storagePath);
+        if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !element.isConnected) return;
         if (!freshUrl) throw new Error('Could not refresh media URL.');
-        element.dataset.mediaRetried = 'true';
+        let media = element;
         if (element.tagName === 'BUTTON') {
-          const type = element.dataset.mediaType === 'video' ? 'video' : 'image';
-          const media = document.createElement(type === 'video' ? 'video' : 'img');
-          media.className = element.dataset.mediaClasses || 'w-full rounded-xl object-cover max-h-96';
-          media.dataset.storagePath = storagePath; media.dataset.mediaRetried = 'true';
-          if (type === 'video') { media.controls = true; media.playsInline = true; media.preload = 'metadata'; }
-          else { media.alt = 'Archived media'; media.onclick = () => openLightbox(media.src); }
-          media.onerror = () => console.warn('[FaceHUB] Refreshed media URL could not be loaded.');
-          media.src = freshUrl; element.replaceWith(media);
-        } else { element.src = freshUrl; if (element.tagName === 'VIDEO') element.load(); }
+          media = document.createElement(mediaType === 'video' ? 'video' : 'img');
+          media.className = mediaClasses;
+          media.dataset.storagePath = storagePath;
+          if (mediaType === 'video') {
+            media.controls = true;
+            media.playsInline = true;
+            media.preload = 'metadata';
+          } else {
+            media.alt = 'Archived media';
+            media.onclick = () => openLightbox(media.src);
+          }
+          element.replaceWith(media);
+        }
+        // A refreshed URL gets one browser load attempt. If it also fails,
+        // expose a manual retry control instead of looping or locking retries.
+        media.onerror = () => {
+          if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !media.isConnected) return;
+          console.warn('[FaceHUB] Refreshed media URL could not be loaded.');
+          showSavedMediaRetry(media, storagePath, mediaType, mediaClasses);
+        };
+        media.onload = () => {
+          if (fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null)) media.dataset.mediaRetrying = 'false';
+        };
+        media.onloadedmetadata = () => {
+          if (fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null)) media.dataset.mediaRetrying = 'false';
+        };
+        media.src = freshUrl;
+        if (media.tagName === 'VIDEO') media.load();
       } catch (error) {
+        if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !element.isConnected) return;
         console.warn('[FaceHUB] Media URL refresh failed:', error?.message || error);
-        if (element.tagName === 'BUTTON') { element.textContent = 'Media unavailable — tap to retry'; element.dataset.mediaRetried = 'false'; }
-        else if (element.tagName === 'IMG') element.src = 'https://placehold.co/600x360/64748B/FFFFFF?text=Media+Unavailable';
-      } finally { element.dataset.mediaRetrying = 'false'; }
+        showSavedMediaRetry(element, storagePath, mediaType, mediaClasses);
+      } finally {
+        // A stale request must not mutate a detached element or a new account's UI.
+        if (fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) && element.isConnected) {
+          element.dataset.mediaRetrying = 'false';
+        }
+      }
     }
     function renderMediaWithDataSaver(id, media, classes = '') {
       if (!media) return '';
@@ -959,9 +1005,10 @@
     function fhSaveStories(){localStorage.setItem(fhAccountStorageKey(FH_STORY_KEY),JSON.stringify(fhLocalStories));localStorage.setItem(fhAccountStorageKey(FH_ARCHIVE_KEY),JSON.stringify(fhArchivedStories));localStorage.setItem(fhAccountStorageKey(FH_VIEWED_KEY),JSON.stringify([...fhViewed]));}
     function fhExpireStories(){const now=Date.now();fhLocalStories=fhLocalStories.filter(x=>{if(x.expiresAt>now)return true;fhArchivedStories.push(x);return false;});fhSaveStories();}
     function fhMe(){return {id:window.FaceHUB?.runtime?.session?.user?.id||'local-me',author:state.profile?.name||'You',avatar:state.profile?.avatar||DEFAULT_AVATAR};}
+    function fhNormalizeStoryMedia(x){const media=x?.media;if(media)return {...media,storagePath:media.storagePath||x.media_path||x.storagePath||null};if(x?.media_type==='text')return {type:'text'};return {type:x?.media_type||'image',url:x?.media_url||x?.url||null,storagePath:x?.media_path||x?.storagePath||null};}
     function renderStories(){
       fhExpireStories();const strip=document.getElementById('stories-strip');if(!strip)return;
-      const remote=(state.stories||[]).map((x,i)=>({...x,id:x.id||'remote-'+i,createdAt:x.createdAt||Date.now(),expiresAt:x.expiresAt||Date.now()+86400000,media:x.media||{type:'image',url:x.media_url||x.url},isRemote:true}));
+      const remote=(state.stories||[]).map((x,i)=>({...x,id:x.id||'remote-'+i,createdAt:x.createdAt||Date.now(),expiresAt:x.expiresAt||Date.now()+86400000,media:fhNormalizeStoryMedia(x),isRemote:true}));
       const all=[...fhLocalStories,...remote].filter(x=>x.expiresAt>Date.now());
       const groups=new Map();all.forEach(x=>{const k=x.userId||x.author; if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x);});groups.forEach(group=>group.sort((a,b)=>a.createdAt-b.createdAt));
       const ordered=[...groups.values()].sort((a,b)=>Number(a.every(x=>fhViewed.has(x.id)))-Number(b.every(x=>fhViewed.has(x.id))));
