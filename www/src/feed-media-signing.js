@@ -38,3 +38,15 @@ export function createRepostMedia(firstMedia, signedUrls) {
     storagePath: firstMedia.storage_path
   };
 }
+
+
+// A single Feed card must survive a temporary signed-URL failure.
+export async function resolveFeedMediaUrl(path, signUrl, onError = () => {}) {
+  if (!path) return null;
+  try {
+    return await signUrl(path);
+  } catch (error) {
+    onError(error);
+    return null;
+  }
+}
