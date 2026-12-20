@@ -2779,6 +2779,13 @@ export async function loadFriendProfilePosts(targetUserId, limit = 30) {
       commentCount: (post.comments || []).length, isOwn: post.author_id === currentUserId };
   }));
 }
+export async function recordProfileView(profileId) {
+  const targetId = String(profileId || '').trim();
+  if (!targetId) throw new Error('Profile ID is missing.');
+  const { error } = await supabase.rpc('record_profile_view', { target_profile_id: targetId });
+  if (error) throw error;
+}
+
 export async function getProfileViewSettings() {
   const { data: authData, error: authError } = await supabase.auth.getUser();
   if (authError) throw authError;
