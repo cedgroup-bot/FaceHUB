@@ -488,7 +488,15 @@ jobs:
       - name: Build production release APK
         if: steps.release_signing.outputs.available == 'true'
         working-directory: android
-        run: ./gradlew assembleRelease --no-daemon --stacktrace
+        env:
+          FACEHUB_KEYSTORE_PATH: ${{ runner.temp }}/facehub-production.jks
+          FACEHUB_KEYSTORE_PASSWORD: ${{ secrets.FACEHUB_KEYSTORE_PASSWORD }}
+          FACEHUB_KEY_ALIAS: ${{ secrets.FACEHUB_KEY_ALIAS }}
+          FACEHUB_KEY_PASSWORD: ${{ secrets.FACEHUB_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -s "$FACEHUB_KEYSTORE_PATH"
+          ./gradlew assembleRelease --no-daemon --stacktrace
       - name: Verify production APK signature and identity
         if: steps.release_signing.outputs.available == 'true'
         shell: bash
@@ -502,6 +510,10 @@ jobs:
           "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
           ACTUAL="$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
           EXPECTED="$(printf '%s' "$FACEHUB_RELEASE_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if ! [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::FACEHUB_RELEASE_CERT_SHA256 must be a 64-character SHA-256 fingerprint."
+            exit 1
+          fi
           if [ -z "$ACTUAL" ] || [ "$ACTUAL" != "$EXPECTED" ]; then
             echo "::error::Release APK certificate does not match FACEHUB_RELEASE_CERT_SHA256; refusing to publish."
             exit 1
