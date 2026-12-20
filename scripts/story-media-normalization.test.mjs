@@ -43,6 +43,17 @@ test('preserves text Stories and normalized media metadata', () => {
 const sessionMatch = html.match(/function fhIsSameMediaSession\(expectedUserId, currentUserId\)\s*\{[^}]+\}/);
 assert.ok(sessionMatch, 'Story retry session guard must exist in the browser application');
 const sameSession = vm.runInNewContext('(' + sessionMatch[0].replace(/^function fhIsSameMediaSession/, 'function') + ')');
+const attachedSource = extractFunction(html, 'function fhIsElementAttached(element)');
+const isAttached = vm.runInNewContext('(' + attachedSource.replace(/^function fhIsElementAttached/, 'function') + ')', {
+  document: { documentElement: { contains: element => element.parentNode != null } }
+});
+
+test('supports older WebViews without Node.isConnected', () => {
+  const legacyElement = { parentNode: {} };
+  assert.equal(isAttached(legacyElement), true);
+  legacyElement.parentNode = null;
+  assert.equal(isAttached(legacyElement), false);
+});
 
 test('allows a retry only while the same authenticated account remains active', () => {
   assert.equal(sameSession('user-a', 'user-a'), true);
@@ -75,6 +86,7 @@ function extractFunction(source, signature) {
 
 const retrySource = extractFunction(html, 'async function retrySavedMedia(element, storagePath)');
 const sameSessionSource = extractFunction(html, 'function fhIsSameMediaSession(expectedUserId, currentUserId)');
+const attachedFunctionSource = extractFunction(html, 'function fhIsElementAttached(element)');
 const makeRetryHarness = (initialUserId, refreshMediaUrl) => {
   const context = {
     window: { FaceHUB: { runtime: { session: { user: { id: initialUserId } } }, api: { refreshMediaUrl } } },
@@ -84,6 +96,7 @@ const makeRetryHarness = (initialUserId, refreshMediaUrl) => {
     openLightbox() {}
   };
   context.fhIsSameMediaSession = vm.runInNewContext(`(${sameSessionSource.replace(/^function fhIsSameMediaSession/, 'function')})`);
+  context.fhIsElementAttached = vm.runInNewContext(`(${attachedFunctionSource.replace(/^function fhIsElementAttached/, 'function')})`, context);
   context.retry = vm.runInNewContext(`(${retrySource.replace(/^async function retrySavedMedia/, 'async function')})`, context);
   return context;
 };
