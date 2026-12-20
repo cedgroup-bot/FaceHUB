@@ -87,3 +87,32 @@ test('shared refresh cleanup pauses and releases video and audio sources', () =>
   assert.equal(ctx.fhActiveVideo, null);
   assert.equal(ctx.videoMuted, true);
 });
+
+test('an expired user gesture does not turn a later programmatic pause into a manual pause', () => {
+  let now = 1000;
+  const ctx = loadProductionPlaybackFunctions();
+  ctx.Date = { now: () => now };
+  const player = fakePlayer();
+  ctx.fhRecordVideoPauseIntent({ isTrusted: true, target: player });
+  now = 2500;
+  ctx.fhMarkManualVideoPause({ isTrusted: true, target: player });
+  assert.equal(ctx.fhShouldAutoPlayVideo(player), true);
+});
+
+test('manual-pause detection ignores players outside Video Feed', () => {
+  const ctx = loadProductionPlaybackFunctions();
+  const player = fakePlayer();
+  player.closest = () => null;
+  ctx.fhRecordVideoPauseIntent({ isTrusted: true, target: player });
+  ctx.fhMarkManualVideoPause({ isTrusted: true, target: player });
+  assert.equal(ctx.fhShouldAutoPlayVideo(player), true);
+});
+
+test('manual-pause detection ignores non-video event targets', () => {
+  const ctx = loadProductionPlaybackFunctions();
+  const button = fakePlayer('BUTTON');
+  ctx.fhRecordVideoPauseIntent({ isTrusted: true, target: button });
+  ctx.fhMarkManualVideoPause({ isTrusted: true, target: button });
+  assert.equal(ctx.fhShouldAutoPlayVideo(button), true);
+});
+
