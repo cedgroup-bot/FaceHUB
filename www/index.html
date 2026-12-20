@@ -702,9 +702,11 @@
 
     async function retrySavedMedia(element, storagePath) {
       if (!element || !storagePath || element.dataset.mediaRetrying === 'true' || element.dataset.mediaRetried === 'true') return;
+      const sessionUserId = window.FaceHUB?.runtime?.session?.user?.id || null;
       element.dataset.mediaRetrying = 'true';
       try {
         const freshUrl = await window.FaceHUB?.api?.refreshMediaUrl?.(storagePath);
+        if (sessionUserId !== (window.FaceHUB?.runtime?.session?.user?.id || null)) return;
         if (!freshUrl) throw new Error('Could not refresh media URL.');
         element.dataset.mediaRetried = 'true';
         // A retry button has no media src. Replace it with a real media element
@@ -734,6 +736,7 @@
           if (element.tagName === 'VIDEO') element.load();
         }
       } catch (error) {
+        if (sessionUserId !== (window.FaceHUB?.runtime?.session?.user?.id || null)) return;
         console.warn('[FaceHUB] Media URL refresh failed:', error?.message || error);
         if (element.tagName === 'IMG') element.src = 'https://placehold.co/600x360/64748B/FFFFFF?text=Media+Unavailable';
         if (element.tagName === 'BUTTON') {
@@ -992,9 +995,10 @@
     function fhSaveStories(){localStorage.setItem(fhAccountStorageKey(FH_STORY_KEY),JSON.stringify(fhLocalStories));localStorage.setItem(fhAccountStorageKey(FH_ARCHIVE_KEY),JSON.stringify(fhArchivedStories));localStorage.setItem(fhAccountStorageKey(FH_VIEWED_KEY),JSON.stringify([...fhViewed]));}
     function fhExpireStories(){const now=Date.now();fhLocalStories=fhLocalStories.filter(x=>{if(x.expiresAt>now)return true;fhArchivedStories.push(x);return false;});fhSaveStories();}
     function fhMe(){return {id:window.FaceHUB?.runtime?.session?.user?.id||'local-me',author:state.profile?.name||'You',avatar:state.profile?.avatar||DEFAULT_AVATAR};}
+    function fhNormalizeStoryMedia(x){const media=x?.media;if(media)return {...media,storagePath:media.storagePath||x.media_path||x.storagePath||null};if(x?.media_type==='text')return {type:'text'};return {type:x?.media_type||'image',url:x?.media_url||x?.url||null,storagePath:x?.media_path||x?.storagePath||null};}
     function renderStories(){
       fhExpireStories();const strip=document.getElementById('stories-strip');if(!strip)return;
-      const remote=(state.stories||[]).map((x,i)=>({...x,id:x.id||'remote-'+i,createdAt:x.createdAt||Date.now(),expiresAt:x.expiresAt||Date.now()+86400000,media:x.media||{type:'image',url:x.media_url||x.url},isRemote:true}));
+      const remote=(state.stories||[]).map((x,i)=>({...x,id:x.id||'remote-'+i,createdAt:x.createdAt||Date.now(),expiresAt:x.expiresAt||Date.now()+86400000,media:fhNormalizeStoryMedia(x),isRemote:true}));
       const all=[...fhLocalStories,...remote].filter(x=>x.expiresAt>Date.now());
       const groups=new Map();all.forEach(x=>{const k=x.userId||x.author; if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x);});
       const ordered=[...groups.values()].sort((a,b)=>Number(a.every(x=>fhViewed.has(x.id)))-Number(b.every(x=>fhViewed.has(x.id))));
