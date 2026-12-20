@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const source = fs.readFileSync(new URL('../www/index.html', import.meta.url), 'utf8');
+
+function loadProductionPlaybackFunctions() {
+  const manualState = source.match(/const manuallyPausedVideos = new WeakSet\(\);[\s\S]*?function fhShouldAutoPlayVideo\(player\) \{[\s\S]*?\n    \}/)?.[0];
+  const cleanup = source.match(/function pauseVideosWithin\(container\) \{[\s\S]*?\n    \}/)?.[0];
+  assert.ok(manualState, 'manual-pause policy must exist in production HTML');
+  assert.ok(cleanup, 'shared media cleanup must exist in production HTML');
+  const context = { WeakSet, fhActiveVideo: null, videoMuted: false, console };
+  vm.createContext(context);
+  vm.runInContext(manualState + '\\n' + cleanup, context);
+  return context;
+}
+
+function fakePlayer(tagName = 'VIDEO') {
+  return {
+    tagName, paused: false, muted: false, src: 'blob:playing',
+    removed: false, loaded: false, attributes: { src: 'blob:playing' },
+    children: [],
+    pause() { this.paused = true; },
+    removeAttribute(name) { delete this.attributes[name]; this.removed = true; },
+    querySelectorAll(selector) { return selector === 'source' ? this.children : []; },
+    load() { this.loaded = true; },
+    closest(selector) { return selector === '#video-feed-container' ? {} : null; }
+  };
+}
+
+test('a trusted native-controls pause blocks later observer autoplay', () => {
+  const ctx = loadProductionPlaybackFunctions();
+  const player = fakePlayer();
+  ctx.fhMarkManualVideoPause({ isTrusted: true, target: player });
+  assert.equal(ctx.fhShouldAutoPlayVideo(player), false);
+});
+
+test('an untrusted programmatic pause does not become a manual pause', () => {
+  const ctx = loadProductionPlaybackFunctions();
+  const player = fakePlayer();
+  ctx.fhMarkManualVideoPause({ isTrusted: false, target: player });
+  assert.equal(ctx.fhShouldAutoPlayVideo(player), true);
+});
+
+test('an explicit trusted play clears the manual-pause block', () => {
+  const ctx = loadProductionPlaybackFunctions();
+  const player = fakePlayer();
+  ctx.fhMarkManualVideoPause({ isTrusted: true, target: player });
+  ctx.fhClearManualVideoPause({ isTrusted: true, target: player });
+  assert.equal(ctx.fhShouldAutoPlayVideo(player), true);
+});
+
+test('manual pause state is isolated per Video Feed player', () => {
+  const ctx = loadProductionPlaybackFunctions();
+  const paused = fakePlayer();
+  const other = fakePlayer();
+  ctx.fhMarkManualVideoPause({ isTrusted: true, target: paused });
+  assert.equal(ctx.fhShouldAutoPlayVideo(paused), false);
+  assert.equal(ctx.fhShouldAutoPlayVideo(other), true);
+});
+
+test('shared refresh cleanup pauses and releases video and audio sources', () => {
+  const ctx = loadProductionPlaybackFunctions();
+  const video = fakePlayer('VIDEO');
+  const audio = fakePlayer('AUDIO');
+  const source = { attributes: { src: 'blob:source' }, removeAttribute(name) { delete this.attributes[name]; } };
+  video.children = [source];
+  const container = {
+    contains(player) { return player === video; },
+    querySelectorAll(selector) { return selector === 'video, audio' ? [video, audio] : []; }
+  };
+  ctx.fhActiveVideo = video;
+  ctx.videoMuted = false;
+  ctx.pauseVideosWithin(container);
+  for (const player of [video, audio]) {
+    assert.equal(player.paused, true);
+    assert.equal(player.removed, true);
+    assert.equal(player.loaded, true);
+  }
+  assert.equal(video.muted, true);
+  assert.equal(source.attributes.src, undefined);
+  assert.equal(ctx.fhActiveVideo, null);
+  assert.equal(ctx.videoMuted, true);
+});
