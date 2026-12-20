@@ -698,31 +698,38 @@ export async function loadStoryEngagement(storyId) {
   };
 }
 
-export async function loadStoryArchive({ from = 0, pageSize = 50 } = {}) {
+export async function loadStoryArchive({ cursor = null, pageSize = 50 } = {}) {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
   const user = userData.user;
   if (!user) throw new Error('Sign in to view your story archive.');
-  const start = Number.isSafeInteger(from) && from >= 0 ? from : 0;
   const size = Number.isSafeInteger(pageSize) ? Math.min(100, Math.max(1, pageSize)) : 50;
   // The owner archive includes explicitly archived Stories and Stories whose
   // 24-hour active period has ended. Expiry changes visibility, never retention.
-  // Always scope the query to the authenticated owner; range pagination must
-  // never weaken the account boundary.
+  // A keyset cursor prevents inserts between requests from shifting later pages.
   const archiveCutoff = new Date().toISOString();
-  const { data: page, error } = await supabase.from('stories')
+  let query = supabase.from('stories')
     .select('id,user_id,media_path,media_type,text_content,background,caption,caption_x,caption_y,created_at,expires_at,archived_at')
     .eq('user_id', user.id)
-    .or(`archived_at.not.is.null,expires_at.lte.${archiveCutoff}`)
-    .order('archived_at', { ascending: false, nullsFirst: false })
-    .order('expires_at', { ascending: false })
+    .or(`archived_at.not.is.null,expires_at.lte.${archiveCutoff}`);
+  if (cursor != null) {
+    const cursorTime = typeof cursor.createdAt === 'string' ? new Date(cursor.createdAt) : null;
+    const cursorId = typeof cursor.id === 'string' ? cursor.id : '';
+    if (!cursorTime || !Number.isFinite(cursorTime.getTime()) ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cursorId)) {
+      throw new Error('Invalid Story Archive pagination cursor.');
+    }
+    const timestamp = cursorTime.toISOString();
+    query = query.or(`created_at.lt.${timestamp},and(created_at.eq.${timestamp},id.lt.${cursorId})`);
+  }
+  const { data: page, error } = await query
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
-    .range(start, start + size);
+    .limit(size + 1);
   if (error) throw error;
   const hasMore = (page || []).length > size;
   const stories = (page || []).slice(0, size);
-  if (!stories.length) return { stories: [], hasMore: false, nextFrom: start };
+  if (!stories.length) return { stories: [], hasMore: false, nextCursor: cursor };
   const { data: profile, error: profileError } = await supabase.from('profiles')
     .select('display_name,avatar_url').eq('id', user.id).maybeSingle();
   if (profileError) throw profileError;
@@ -743,7 +750,12 @@ export async function loadStoryArchive({ from = 0, pageSize = 50 } = {}) {
       isRemote: true
     };
   }));
-  return { stories: mapped, hasMore, nextFrom: start + stories.length };
+  const last = stories[stories.length - 1];
+  return {
+    stories: mapped,
+    hasMore,
+    nextCursor: hasMore ? { createdAt: last.created_at, id: last.id } : null
+  };
 }
 
 export async function loadNotifications(limit = 30) {

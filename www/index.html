@@ -1981,9 +1981,10 @@
 
     let storyArchiveRequest = 0;
     let storyArchiveItems = [];
-    let storyArchiveNextFrom = 0;
+    let storyArchiveCursor = null;
     let storyArchiveHasMore = false;
     let storyArchiveLoading = false;
+    let storyArchiveError = '';
     function renderStoryArchiveCards() {
       const target = document.getElementById('menu-sub-story-archive');
       const cards = storyArchiveItems.map(story => {
@@ -1997,11 +1998,14 @@
           media + '<div class="p-3"><p class="text-sm font-semibold">' + esc(story.caption || story.text || 'Story') + '</p>' +
           '<p class="mt-1 text-[11px] text-gray-500">Archived ' + esc(Number.isNaN(date.getTime()) ? 'previously' : date.toLocaleString()) + '</p></div></article>';
       }).join('');
+      const error = storyArchiveError
+        ? '<div class="px-3 py-2 text-center text-sm text-red-500">' + esc(storyArchiveError) + ' <button onclick="loadMoreStoryArchive()" class="font-bold underline">Retry</button></div>'
+        : '';
       const more = storyArchiveHasMore
         ? '<div class="p-3 text-center"><button onclick="loadMoreStoryArchive()" class="rounded-xl bg-fh-blue px-5 py-3 text-sm font-bold text-white"' + (storyArchiveLoading ? ' disabled' : '') + '>Load older Stories</button></div>'
         : '';
       target.innerHTML = subHeader('Story Archive', '<button onclick="loadAndRenderStoryArchive()" class="text-xs font-semibold text-fh-blue">Refresh</button>') +
-        (cards ? '<div class="p-3 grid grid-cols-1 gap-3">' + cards + '</div>' : '<div class="p-8 text-center text-sm text-gray-500">No archived Stories yet. Stories remain here after they expire or you archive them.</div>') + more;
+        (cards ? '<div class="p-3 grid grid-cols-1 gap-3">' + cards + '</div>' : '<div class="p-8 text-center text-sm text-gray-500">No archived Stories yet. Stories remain here after they expire or you archive them.</div>') + error + more;
     }
     async function loadAndRenderStoryArchive(append = false) {
       const target = document.getElementById('menu-sub-story-archive');
@@ -2009,13 +2013,16 @@
       if (!append) {
         storyArchiveRequest++;
         storyArchiveItems = [];
-        storyArchiveNextFrom = 0;
+        storyArchiveCursor = null;
         storyArchiveHasMore = false;
+        storyArchiveError = '';
       }
       const request = storyArchiveRequest || ++storyArchiveRequest;
       const userId = window.FaceHUB?.runtime?.session?.user?.id;
       if (!userId) {
         storyArchiveItems = [];
+        storyArchiveCursor = null;
+        storyArchiveHasMore = false;
         target.innerHTML = subHeader('Story Archive') + '<div class="p-5 text-center text-sm text-gray-500">Sign in to view your Story Archive.</div>';
         return;
       }
@@ -2023,18 +2030,21 @@
       if (!append) target.innerHTML = subHeader('Story Archive') + '<div class="p-5 text-center text-sm text-gray-500">Loading your archived Stories…</div>';
       else renderStoryArchiveCards();
       try {
-        const result = await window.FaceHUB.api.loadStoryArchive({ from: storyArchiveNextFrom, pageSize: 50 });
+        const result = await window.FaceHUB.api.loadStoryArchive({ cursor: storyArchiveCursor, pageSize: 50 });
         if (request !== storyArchiveRequest || userId !== window.FaceHUB?.runtime?.session?.user?.id) return;
-        const page = Array.isArray(result) ? { stories: result, hasMore: false, nextFrom: storyArchiveNextFrom + result.length } : result;
+        const page = Array.isArray(result) ? { stories: result, hasMore: false, nextCursor: null } : result;
         const existing = new Set(storyArchiveItems.map(story => story.id));
         for (const story of (page?.stories || [])) if (!existing.has(story.id)) storyArchiveItems.push(story);
-        storyArchiveNextFrom = Number.isSafeInteger(page?.nextFrom) ? page.nextFrom : storyArchiveNextFrom + (page?.stories || []).length;
+        storyArchiveCursor = page?.nextCursor || null;
         storyArchiveHasMore = !!page?.hasMore;
+        storyArchiveError = '';
         renderStoryArchiveCards();
       } catch (error) {
         if (request !== storyArchiveRequest || userId !== window.FaceHUB?.runtime?.session?.user?.id) return;
-        target.innerHTML = subHeader('Story Archive', '<button onclick="loadAndRenderStoryArchive()" class="text-xs font-semibold text-fh-blue">Retry</button>') +
-          '<div class="p-5 text-center text-sm text-red-500">' + esc(error?.message || 'Could not load your Story Archive.') + '</div>';
+        storyArchiveError = error?.message || 'Could not load older Stories.';
+        if (storyArchiveItems.length) renderStoryArchiveCards();
+        else target.innerHTML = subHeader('Story Archive', '<button onclick="loadAndRenderStoryArchive()" class="text-xs font-semibold text-fh-blue">Retry</button>') +
+          '<div class="p-5 text-center text-sm text-red-500">' + esc(storyArchiveError) + '</div>';
       } finally {
         storyArchiveLoading = false;
         if (request === storyArchiveRequest && userId === window.FaceHUB?.runtime?.session?.user?.id && storyArchiveItems.length) renderStoryArchiveCards();
