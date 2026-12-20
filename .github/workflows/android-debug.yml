@@ -445,8 +445,8 @@ jobs:
           const fs = require('fs');
           const file = 'android/app/build.gradle';
           let source = fs.readFileSync(file, 'utf8');
-          if (!/buildTypes\\s*\\{/.test(source)) throw new Error('Generated Android Gradle file has no buildTypes block.');
-          if (/signingConfigs\\.release/.test(source)) throw new Error('Unexpected pre-existing release signing configuration; refusing to overwrite it.');
+          if (!/buildTypes\s*\{/.test(source)) throw new Error('Generated Android Gradle file has no buildTypes block.');
+          if (/signingConfigs\.release/.test(source)) throw new Error('Unexpected pre-existing release signing configuration; refusing to overwrite it.');
           const signing = [
             '    signingConfigs {',
             '        release {',
@@ -457,8 +457,8 @@ jobs:
             '        }',
             '    }',
             ''
-          ].join('\\n');
-          const start = source.search(/buildTypes\\s*\\{/);
+          ].join('\n');
+          const start = source.search(/buildTypes\s*\{/);
           const open = source.indexOf('{', start);
           let depth = 0, close = -1;
           for (let i = open; i < source.length; i++) {
@@ -467,7 +467,7 @@ jobs:
           }
           if (close < 0) throw new Error('Could not safely parse generated buildTypes block.');
           let block = source.slice(open + 1, close);
-          const releaseMatch = block.match(/release\\s*\\{/);
+          const releaseMatch = block.match(/release\s*\{/);
           if (releaseMatch) {
             const releaseOpen = open + 1 + releaseMatch.index + releaseMatch[0].length - 1;
             let d = 0, releaseClose = -1;
@@ -476,11 +476,11 @@ jobs:
               else if (source[i] === '}' && --d === 0) { releaseClose = i; break; }
             }
             if (releaseClose < 0) throw new Error('Could not safely parse release build type.');
-            source = source.slice(0, releaseClose) + '\\n            signingConfig signingConfigs.release\\n        ' + source.slice(releaseClose);
+            source = source.slice(0, releaseClose) + '\n            signingConfig signingConfigs.release\n        ' + source.slice(releaseClose);
           } else {
-            source = source.slice(0, close) + '\\n        release {\\n            minifyEnabled false\\n            signingConfig signingConfigs.release\\n        }\\n    ' + source.slice(close);
+            source = source.slice(0, close) + '\n        release {\n            minifyEnabled false\n            signingConfig signingConfigs.release\n        }\n    ' + source.slice(close);
           }
-          const newStart = source.search(/buildTypes\\s*\\{/);
+          const newStart = source.search(/buildTypes\s*\{/);
           source = source.slice(0, newStart) + signing + source.slice(newStart);
           fs.writeFileSync(file, source);
           console.log('Configured release signing from ephemeral CI environment variables.');
