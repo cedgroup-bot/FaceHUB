@@ -713,15 +713,20 @@
       element.replaceWith(button);
     }
 
+    function fhIsSameMediaSession(expectedUserId, currentUserId) {
+      return typeof expectedUserId === 'string' && expectedUserId.length > 0 && expectedUserId === currentUserId;
+    }
+
     async function retrySavedMedia(element, storagePath) {
       if (!element || !storagePath || element.dataset.mediaRetrying === 'true') return;
       const sessionUserId = window.FaceHUB?.runtime?.session?.user?.id || null;
+      if (!sessionUserId) return;
       element.dataset.mediaRetrying = 'true';
       const mediaType = element.dataset.mediaType === 'video' || element.tagName === 'VIDEO' ? 'video' : 'image';
       const mediaClasses = element.dataset.mediaClasses || element.className || 'w-full rounded-xl object-cover max-h-96';
       try {
         const freshUrl = await window.FaceHUB?.api?.refreshMediaUrl?.(storagePath);
-        if (sessionUserId !== (window.FaceHUB?.runtime?.session?.user?.id || null)) return;
+        if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null)) return;
         if (!freshUrl) throw new Error('Could not refresh media URL.');
         let media = element;
         if (element.tagName === 'BUTTON') {
@@ -741,14 +746,17 @@
         // A refreshed URL gets one browser load attempt. If it also fails,
         // expose a manual retry control instead of looping or locking retries.
         media.onerror = () => {
+          if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !media.isConnected) return;
           console.warn('[FaceHUB] Refreshed media URL could not be loaded.');
           showSavedMediaRetry(media, storagePath, mediaType, mediaClasses);
         };
-        media.onload = () => { media.dataset.mediaRetrying = 'false'; };
+        media.onload = () => {
+          if (fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null)) media.dataset.mediaRetrying = 'false';
+        };
         media.src = freshUrl;
         if (media.tagName === 'VIDEO') media.load();
       } catch (error) {
-        if (sessionUserId !== (window.FaceHUB?.runtime?.session?.user?.id || null)) return;
+        if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !element.isConnected) return;
         console.warn('[FaceHUB] Media URL refresh failed:', error?.message || error);
         showSavedMediaRetry(element, storagePath, mediaType, mediaClasses);
       } finally {
