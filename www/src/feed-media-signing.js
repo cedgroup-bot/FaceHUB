@@ -6,7 +6,15 @@ export async function createSignedMediaUrlMap(paths, createSignedUrls, onError =
   )];
   if (!uniquePaths.length) return new Map();
 
-  const { data, error } = await createSignedUrls(uniquePaths, 3600);
+  let response;
+  try {
+    response = await createSignedUrls(uniquePaths, 3600);
+  } catch (error) {
+    onError(error);
+    return new Map(uniquePaths.map(path => [path, null]));
+  }
+
+  const { data, error } = response || {};
   if (error) {
     onError(error);
     return new Map(uniquePaths.map(path => [path, null]));
