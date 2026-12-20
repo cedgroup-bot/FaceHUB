@@ -2211,6 +2211,11 @@ export async function startMessengerPresence(userId) {
       await publishOnlinePeople();
     } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
       console.warn('[FaceHUB] Messenger presence channel status:', status);
+      // Clear stale online indicators and release the failed channel. The
+      // main module will start a fresh channel when connectivity returns.
+      stopMessengerPresence().catch(error => {
+        console.warn('[FaceHUB] Failed presence channel cleanup:', error.message || error);
+      });
     }
   });
 }
