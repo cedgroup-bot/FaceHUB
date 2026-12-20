@@ -12,7 +12,7 @@ function loadProductionPlaybackFunctions() {
   assert.ok(cleanup, 'shared media cleanup must exist in production HTML');
   const context = { WeakSet, fhActiveVideo: null, videoMuted: false, console };
   vm.createContext(context);
-  vm.runInContext(manualState + '\\n' + cleanup, context);
+  vm.runInContext(manualState + '\n' + cleanup, context);
   return context;
 }
 
