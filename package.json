@@ -16,7 +16,9 @@
     "@capacitor/core": "9.1.1",
     "@capacitor/app": "^9.0.0",
     "@supabase/supabase-js": "2.120.1",
-    "@capacitor/push-notifications": "^9.0.0"
+    "@capacitor/push-notifications": "^9.0.0",
+    "@facehub/capacitor-updater": "file:plugins/facehub-updater",
+    "@noble/ed25519": "2.2.3"
   },
   "devDependencies": {
     "@capacitor/cli": "9.1.1",
