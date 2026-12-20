@@ -14,6 +14,22 @@ export const supabase = createClient(config.supabaseUrl, config.supabasePublisha
   auth: { storage: window.localStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
 
+// Profile data decorates social records; it must not control whether durable
+// posts, Stories, comments, messages, or notifications are displayed.
+async function loadOptionalProfiles(ids, context) {
+  const uniqueIds = [...new Set((ids || []).filter(id => typeof id === 'string' && id))];
+  if (!uniqueIds.length) return new Map();
+  try {
+    const { data, error } = await supabase.from('profiles')
+      .select('id, display_name, avatar_url').in('id', uniqueIds);
+    if (error) throw error;
+    return new Map((data || []).map(profile => [profile.id, profile]));
+  } catch (error) {
+    console.warn('[FaceHUB] Optional ' + context + ' profile lookup failed:', error?.message || error);
+    return new Map();
+  }
+}
+
 // Coalesce overlapping create taps/retries from the same signed-in account.
 // The lock is released after completion so a later intentional creation remains possible.
 const inFlightSocialCreations = new Map();
@@ -205,10 +221,16 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
   // Load durable reposts before building media maps. The previous ordering
   // referenced persistedReposts while it was still in its temporal dead zone,
   // which could abort Feed loading before any cards were rendered.
-  const { data: persistedReposts, error: persistedRepostsError } = await supabase.from('post_reposts')
-    .select('id, source_post_id, user_id, caption, created_at, source:posts!inner(id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, position))')
-    .order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
-  if (persistedRepostsError) throw persistedRepostsError;
+  let persistedReposts = [];
+  try {
+    const { data, error: persistedRepostsError } = await supabase.from('post_reposts')
+      .select('id, source_post_id, user_id, caption, created_at, source:posts!inner(id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, position))')
+      .order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
+    if (persistedRepostsError) throw persistedRepostsError;
+    persistedReposts = data || [];
+  } catch (repostError) {
+    console.warn('[FaceHUB] Optional Feed reposts unavailable; preserving regular posts:', repostError?.message || repostError);
+  }
 
   // Mint all regular Feed and personal-repost media URLs in one deduplicated request.
   const firstMediaByPost = new Map((posts || []).map(post => [
@@ -256,11 +278,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
   // Durable personal reposts of regular Feed posts. The source relation is
   // filtered by the source post's RLS, so hidden/private posts cannot leak.
   const repostProfileIds = [...new Set((persistedReposts || []).flatMap(row => [row.user_id, row.source?.author_id]).filter(Boolean))];
-  const { data: persistedProfiles, error: persistedProfilesError } = repostProfileIds.length
-    ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', repostProfileIds)
-    : { data: [], error: null };
-  if (persistedProfilesError) throw persistedProfilesError;
-  const persistedProfileById = new Map((persistedProfiles || []).map(profile => [profile.id, profile]));
+  const persistedProfileById = await loadOptionalProfiles(repostProfileIds, 'Feed repost author');
   const postRepostCards = await Promise.all((persistedReposts || []).map(async row => {
     const source = row.source;
     if (!source) return null;
@@ -561,10 +579,7 @@ export async function loadComments(postId) {
   if (error) throw error;
   const ids = [...new Set((comments || []).map(item => item.author_id))];
   if (!ids.length) return [];
-  const { data: profiles, error: profileError } = await supabase.from('profiles')
-    .select('id, display_name, avatar_url').in('id', ids);
-  if (profileError) throw profileError;
-  const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
+  const byId = await loadOptionalProfiles(ids, 'Story author');
   return comments.map(comment => ({
     ...comment,
     author: byId.get(comment.author_id)?.display_name || 'FaceHUB member'
@@ -676,17 +691,18 @@ export async function loadStories() {
   if (error) throw error;
   if (!stories?.length) return [];
   const ids = [...new Set(stories.map(story => story.user_id))];
-  const { data: profiles, error: profileError } = await supabase.from('profiles')
-    .select('id, display_name, avatar_url').in('id', ids);
-  if (profileError) throw profileError;
-  const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
+  const byId = await loadOptionalProfiles(ids, 'Comment author');
   return await Promise.all(stories.map(async story => {
     let mediaUrl = null;
     if (story.media_path) {
-      const { data: signed, error: signedError } = await supabase.storage
-        .from('facehub-media').createSignedUrl(story.media_path, 3600);
-      // Preserve the Story card when a temporary signed URL cannot be minted.
-      mediaUrl = signedError ? null : signed.signedUrl;
+      try {
+        const { data: signed, error: signedError } = await supabase.storage
+          .from('facehub-media').createSignedUrl(story.media_path, 3600);
+        if (signedError) throw signedError;
+        mediaUrl = signed?.signedUrl || null;
+      } catch (mediaError) {
+        console.warn('[FaceHUB] Story attachment URL unavailable:', mediaError?.message || mediaError);
+      }
     }
     const profile = byId.get(story.user_id);
     return {
@@ -885,11 +901,7 @@ export async function loadStoryEngagement(storyId) {
     ...(replies.data || []).map(row => row.user_id),
     ...(views.data || []).map(row => row.viewer_id)
   ])];
-  const { data: profiles, error } = ids.length
-    ? await supabase.from('profiles').select('id,display_name,avatar_url').in('id', ids)
-    : { data: [], error: null };
-  if (error) throw error;
-  const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
+  const byId = await loadOptionalProfiles(ids, 'Story engagement');
   return {
     reactions: (reactions.data || []).map(row => ({ ...row, name: byId.get(row.user_id)?.display_name || 'FaceHUB member' })),
     replies: (replies.data || []).map(row => ({ ...row, name: byId.get(row.user_id)?.display_name || 'FaceHUB member' })),
@@ -943,15 +955,18 @@ export async function loadStoryArchive({ cursor = null, pageSize = 50 } = {}) {
   const hasMore = (page || []).length > size;
   const stories = (page || []).slice(0, size);
   if (!stories.length) return { stories: [], hasMore: false, nextCursor: cursor };
-  const { data: profile, error: profileError } = await supabase.from('profiles')
-    .select('display_name,avatar_url').eq('id', user.id).maybeSingle();
-  if (profileError) throw profileError;
+  const archiveProfiles = await loadOptionalProfiles([user.id], 'Story archive owner');
+  const profile = archiveProfiles.get(user.id) || null;
   const mapped = await Promise.all(stories.map(async story => {
     let mediaUrl = null;
     if (story.media_path) {
-      const { data: signed, error: signedError } = await supabase.storage.from('facehub-media').createSignedUrl(story.media_path, 3600);
-      // Preserve the archived Story even if its temporary URL needs refreshing.
-      mediaUrl = signedError ? null : signed.signedUrl;
+      try {
+        const { data: signed, error: signedError } = await supabase.storage.from('facehub-media').createSignedUrl(story.media_path, 3600);
+        if (signedError) throw signedError;
+        mediaUrl = signed?.signedUrl || null;
+      } catch (mediaError) {
+        console.warn('[FaceHUB] Archived Story attachment URL unavailable:', mediaError?.message || mediaError);
+      }
     }
     return {
       id: story.id, userId: story.user_id, author: profile?.display_name || 'You', avatar: profile?.avatar_url || '',
@@ -979,11 +994,7 @@ export async function loadNotifications(limit = 30) {
     .order('created_at', { ascending: false }).limit(limit);
   if (error) throw error;
   const actorIds = [...new Set((data || []).map(item => item.actor_id).filter(Boolean))];
-  const { data: profiles, error: profileError } = actorIds.length
-    ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', actorIds)
-    : { data: [], error: null };
-  if (profileError) throw profileError;
-  const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
+  const byId = await loadOptionalProfiles(actorIds, 'Notification actor');
   return (data || []).map(item => ({
     ...item, actor: byId.get(item.actor_id)?.display_name || 'FaceHUB',
     read: !!item.read_at, time: new Date(item.created_at).toLocaleString()
@@ -1084,12 +1095,8 @@ export async function loadConversations() {
   if (conversationsError) throw conversationsError;
   if (membershipsError) throw membershipsError;
   const userIds = [...new Set((memberships || []).map(row => row.user_id))];
-  const { data: profiles, error: profilesError } = await supabase.from('profiles')
-    .select('id, display_name, avatar_url').in('id', userIds);
-  // Profile names and the unread-summary RPC are decorations. A temporary
-  // failure must not make the authenticated conversation list disappear.
-  if (profilesError) console.warn('[FaceHUB] Messenger profile labels unavailable:', profilesError.message);
-  const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
+  // Membership is authoritative; names and avatars are optional decorations.
+  const byId = await loadOptionalProfiles(userIds, 'Messenger member');
   const { data: inboxSummary, error: summaryError } = await supabase.rpc('get_messenger_inbox_summary');
   if (summaryError) console.warn('[FaceHUB] Messenger unread summary unavailable:', summaryError.message);
   const summaryById = new Map((inboxSummary || []).map(row => [row.conversation_id, row]));
@@ -1171,7 +1178,8 @@ export async function loadMemories({ limit = 500 } = {}) {
     .order('created_at', { ascending: false })
     .limit(Math.max(1, Math.min(Number(limit) || 500, 500)));
   if (error) throw error;
-  const profile = await getProfile(user.id);
+  const memoryProfiles = await loadOptionalProfiles([user.id], 'Memory owner');
+  const profile = memoryProfiles.get(user.id) || null;
   const memories = [];
   for (const post of posts || []) {
     if (!isSemiannualMemoryDate(post.created_at, now)) continue;
@@ -1181,10 +1189,16 @@ export async function loadMemories({ limit = 500 } = {}) {
     const firstMedia = (post.post_media || []).slice().sort((a, b) => a.position - b.position)[0];
     let media = null;
     if (firstMedia) {
-      const { data: signed, error: signedError } = await supabase.storage
-        .from('facehub-media').createSignedUrl(firstMedia.storage_path, 3600);
-      if (signedError) throw signedError;
-      media = { type: firstMedia.media_type, url: signed.signedUrl, storagePath: firstMedia.storage_path };
+      let url = null;
+      try {
+        const { data: signed, error: signedError } = await supabase.storage
+          .from('facehub-media').createSignedUrl(firstMedia.storage_path, 3600);
+        if (signedError) throw signedError;
+        url = signed?.signedUrl || null;
+      } catch (mediaError) {
+        console.warn('[FaceHUB] Memory attachment URL unavailable:', mediaError?.message || mediaError);
+      }
+      media = { type: firstMedia.media_type, url, storagePath: firstMedia.storage_path };
     }
     memories.push({
       id: post.id, createdAt: post.created_at,
