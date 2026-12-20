@@ -2047,7 +2047,11 @@
           id: message.id, from: message.from, text: message.body, created_at: message.created_at,
           sharedItem: message.sharedItem || null,
           time: new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          media: message.mediaUrl ? { type: message.media_type || 'image', url: message.mediaUrl } : null
+          media: message.media_path ? {
+            type: message.media_type || 'image',
+            url: message.mediaUrl || '',
+            storagePath: message.media_path
+          } : null
         }));
         renderChatMessages();
         renderChatsList();
@@ -2119,9 +2123,11 @@
         }
         const isMe = m.from === 'me';
         const mediaHtml = m.media
-          ? (m.media.type === 'video'
-              ? `<video src="${m.media.url}" controls playsinline class="w-48 max-w-full rounded-xl bg-black mb-1"></video>`
-              : `<img src="${m.media.url}" onclick="openLightbox('${m.media.url}')" class="w-48 max-w-full rounded-xl cursor-pointer mb-1 object-cover" />`)
+          ? (m.media.url
+              ? (m.media.type === 'video'
+                  ? `<video src="${esc(m.media.url)}" controls playsinline class="w-48 max-w-full rounded-xl bg-black mb-1"></video>`
+                  : `<img src="${esc(m.media.url)}" onclick="openLightbox('${esc(m.media.url)}')" class="w-48 max-w-full rounded-xl cursor-pointer mb-1 object-cover" />`)
+              : `<button type="button" onclick="retryChatAttachment(this,'${esc(m.media.storagePath || '')}','${m.media.type === 'video' ? 'video' : 'image'}')" class="mb-1 rounded-xl border border-current/20 px-3 py-2 text-xs font-semibold">Attachment unavailable — tap to retry</button>`)
           : '';
         const sharedHtml = m.sharedItem ? `
           <button type="button" onclick="openSharedFeedPost('${m.sharedItem.id}')" class="block w-full text-left rounded-xl overflow-hidden border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white my-1">
@@ -2142,6 +2148,31 @@
           </div>`;
       }).join('');
       box.scrollTop = box.scrollHeight;
+    }
+
+    async function retryChatAttachment(button, storagePath, mediaType) {
+      if (!button || !storagePath || button.dataset.retrying === 'true') return;
+      button.dataset.retrying = 'true';
+      button.disabled = true;
+      button.textContent = 'Loading attachment…';
+      try {
+        const url = await window.FaceHUB.api.refreshMediaUrl(storagePath);
+        const media = document.createElement(mediaType === 'video' ? 'video' : 'img');
+        media.src = url;
+        media.className = 'w-48 max-w-full rounded-xl mb-1' + (mediaType === 'video' ? ' bg-black' : ' cursor-pointer object-cover');
+        if (mediaType === 'video') {
+          media.controls = true;
+          media.playsInline = true;
+        } else {
+          media.addEventListener('click', () => openLightbox(url));
+        }
+        button.replaceWith(media);
+      } catch (error) {
+        button.disabled = false;
+        button.dataset.retrying = 'false';
+        button.textContent = 'Attachment unavailable — tap to retry';
+        showToast(error.message || 'Could not load attachment');
+      }
     }
 
     function handleChatMedia(event) {
