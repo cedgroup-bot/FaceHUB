@@ -29,6 +29,7 @@ The Edge Function expects an envelope:
     "apkUrl": "https://PROJECT_REF.supabase.co/storage/v1/object/public/facehub-releases/releases/1.0.28/FaceHUB.apk",
     "apkSha256": "64-lowercase-hex-characters",
     "apkSigningCertificateSha256": "64-lowercase-hex-characters",
+    "apkSigningCertificateSha256": "64-lowercase-hex-characters",
     "apkSizeBytes": 12345678,
     "publishedAt": "2026-12-20T00:00:00.000Z"
   },
@@ -68,4 +69,4 @@ Body: the signed envelope above. Publication is rejected unless the signature ve
 
 ## Current implementation boundary
 
-This PR adds the server-side release manifest endpoint and operating instructions. It does not claim that the native Android downloader/installer has been integrated or tested. The repository's documented build generates the Android wrapper; native integration must be completed in that generated Android project and validated on physical devices before enabling production releases.
+The repository now includes a local Capacitor plugin and Java Android bridge for installed identity inspection, verified APK download, cache reuse, SHA-256/package/version/certificate checks, and opening Android Package Installer. The web client verifies the Ed25519 manifest before trusting release metadata. The generated Android wrapper still must compile successfully, and installer lifecycle behavior must be tested on physical devices before enabling production releases. Force-update UI enforcement and automatic post-install result confirmation remain unverified rollout items.
