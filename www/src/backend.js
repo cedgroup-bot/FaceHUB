@@ -179,57 +179,51 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
   if (before) query = query.lt('created_at', before);
   const { data: posts, error } = await query;
   if (error) throw error;
-  const { data: currentUserData, error: currentUserError } = await supabase.auth.getUser();
-  if (currentUserError) throw currentUserError;
-  const currentUserId = currentUserData.user?.id;
+  // The persisted SDK session already identifies the caller. Avoid an
+  // additional auth network round-trip on every Feed refresh; RLS still
+  // authorizes every data query using the access token.
+  const session = await getSession();
+  const currentUserId = session?.user?.id;
   if (!currentUserId) throw new Error('Sign in to load your Feed.');
 
-  // Posts are primary. Author and follow metadata are optional decorations;
-  // a temporary metadata failure must not hide posts the current user can read.
-  const authorIds = [...new Set((posts || []).map(post => post.author_id))];
-  const [profilesResult, followsResult] = await Promise.allSettled([
+  // Fetch independent Feed decorations together instead of serializing four
+  // round-trips behind one another. Posts remain authoritative if optional
+  // metadata or repost lookups fail.
+  const authorIds = [...new Set((posts || []).map(post => post.author_id).filter(Boolean))];
+  const feedPostIds = (posts || []).map(post => post.id);
+  const [profilesResult, followsResult, repostCountsResult, persistedRepostsResult] = await Promise.allSettled([
     authorIds.length
       ? supabase.from('profiles').select('id, display_name, avatar_url').in('id', authorIds)
       : Promise.resolve({ data: [], error: null }),
-    supabase.from('follows').select('following_id').eq('follower_id', currentUserId)
+    supabase.from('follows').select('following_id').eq('follower_id', currentUserId),
+    feedPostIds.length
+      ? supabase.from('post_reposts').select('source_post_id').in('source_post_id', feedPostIds)
+      : Promise.resolve({ data: [], error: null }),
+    supabase.from('post_reposts')
+      .select('id, source_post_id, user_id, caption, created_at, source:posts!inner(id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, position))')
+      .order('created_at', { ascending: false }).limit(safeLimit)
   ]);
-  const profiles = profilesResult.status === 'fulfilled' && !profilesResult.value.error
-    ? profilesResult.value.data || [] : [];
-  const follows = followsResult.status === 'fulfilled' && !followsResult.value.error
-    ? followsResult.value.data || [] : [];
-  if (profilesResult.status === 'rejected') console.warn('[FaceHUB] Optional Feed author metadata failed:', profilesResult.reason?.message || profilesResult.reason);
-  else if (profilesResult.value.error) console.warn('[FaceHUB] Optional Feed author metadata failed:', profilesResult.value.error.message);
-  if (followsResult.status === 'rejected') console.warn('[FaceHUB] Optional Feed follow metadata failed:', followsResult.reason?.message || followsResult.reason);
-  else if (followsResult.value.error) console.warn('[FaceHUB] Optional Feed follow metadata failed:', followsResult.value.error.message);
+
+  const optionalData = (result, context) => {
+    if (result.status === 'rejected') {
+      console.warn('[FaceHUB] Optional Feed ' + context + ' failed:', result.reason?.message || result.reason);
+      return [];
+    }
+    if (result.value.error) {
+      console.warn('[FaceHUB] Optional Feed ' + context + ' failed:', result.value.error.message);
+      return [];
+    }
+    return result.value.data || [];
+  };
+  const profiles = optionalData(profilesResult, 'author metadata');
+  const follows = optionalData(followsResult, 'follow metadata');
+  const repostRows = optionalData(repostCountsResult, 'repost counts');
+  const persistedReposts = optionalData(persistedRepostsResult, 'reposts');
   const profileById = new Map(profiles.map(profile => [profile.id, profile]));
   const followingIds = new Set(follows.map(row => row.following_id));
-  const feedPostIds = (posts || []).map(post => post.id);
-  let feedRepostCounts = new Map();
-  if (feedPostIds.length) {
-    try {
-      const { data: repostRows, error: repostRowsError } = await supabase.from('post_reposts')
-        .select('source_post_id').in('source_post_id', feedPostIds);
-      if (repostRowsError) throw repostRowsError;
-      for (const row of repostRows || []) {
-        feedRepostCounts.set(row.source_post_id, (feedRepostCounts.get(row.source_post_id) || 0) + 1);
-      }
-    } catch (error) {
-      console.warn('[FaceHUB] Optional Feed repost counts failed:', error.message || error);
-    }
-  }
-
-  // Load durable reposts before building media maps. The previous ordering
-  // referenced persistedReposts while it was still in its temporal dead zone,
-  // which could abort Feed loading before any cards were rendered.
-  let persistedReposts = [];
-  try {
-    const { data, error: persistedRepostsError } = await supabase.from('post_reposts')
-      .select('id, source_post_id, user_id, caption, created_at, source:posts!inner(id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, position))')
-      .order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
-    if (persistedRepostsError) throw persistedRepostsError;
-    persistedReposts = data || [];
-  } catch (repostError) {
-    console.warn('[FaceHUB] Optional Feed reposts unavailable; preserving regular posts:', repostError?.message || repostError);
+  const feedRepostCounts = new Map();
+  for (const row of repostRows) {
+    feedRepostCounts.set(row.source_post_id, (feedRepostCounts.get(row.source_post_id) || 0) + 1);
   }
 
   // Mint all regular Feed and personal-repost media URLs in one deduplicated request.
