@@ -144,6 +144,11 @@ export function watchFeedPosts(userId, onChange) {
       schema: 'public',
       table: 'posts'
     }, notify)
+    .on('postgres_changes', {
+      event: 'INSERT',
+      schema: 'public',
+      table: 'post_media'
+    }, notify)
     .subscribe(status => {
       if (status === 'SUBSCRIBED') notify();
       else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
