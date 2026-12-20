@@ -932,11 +932,20 @@
       handleGlobalSearch('');
     }
 
+    let fhActiveVideo = null;
+    function fhPauseOtherVideos(active) {
+      document.querySelectorAll('video').forEach(video => {
+        if (video === active) return;
+        try { video.pause(); video.muted = true; } catch (e) {}
+      });
+      fhActiveVideo = active || null;
+    }
     function pauseAllVideos() {
-      // Stop inline Feed, Page, profile, Story, and full-screen Video Feed playback.
+      // Stop every player, including detached-tab media and Story previews.
       document.querySelectorAll('video').forEach(v => {
         try { v.pause(); v.muted = true; } catch (e) {}
       });
+      fhActiveVideo = null;
       videoMuted = true;
       document.querySelectorAll('.fh-video-mute-icon').forEach(icon => {
         icon.className = 'fh-video-mute-icon fa-solid fa-volume-xmark text-sm';
@@ -946,6 +955,18 @@
         button.title = 'Turn sound on';
       });
     }
+
+    // Enforce one audible/playing video across Feed, Stories, Pages, chat and Video Feed.
+    // The capture listener also covers video elements created after initial page load.
+    document.addEventListener('play', event => {
+      const player = event.target;
+      if (!player || player.tagName !== 'VIDEO') return;
+      fhPauseOtherVideos(player);
+    }, true);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) pauseAllVideos();
+    });
+    window.addEventListener('pagehide', pauseAllVideos);
 
     // Android WebView can keep media audio alive when the app is backgrounded.
     document.addEventListener('visibilitychange', () => {
@@ -1720,31 +1741,41 @@
 
       if (videoObserver) videoObserver.disconnect();
       videoObserver = new IntersectionObserver(entries => {
-        entries.forEach(entry => {
-          const vid = entry.target;
-          if (entry.isIntersecting && activeTab === 'videos' && !dataSaverMode) {
+        const visible = [...cont.querySelectorAll('video')].map(vid => {
+          const rect = vid.getBoundingClientRect();
+          const area = Math.max(0, Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0));
+          return { vid, ratio: rect.height > 0 ? area / rect.height : 0 };
+        }).sort((a, b) => b.ratio - a.ratio);
+        const active = activeTab === 'videos' && !dataSaverMode && visible[0]?.ratio >= 0.65
+          ? visible[0].vid : null;
+        visible.forEach(({ vid }) => {
+          if (vid === active) {
+            if (fhActiveVideo !== vid) fhPauseOtherVideos(vid);
             vid.play().catch(() => {});
           } else {
             vid.pause();
           }
         });
-      }, { threshold: 0.65 });
+      }, { threshold: [0, 0.25, 0.5, 0.65, 0.85, 1] });
       cont.querySelectorAll('video').forEach(v => videoObserver.observe(v));
     }
 
     function toggleVideoMute() {
       videoMuted = !videoMuted;
-      document.querySelectorAll('video').forEach(v => {
-        v.muted = videoMuted;
-        if (!videoMuted && activeTab === 'videos') {
-          // Keep play() within the user's tap gesture for Android WebView audio policy.
-          const rect = v.getBoundingClientRect();
-          if (rect.bottom > 0 && rect.top < window.innerHeight) {
-            const attempt = v.play();
-            if (attempt && typeof attempt.catch === 'function') attempt.catch(() => {});
-          }
+      const players = [...document.querySelectorAll('#video-feed-container video')];
+      const active = players.find(v => v === fhActiveVideo && !v.paused) ||
+        players.find(v => { const r = v.getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight && !v.paused; });
+      // Never unmute every video in the document: only the currently playing feed item.
+      document.querySelectorAll('video').forEach(v => { v.muted = true; });
+      if (active) {
+        active.muted = videoMuted;
+        if (!videoMuted) {
+          fhPauseOtherVideos(active);
+          // Keep play() in the user's tap gesture for Android WebView audio policy.
+          const attempt = active.play();
+          if (attempt && typeof attempt.catch === 'function') attempt.catch(() => {});
         }
-      });
+      }
       document.querySelectorAll('.fh-video-mute-icon').forEach(icon => {
         icon.className = 'fh-video-mute-icon fa-solid ' + (videoMuted ? 'fa-volume-xmark' : 'fa-volume-high') + ' text-sm';
       });
