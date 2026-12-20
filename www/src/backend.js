@@ -915,11 +915,15 @@ export async function loadStoryEngagement(storyId) {
     ...(replies.data || []).map(row => row.user_id),
     ...(views.data || []).map(row => row.viewer_id)
   ])];
-  const byId = await loadOptionalProfiles(ids, 'Story engagement');
+  const byId = await loadOptionalProfiles(ids, 'Story engagement', 'id, display_name, username, avatar_url');
+  const personName = id => {
+    const profile = byId.get(id);
+    return profile?.display_name?.trim() || profile?.username?.trim() || 'Unknown user';
+  };
   return {
-    reactions: (reactions.data || []).map(row => ({ ...row, name: byId.get(row.user_id)?.display_name || 'FaceHUB member' })),
-    replies: (replies.data || []).map(row => ({ ...row, name: byId.get(row.user_id)?.display_name || 'FaceHUB member' })),
-    views: (views.data || []).map(row => ({ ...row, name: byId.get(row.viewer_id)?.display_name || 'FaceHUB member' }))
+    reactions: (reactions.data || []).map(row => ({ ...row, name: personName(row.user_id) })),
+    replies: (replies.data || []).map(row => ({ ...row, name: personName(row.user_id) })),
+    views: (views.data || []).map(row => ({ ...row, name: personName(row.viewer_id) }))
   };
 }
 
@@ -2821,11 +2825,11 @@ export async function getProfileViewHistory() {
   if (error) throw error;
   const ids = [...new Set((data || []).map(row => row.viewer_id))];
   if (!ids.length) return [];
-  const byId = await loadOptionalProfiles(ids, 'Profile view history');
+  const byId = await loadOptionalProfiles(ids, 'Profile view history', 'id, display_name, username, avatar_url');
   return (data || []).map(row => ({
     ...row,
     profile: byId.get(row.viewer_id) || {
-      id: row.viewer_id, display_name: 'FaceHUB member', avatar_url: ''
+      id: row.viewer_id, display_name: '', username: '', avatar_url: ''
     }
   }));
 }
