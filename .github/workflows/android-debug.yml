@@ -164,7 +164,7 @@ jobs:
           console.log('Validated Firebase project and Android application ID.');
           const projectId = config.project_info.project_id;
           const projectNumber = config.project_info.project_number;
-          if (!/^\\d+$/.test(String(projectNumber || ''))) {
+          if (!/^\d+$/.test(String(projectNumber || ''))) {
             throw new Error('Firebase google-services.json must contain a numeric project_info.project_number (FCM sender ID).');
           }
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'project_id=' + projectId + '\n');
