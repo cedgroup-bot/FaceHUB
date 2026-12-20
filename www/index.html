@@ -1695,6 +1695,22 @@
     function renderVideos() {
       const cont = document.getElementById('video-feed-container');
       if (!cont) return;
+
+      // Stop old feed players before replacing their DOM nodes. A detached
+      // media element can outlive the container and keep audio playing.
+      if (videoObserver) {
+        videoObserver.disconnect();
+        videoObserver = null;
+      }
+      const previousPlayers = [...cont.querySelectorAll('video')];
+      previousPlayers.forEach(player => {
+        try { player.pause(); player.muted = true; } catch (e) {}
+      });
+      if (previousPlayers.includes(fhActiveVideo)) {
+        fhActiveVideo = null;
+        videoMuted = true;
+      }
+
       const filtered = state.videos.filter(v => !globalQuery || (v.caption || '').toLowerCase().includes(globalQuery) || (v.author || '').toLowerCase().includes(globalQuery));
       if (!filtered.length) {
         cont.innerHTML = `<div class="w-full h-full flex items-center justify-center text-white/70 text-xs">No videos found.</div>`;
@@ -1741,7 +1757,6 @@
           </div>
         </div>`).join('');
 
-      if (videoObserver) videoObserver.disconnect();
       videoObserver = new IntersectionObserver(entries => {
         const visible = [...cont.querySelectorAll('video')].map(vid => {
           const rect = vid.getBoundingClientRect();
