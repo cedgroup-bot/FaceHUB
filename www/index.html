@@ -1703,10 +1703,14 @@
         videoObserver = null;
       }
       const previousPlayers = [...cont.querySelectorAll('video')];
+      // Capture this before pause(): the document-level pause listener clears
+      // fhActiveVideo synchronously, so checking it afterwards misses rerenders
+      // that replace the currently audible player.
+      const replacingActivePlayer = previousPlayers.includes(fhActiveVideo);
       previousPlayers.forEach(player => {
         try { player.pause(); player.muted = true; } catch (e) {}
       });
-      if (previousPlayers.includes(fhActiveVideo)) {
+      if (replacingActivePlayer) {
         fhActiveVideo = null;
         videoMuted = true;
       }
