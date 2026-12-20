@@ -458,6 +458,27 @@ function requestIncomingCallAnswer(callId, caller, type) {
   });
 }
 
+async function resolveCallerDisplayName(call) {
+  // Resolve the caller's current profile directly instead of relying only on
+  // the inbox cache, which may be stale or not loaded when a call arrives.
+  const { data: profile, error } = await supabase.from('profiles')
+    .select('display_name, username')
+    .eq('id', call.caller_id)
+    .maybeSingle();
+  if (!error) {
+    const profileName = String(profile?.display_name || '').trim();
+    if (profileName) return profileName;
+    const username = String(profile?.username || '').trim();
+    if (username) return username;
+  }
+
+  // Cached conversation identity is a fallback for temporary profile-read failures.
+  const chat = (window.FaceHUB?.state?.chats || [])
+    .find(item => item.id === call.conversation_id);
+  const cachedName = String(chat?.name || chat?.members?.find(member => member.id === call.caller_id)?.display_name || '').trim();
+  return cachedName || 'Unknown caller';
+}
+
 async function handleIncomingCall(call, uid) {
   if (!uid || call.callee_id !== uid || call.status !== 'ringing' || handledIncomingCalls.has(call.id)) return;
   handledIncomingCalls.add(call.id);
@@ -468,7 +489,7 @@ async function handleIncomingCall(call, uid) {
     if (error) console.error('[FaceHUB] Could not decline busy incoming call:', error);
     return;
   }
-  const caller = (window.FaceHUB?.state?.chats || []).find(chat => chat.id === call.conversation_id)?.name || 'FaceHUB member';
+  const caller = await resolveCallerDisplayName(call);
   const prompt = requestIncomingCallAnswer(call.id, caller, call.call_type);
   // A custom, non-blocking prompt lets the WebView keep playing the ringtone
   // and receiving call-state updates while the user decides.
