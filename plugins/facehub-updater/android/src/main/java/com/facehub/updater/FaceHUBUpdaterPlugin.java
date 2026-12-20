@@ -110,11 +110,7 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                         if (!cached.delete()) throw new Exception("Cached APK is invalid and could not be removed");
                     }
                 }
-                URL parsed = new URL(url);
-                connection = (HttpURLConnection) parsed.openConnection();
-                connection.setConnectTimeout(15000);
-                connection.setReadTimeout(30000);
-                connection.setInstanceFollowRedirects(false);
+                connection = openHttpsDownloadConnection(new URL(url));
                 int status = connection.getResponseCode();
                 if (status != HttpURLConnection.HTTP_OK) throw new Exception("Download server returned HTTP " + status);
                 String contentType = connection.getContentType();
@@ -231,6 +227,43 @@ public class FaceHUBUpdaterPlugin extends Plugin {
             // Keep the verified APK so the user can retry without downloading it again.
             call.reject("Installation was cancelled or did not complete. The verified APK has been kept for retry.");
         }
+    }
+
+    /**
+     * Follow a small, bounded number of HTTPS redirects. Supabase Storage may
+     * redirect public-object downloads to its storage/CDN host. Redirects are
+     * safe here because the final bytes must still match the signed manifest's
+     * exact SHA-256, package, version, and signing-certificate identity.
+     */
+    private HttpURLConnection openHttpsDownloadConnection(URL initialUrl) throws Exception {
+        URL current = initialUrl;
+        for (int redirects = 0; redirects <= 5; redirects++) {
+            if (!"https".equalsIgnoreCase(current.getProtocol()) ||
+                current.getHost() == null || current.getHost().isEmpty() ||
+                current.getUserInfo() != null) {
+                throw new Exception("APK download redirect must use a valid HTTPS URL");
+            }
+            HttpURLConnection candidate = (HttpURLConnection) current.openConnection();
+            candidate.setConnectTimeout(15000);
+            candidate.setReadTimeout(30000);
+            candidate.setInstanceFollowRedirects(false);
+            int status = candidate.getResponseCode();
+            if (status == HttpURLConnection.HTTP_MOVED_PERM ||
+                status == HttpURLConnection.HTTP_MOVED_TEMP ||
+                status == HttpURLConnection.HTTP_SEE_OTHER ||
+                status == 307 || status == 308) {
+                String location = candidate.getHeaderField("Location");
+                candidate.disconnect();
+                if (location == null || location.trim().isEmpty()) {
+                    throw new Exception("Download redirect did not include a destination");
+                }
+                if (redirects == 5) throw new Exception("APK download exceeded the redirect limit");
+                current = new URL(current, location);
+                continue;
+            }
+            return candidate;
+        }
+        throw new Exception("APK download exceeded the redirect limit");
     }
 
     private void verifyCachedApk(File apk, long versionCode, String expectedSha, String expectedCertificate) throws Exception {
