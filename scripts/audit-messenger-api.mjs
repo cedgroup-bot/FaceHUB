@@ -50,4 +50,20 @@ if (!/notification:\s*\{\s*title,\s*body\s*\}/.test(push)) {
 if (!/channel_id:\s*notification\.kind\s*===\s*["']call["']\s*\?\s*["']facehub_calls["']/.test(push)) {
   throw new Error('Incoming calls are not routed to the dedicated Android call notification channel');
 }
+const backendResilience = [
+  ['optional profile metadata cannot hide content', /async function loadOptionalProfiles\([\s\S]*?return new Map\(\);[\s\S]*?\}/],
+  ['optional repost query preserves regular Feed', /Optional Feed reposts unavailable; preserving regular posts/]
+];
+for (const [label, pattern] of backendResilience) {
+  if (!pattern.test(backend)) throw new Error('Missing cloud-content resilience: ' + label);
+}
+const cloudRecovery = [
+  ['network recovery reloads cloud content', /window\.addEventListener\('online',[\s\S]*?faceHubRefreshCloudData\(\)/],
+  ['foreground recovery reloads cloud content', /document\.addEventListener\('visibilitychange',[\s\S]*?faceHubRefreshCloudData\(\)/],
+  ['inbox refreshes are generation guarded', /messengerInboxLoadGeneration/],
+  ['Messenger load failures show an explicit retry instead of an empty inbox', /Your conversations could not be loaded[\s\S]*?retryMessengerInbox\(\)/]
+];
+for (const [label, pattern] of cloudRecovery) {
+  if (!pattern.test(html)) throw new Error('Missing cloud recovery behavior: ' + label);
+}
 console.log('Messenger API audit passed: ' + required.join(', '));

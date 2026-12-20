@@ -1997,7 +1997,9 @@
       const q = (document.getElementById('messenger-search').value || globalQuery || '').toLowerCase();
       const filtered = state.chats.filter(c => !q || c.name.toLowerCase().includes(q));
       if (!filtered.length) {
-        box.innerHTML = `<p class="p-6 text-center text-xs text-gray-500">No conversations found.</p>`;
+        box.innerHTML = messengerInboxError
+          ? `<div class="p-6 text-center text-xs text-gray-500"><p class="font-semibold">Your conversations could not be loaded.</p><p class="mt-2">This does not mean your messages were deleted.</p><button type="button" onclick="retryMessengerInbox()" class="mt-3 rounded-lg bg-fh-blue px-4 py-2 font-semibold text-white">Retry Messenger</button></div>`
+          : `<p class="p-6 text-center text-xs text-gray-500">No conversations found.</p>`;
         return;
       }
       box.innerHTML = filtered.map(c => {
@@ -3946,6 +3948,7 @@
 
     let faceHubActiveSessionId = undefined;
     let faceHubSessionGeneration = 0;
+    let messengerInboxError = null;
     let activeNotificationWatch = null;
     let activeFeedWatch = null;
     let activeInboxWatch = null;
@@ -3977,7 +3980,10 @@
       faceHubActiveSessionId = userId;
       // Invalidate any Feed request still completing under the previous account.
       faceHubFeedRefreshGeneration++;
+      messengerInboxLoadGeneration++;
+      faceHubCloudRecoveryGeneration++;
       const generation = ++faceHubSessionGeneration;
+      messengerInboxError = null;
       Object.assign(state, createDefaultState());
       followedPages = [];
       // The legacy shared state key is not account-scoped; never leave the prior
@@ -4076,6 +4082,10 @@
           if (stillCurrent() && apply) apply(value);
         } catch (error) {
           console.warn('[FaceHUB] ' + label + ' could not load:', error);
+          if (label === 'Conversations') {
+            messengerInboxError = error?.message || 'Messenger is temporarily unavailable.';
+            renderChatsList();
+          }
         }
       };
 
@@ -4127,14 +4137,30 @@
     }
 
 
+    let messengerInboxLoadGeneration = 0;
+    let faceHubCloudRecoveryGeneration = 0;
+    async function retryMessengerInbox() {
+      messengerInboxError = null;
+      try {
+        await faceHubLoadConversations();
+      } catch (error) {
+        messengerInboxError = error?.message || 'Messenger is temporarily unavailable.';
+        renderChatsList();
+      }
+    }
     async function faceHubLoadConversations(conversationRows = null) {
       const myId = window.FaceHUB.runtime.session?.user?.id;
       if (!myId) return;
+      const loadGeneration = ++messengerInboxLoadGeneration;
       const conversations = Array.isArray(conversationRows)
         ? conversationRows
         : await window.FaceHUB.api.loadConversations();
-      if (window.FaceHUB.runtime.session?.user?.id !== myId) return;
+      // A slow older inbox request must never overwrite a newer Realtime refresh
+      // or a result belonging to an account that has since signed out/switched.
+      if (loadGeneration !== messengerInboxLoadGeneration ||
+          window.FaceHUB.runtime.session?.user?.id !== myId) return;
       const existingChats = new Map(state.chats.map(chat => [chat.id, chat]));
+      messengerInboxError = null;
       state.chats = conversations.map(conversation => {
         const others = (conversation.members || []).filter(member => member.id !== myId);
         const chat = existingChats.get(conversation.id) || { messages: [], unread: 0 };
@@ -4155,6 +4181,61 @@
       });
       renderChatsList();
     }
+
+    async function faceHubRefreshCloudData() {
+      const userId = window.FaceHUB.runtime.session?.user?.id;
+      if (!userId) return;
+      const generation = ++faceHubCloudRecoveryGeneration;
+      const sessionGeneration = faceHubSessionGeneration;
+      const current = () => generation === faceHubCloudRecoveryGeneration &&
+        sessionGeneration === faceHubSessionGeneration &&
+        window.FaceHUB.runtime.session?.user?.id === userId;
+      const safe = async (label, task, apply) => {
+        try {
+          const value = await task();
+          if (current() && apply) apply(value);
+        } catch (error) {
+          console.warn('[FaceHUB] ' + label + ' recovery refresh failed; keeping current data:', error?.message || error);
+          if (label === 'Messenger inbox' && !state.chats.length) {
+            messengerInboxError = error?.message || 'Messenger is temporarily unavailable.';
+            renderChatsList();
+          }
+        }
+      };
+      await Promise.all([
+        safe('Feed', () => faceHubRefreshFeed()),
+        safe('Stories', () => window.FaceHUB.api.loadStories(), value => { state.stories = value; renderStories(); }),
+        safe('Notifications', () => window.FaceHUB.api.loadNotifications(), value => {
+          state.notifications = value.map(n => ({
+            id: n.id, text: `${n.actor} ${n.body}`, time: n.time, read: n.read,
+            target: n.kind === 'message' ? 'messenger' : 'feed'
+          }));
+          renderNotifView();
+        }),
+        safe('Messenger inbox', () => faceHubLoadConversations()),
+        safe('Pages', () => window.FaceHUB.api.loadPageDashboard(), value => { state.page = value; }),
+        safe('Followed Pages', () => window.FaceHUB.api.loadFollowedPages(), value => { followedPages = value; }),
+        safe('Channels', () => window.FaceHUB.api.loadChannelDashboard(), value => { state.channel = value; })
+      ]);
+      if (current()) {
+        renderStories();
+        renderNotifView();
+        renderChatsList();
+        updateBadges();
+      }
+    }
+
+    // Android WebView can resume while offline requests are still pending.
+    // Reconcile durable cloud data on network recovery and foreground return;
+    // failed requests never clear the currently rendered records.
+    window.addEventListener('online', () => {
+      faceHubRefreshCloudData().catch(error => console.warn('[FaceHUB] Cloud recovery failed:', error));
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        faceHubRefreshCloudData().catch(error => console.warn('[FaceHUB] Foreground cloud recovery failed:', error));
+      }
+    });
 
     window.faceHubHandleSession = faceHubHandleSession;
     window.faceHubRefreshFeed = faceHubRefreshFeed;
