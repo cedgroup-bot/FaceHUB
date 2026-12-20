@@ -3800,9 +3800,11 @@
       }
     }
 
+    let faceHubFeedRefreshGeneration = 0;
     async function faceHubRefreshFeed() {
       const userId = window.FaceHUB.runtime.session?.user?.id;
       if (!userId) return;
+      const refreshGeneration = ++faceHubFeedRefreshGeneration;
       const [posts, memories] = await Promise.all([
         window.FaceHUB.api.loadFeed(),
         typeof window.FaceHUB.api.loadMemories === 'function'
@@ -3812,7 +3814,8 @@
             })
           : Promise.resolve([])
       ]);
-      if (window.FaceHUB.runtime.session?.user?.id !== userId) return;
+      if (refreshGeneration !== faceHubFeedRefreshGeneration ||
+          window.FaceHUB.runtime.session?.user?.id !== userId) return;
       state.posts = posts.map(post => ({ ...post, isOwn: post.authorId === userId }));
       state.videos = state.posts.filter(post => !post.isPagePost && post.media?.type === 'video').map(post => ({
         id: post.id, author: post.author, avatar: post.avatar, caption: post.text,
@@ -3830,6 +3833,7 @@
     let faceHubActiveSessionId = undefined;
     let faceHubSessionGeneration = 0;
     let activeNotificationWatch = null;
+    let activeFeedWatch = null;
     let activeInboxWatch = null;
     let faceHubFirstRenderSignaled = false;
 
@@ -3847,6 +3851,7 @@
       const userId = session?.user?.id || null;
       if (faceHubActiveSessionId === userId) return;
       // Stop the previous account's private subscriptions before state is reset.
+      if (activeFeedWatch) { activeFeedWatch(); activeFeedWatch = null; }
       if (activeNotificationWatch) { activeNotificationWatch(); activeNotificationWatch = null; }
       if (activeInboxWatch) { activeInboxWatch(); activeInboxWatch = null; }
       messageOpenGeneration++;
@@ -3856,6 +3861,8 @@
       // Invalidate any Page-post lookup started under the previous auth session.
       sharedPagePostRequest++;
       faceHubActiveSessionId = userId;
+      // Invalidate any Feed request still completing under the previous account.
+      faceHubFeedRefreshGeneration++;
       const generation = ++faceHubSessionGeneration;
       Object.assign(state, createDefaultState());
       followedPages = [];
@@ -3891,6 +3898,12 @@
       // overlay immediately; profile and feature data load independently below.
       if (login) login.classList.add('hidden');
       const stillCurrent = () => generation === faceHubSessionGeneration;
+      // Subscribe only for this authenticated identity. Events trigger an RLS-
+      // checked Feed reload; the payload itself is never rendered as a post.
+      activeFeedWatch = window.FaceHUB.api.watchFeedPosts(userId, async () => {
+        if (!stillCurrent() || window.FaceHUB?.runtime?.session?.user?.id !== userId) return;
+        await faceHubRefreshFeed();
+      });
       // The session passed here is already issued by Supabase Auth. The app
       // module confirms restored sessions before calling this handler; login
       // returns a fresh session directly. Do not perform a second getSession()
