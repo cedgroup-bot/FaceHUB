@@ -63,7 +63,10 @@ jobs:
 
       - name: Verify generated Android minimum SDK
         run: |
-          grep -R -E 'minSdkVersion[[:space:]]*=[[:space:]]*23|minSdkVersion[[:space:]]+23' android/variables.gradle android/app/build.gradle android/app/build.gradle.kts
+          test -f android/variables.gradle
+          test -f android/app/build.gradle
+          grep -nE 'minSdkVersion[[:space:]]*=[[:space:]]*23' android/variables.gradle
+          grep -nE 'minSdkVersion[[:space:]]+rootProject\.ext\.minSdkVersion' android/app/build.gradle
 
       - name: Build debug APK
         working-directory: android
