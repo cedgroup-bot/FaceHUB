@@ -297,48 +297,56 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
   }));
   const durablePostReposts = postRepostCards.filter(Boolean);
 
-  const { data: followedPages, error: followedPagesError } = await supabase.from('page_followers')
-    .select('page_id').eq('user_id', currentUserId);
-  if (followedPagesError) throw followedPagesError;
-  const pageIds = (followedPages || []).map(row => row.page_id);
   let pagePosts = [];
-  if (pageIds.length) {
-    const { data: pageRows, error: pagePostsError } = await supabase.from('page_posts')
-      .select('id, page_id, body, media_path, media_type, created_at, pages!inner(id, name, avatar_path, theme_color)')
-      .in('page_id', pageIds).order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
-    if (pagePostsError) throw pagePostsError;
-    const ids = (pageRows || []).map(row => row.id);
-    const { data: summaries, error: summariesError } = ids.length
-      ? await supabase.rpc('get_page_post_engagement_summary', { p_post_ids: ids })
-      : { data: [], error: null };
-    if (summariesError) throw summariesError;
-    const summaryById = new Map((summaries || []).map(row => [row.post_id, row]));
-    const repostCounts = await loadPagePostRepostCounts(ids);
-    pagePosts = await Promise.all((pageRows || []).map(async row => ({
-      id: row.id, createdAt: row.created_at, isPagePost: true, pageId: row.page_id, pageName: row.pages.name,
-      author: row.pages.name, avatar: row.pages.avatar_path ? await signedSocialMediaForFeed(row.pages.avatar_path) : '',
-      themeColor: row.pages.theme_color || '#1877F2', text: row.body || '',
-      time: new Date(row.created_at).toLocaleString(),
-      media: row.media_path ? { type: row.media_type, url: await signedSocialMediaForFeed(row.media_path), storagePath: row.media_path } : null,
-      likes: Number(summaryById.get(row.id)?.reaction_count || 0),
-      liked: summaryById.get(row.id)?.my_reaction === 'like',
-      commentCount: Number(summaryById.get(row.id)?.comment_count || 0),
-      reposts: repostCounts.get(row.id) || 0,
-      bookmarked: false, isOwn: false
-    })));
+  try {
+    const { data: followedPages, error: followedPagesError } = await supabase.from('page_followers')
+      .select('page_id').eq('user_id', currentUserId);
+    if (followedPagesError) throw followedPagesError;
+    const pageIds = (followedPages || []).map(row => row.page_id);
+    if (pageIds.length) {
+      const { data: pageRows, error: pagePostsError } = await supabase.from('page_posts')
+        .select('id, page_id, body, media_path, media_type, created_at, pages!inner(id, name, avatar_path, theme_color)')
+        .in('page_id', pageIds).order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
+      if (pagePostsError) throw pagePostsError;
+      const ids = (pageRows || []).map(row => row.id);
+      const { data: summaries, error: summariesError } = ids.length
+        ? await supabase.rpc('get_page_post_engagement_summary', { p_post_ids: ids })
+        : { data: [], error: null };
+      if (summariesError) throw summariesError;
+      const summaryById = new Map((summaries || []).map(row => [row.post_id, row]));
+      const repostCounts = await loadPagePostRepostCounts(ids);
+      pagePosts = await Promise.all((pageRows || []).map(async row => ({
+        id: row.id, createdAt: row.created_at, isPagePost: true, pageId: row.page_id, pageName: row.pages.name,
+        author: row.pages.name, avatar: row.pages.avatar_path ? await signedSocialMediaForFeed(row.pages.avatar_path) : '',
+        themeColor: row.pages.theme_color || '#1877F2', text: row.body || '',
+        time: new Date(row.created_at).toLocaleString(),
+        media: row.media_path ? { type: row.media_type, url: await signedSocialMediaForFeed(row.media_path), storagePath: row.media_path } : null,
+        likes: Number(summaryById.get(row.id)?.reaction_count || 0),
+        liked: summaryById.get(row.id)?.my_reaction === 'like',
+        commentCount: Number(summaryById.get(row.id)?.comment_count || 0),
+        reposts: repostCounts.get(row.id) || 0,
+        bookmarked: false, isOwn: false
+      })));
+    }
+
+  } catch (pageFeedError) {
+    console.warn('[FaceHUB] Optional followed-Page Feed items unavailable; preserving personal Feed:', pageFeedError?.message || pageFeedError);
   }
-  const { data: personalReposts, error: repostsError } = await supabase.from('page_post_reposts')
-    .select('id, source_post_id, user_id, caption, created_at, source:page_posts!inner(id, body, media_path, media_type, page:pages!inner(id, name, avatar_path, theme_color))')
-    .is('target_page_id', null).order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
-  if (repostsError) throw repostsError;
-  const repostUserIds = [...new Set((personalReposts || []).map(row => row.user_id))];
-  const { data: repostProfiles, error: repostProfilesError } = repostUserIds.length
-    ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', repostUserIds)
-    : { data: [], error: null };
-  if (repostProfilesError) throw repostProfilesError;
-  const repostProfileById = new Map((repostProfiles || []).map(profile => [profile.id, profile]));
-  const pageRepostCards = await Promise.all((personalReposts || []).map(async row => {
+  let personalReposts = [];
+  try {
+    const { data, error: repostsError } = await supabase.from('page_post_reposts')
+      .select('id, source_post_id, user_id, caption, created_at, source:page_posts!inner(id, body, media_path, media_type, page:pages!inner(id, name, avatar_path, theme_color))')
+      .is('target_page_id', null).order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
+    if (repostsError) throw repostsError;
+    personalReposts = data || [];
+  } catch (pageRepostError) {
+    console.warn('[FaceHUB] Optional Page reposts unavailable; preserving other Feed items:', pageRepostError?.message || pageRepostError);
+  }
+  const repostUserIds = [...new Set(personalReposts.map(row => row.user_id))];
+  const repostProfileById = await loadOptionalProfiles(repostUserIds, 'Page repost author');
+  const pageRepostCards = await Promise.all(personalReposts.map(async row => {
     const source = row.source;
+    if (!source) return null;
     const profile = repostProfileById.get(row.user_id);
     const media = source.media_path
       ? { type: source.media_type, url: await signedSocialMediaForFeed(source.media_path), storagePath: source.media_path }
@@ -353,7 +361,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       isOwn: row.user_id === currentUserId, comments: []
     };
   }));
-  return [...regularPosts, ...pagePosts, ...pageRepostCards, ...durablePostReposts].sort((a, b) => new Date(b.createdAt || b.time) - new Date(a.createdAt || a.time));
+  return [...regularPosts, ...pagePosts, ...pageRepostCards.filter(Boolean), ...durablePostReposts].sort((a, b) => new Date(b.createdAt || b.time) - new Date(a.createdAt || a.time));
 }
 
 export async function createPostRepost(sourcePostId, caption = '') {
