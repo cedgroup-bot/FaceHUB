@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSignedMediaUrlMap } from '../www/src/feed-media-signing.js';
+
+test('deduplicates paths and requests a one-hour batch once', async () => {
+  let calls = 0;
+  const result = await createSignedMediaUrlMap(
+    ['user/a.jpg', 'user/a.jpg', '', null, 'user/b.mp4'],
+    async (paths, expiresIn) => {
+      calls++;
+      assert.deepEqual(paths, ['user/a.jpg', 'user/b.mp4']);
+      assert.equal(expiresIn, 3600);
+      return { data: [
+        { path: 'user/b.mp4', signedUrl: 'signed-b' },
+        { path: 'user/a.jpg', signedUrl: 'signed-a' }
+      ], error: null };
+    }
+  );
+  assert.equal(calls, 1);
+  assert.deepEqual([...result], [['user/a.jpg', 'signed-a'], ['user/b.mp4', 'signed-b']]);
+});
+
+test('maps each item-level signing error to null without losing other URLs', async () => {
+  const result = await createSignedMediaUrlMap(
+    ['a.jpg', 'b.mp4'],
+    async () => ({ data: [
+      { path: 'a.jpg', signedUrl: 'signed-a' },
+      { path: 'b.mp4', signedUrl: null, error: 'forbidden' }
+    ], error: null })
+  );
+  assert.equal(result.get('a.jpg'), 'signed-a');
+  assert.equal(result.get('b.mp4'), null);
+});
+
+test('maps a batch-level error to null for every requested path', async () => {
+  const warnings = [];
+  const result = await createSignedMediaUrlMap(
+    ['a.jpg', 'b.mp4'],
+    async () => ({ data: null, error: new Error('storage unavailable') }),
+    error => warnings.push(error.message)
+  );
+  assert.deepEqual([...result], [['a.jpg', null], ['b.mp4', null]]);
+  assert.deepEqual(warnings, ['storage unavailable']);
+});
+
+test('returns an empty map and does not call Storage for empty input', async () => {
+  let calls = 0;
+  const result = await createSignedMediaUrlMap([], async () => {
+    calls++;
+    return { data: [], error: null };
+  });
+  assert.equal(result.size, 0);
+  assert.equal(calls, 0);
+});
+
+test('ignores malformed response entries and missing signed URLs safely', async () => {
+  const result = await createSignedMediaUrlMap(
+    ['a.jpg', 'b.jpg'],
+    async () => ({ data: [
+      null,
+      { path: 'a.jpg' },
+      { path: 'unrequested.jpg', signedUrl: 'not-used' }
+    ], error: null })
+  );
+  assert.equal(result.get('a.jpg'), null);
+  assert.equal(result.get('b.jpg'), null);
+  assert.equal(result.has('unrequested.jpg'), false);
+});
