@@ -24,7 +24,6 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
-import java.security.cert.Certificate;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -199,8 +198,8 @@ public class FaceHUBUpdaterPlugin extends Plugin {
 
     private String installedCertificateDigest(PackageInfo info) throws Exception {
         if (Build.VERSION.SDK_INT >= 28 && info.signingInfo != null) {
-            Certificate[] certs = info.signingInfo.getApkContentsSigners();
-            return certs.length == 0 ? null : certificateDigest(certs[0]);
+            android.content.pm.Signature[] certs = info.signingInfo.getApkContentsSigners();
+            return certs.length == 0 ? null : signatureDigest(certs[0]);
         }
         if (info.signatures != null && info.signatures.length > 0) {
             return toHex(MessageDigest.getInstance("SHA-256").digest(info.signatures[0].toByteArray()));
@@ -210,7 +209,7 @@ public class FaceHUBUpdaterPlugin extends Plugin {
 
     private String archiveCertificateDigest(PackageInfo info) throws Exception {
         if (Build.VERSION.SDK_INT >= 28 && info.signingInfo != null) {
-            Certificate[] certs = info.signingInfo.getApkContentsSigners();
+            android.content.pm.Signature[] certs = info.signingInfo.getApkContentsSigners();
             return certs.length == 0 ? null : certificateDigest(certs[0]);
         }
         if (info.signatures != null && info.signatures.length > 0) {
@@ -219,8 +218,8 @@ public class FaceHUBUpdaterPlugin extends Plugin {
         return null;
     }
 
-    private String certificateDigest(Certificate certificate) throws Exception {
-        return toHex(MessageDigest.getInstance("SHA-256").digest(certificate.getEncoded()));
+    private String signatureDigest(android.content.pm.Signature signature) throws Exception {
+        return toHex(MessageDigest.getInstance("SHA-256").digest(signature.toByteArray()));
     }
 
     private String toHex(byte[] bytes) {
