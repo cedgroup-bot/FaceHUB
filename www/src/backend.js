@@ -832,36 +832,80 @@ export async function loadStoryEngagement(storyId) {
   };
 }
 
-export async function loadStoryArchive() {
+export async function loadStoryArchive({ cursor = null, pageSize = 50 } = {}) {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
   const user = userData.user;
   if (!user) throw new Error('Sign in to view your story archive.');
-  const { data: stories, error } = await supabase.from('stories')
+  const size = Number.isSafeInteger(pageSize) ? Math.min(100, Math.max(1, pageSize)) : 50;
+  // The owner archive includes explicitly archived Stories and Stories whose
+  // 24-hour active period has ended. Expiry changes visibility, never retention.
+  // A keyset cursor prevents inserts between requests from shifting later pages.
+  // Freeze the archive eligibility boundary for the entire pagination walk.
+  // Otherwise a Story expiring between page requests can enter the result set
+  // after page one and be skipped by the already-advanced keyset cursor.
+  const archiveCutoff = cursor == null
+    ? new Date().toISOString()
+    : (typeof cursor.archiveCutoff === 'string' ? cursor.archiveCutoff : '');
+  const cutoffDate = new Date(archiveCutoff);
+  if (!archiveCutoff || !Number.isFinite(cutoffDate.getTime()) ||
+      cutoffDate.toISOString() !== archiveCutoff) {
+    throw new Error('Invalid Story Archive pagination snapshot.');
+  }
+  let query = supabase.from('stories')
     .select('id,user_id,media_path,media_type,text_content,background,caption,caption_x,caption_y,created_at,expires_at,archived_at')
-    .eq('user_id', user.id).not('archived_at', 'is', null)
-    .order('archived_at', { ascending: false }).limit(200);
+    .eq('user_id', user.id);
+  const archiveFilter = `archived_at.not.is.null,expires_at.lte.${archiveCutoff}`;
+  if (cursor == null) {
+    query = query.or(archiveFilter);
+  } else {
+    const cursorTime = typeof cursor.createdAt === 'string' ? new Date(cursor.createdAt) : null;
+    const cursorId = typeof cursor.id === 'string' ? cursor.id : '';
+    if (!cursorTime || !Number.isFinite(cursorTime.getTime()) ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cursorId)) {
+      throw new Error('Invalid Story Archive pagination cursor.');
+    }
+    const timestamp = cursorTime.toISOString();
+    // Keep the archive predicate and keyset predicate in one PostgREST filter.
+    // Two separate .or() calls can overwrite one another in the client builder.
+    query = query.or(`and(or(${archiveFilter}),or(created_at.lt.${timestamp},and(created_at.eq.${timestamp},id.lt.${cursorId})))`);
+  }
+  const { data: page, error } = await query
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(size + 1);
   if (error) throw error;
-  if (!stories?.length) return [];
+  const hasMore = (page || []).length > size;
+  const stories = (page || []).slice(0, size);
+  if (!stories.length) return { stories: [], hasMore: false, nextCursor: cursor };
   const { data: profile, error: profileError } = await supabase.from('profiles')
     .select('display_name,avatar_url').eq('id', user.id).maybeSingle();
   if (profileError) throw profileError;
-  return Promise.all(stories.map(async story => {
+  const mapped = await Promise.all(stories.map(async story => {
     let mediaUrl = null;
     if (story.media_path) {
       const { data: signed, error: signedError } = await supabase.storage.from('facehub-media').createSignedUrl(story.media_path, 3600);
-      if (signedError) throw signedError;
-      mediaUrl = signed.signedUrl;
+      // Preserve the archived Story even if its temporary URL needs refreshing.
+      mediaUrl = signedError ? null : signed.signedUrl;
     }
     return {
       id: story.id, userId: story.user_id, author: profile?.display_name || 'You', avatar: profile?.avatar_url || '',
       createdAt: new Date(story.created_at).getTime(), expiresAt: new Date(story.expires_at).getTime(),
-      archivedAt: story.archived_at, text: story.text_content || '', background: story.background || '',
+      archivedAt: story.archived_at || story.expires_at, text: story.text_content || '', background: story.background || '',
       caption: story.caption || '', captionX: story.caption_x ?? 50, captionY: story.caption_y ?? 82,
-      media: story.media_type === 'text' ? { type: 'text' } : story.media_path ? { type: story.media_type, url: mediaUrl } : null,
+      media: story.media_type === 'text' ? { type: 'text' } : story.media_path
+        ? { type: story.media_type, url: mediaUrl, storagePath: story.media_path } : null,
       isRemote: true
     };
   }));
+  const last = stories[stories.length - 1];
+  return {
+    stories: mapped,
+    hasMore,
+    nextCursor: hasMore
+      ? { createdAt: last.created_at, id: last.id, archiveCutoff }
+      : null
+  };
 }
 
 export async function loadNotifications(limit = 30) {
@@ -1504,6 +1548,19 @@ async function uploadSocialMedia(user, scope, parentId, file) {
 async function signedSocialMedia(path) {
   if (!path) return null;
   const { data, error } = await supabase.storage.from('facehub-media').createSignedUrl(path, 3600);
+  if (error) throw error;
+  return data.signedUrl;
+}
+
+export async function refreshMediaUrl(path) {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user) throw new Error('Sign in to view this media.');
+  const safePath = String(path || '');
+  if (!safePath || safePath.length > 1024 || safePath.includes('..') || safePath.startsWith('/')) {
+    throw new Error('Invalid media reference.');
+  }
+  const { data, error } = await supabase.storage.from('facehub-media').createSignedUrl(safePath, 3600);
   if (error) throw error;
   return data.signedUrl;
 }
