@@ -26,3 +26,15 @@ export async function createSignedMediaUrlMap(paths, createSignedUrls, onError =
   }
   return new Map(uniquePaths.map(path => [path, urls.get(path) || null]));
 }
+
+
+// Preserve repost media metadata when signing is temporarily unavailable.
+// The UI can use storagePath to retry without failing the complete Feed load.
+export function createRepostMedia(firstMedia, signedUrls) {
+  if (!firstMedia) return null;
+  return {
+    type: firstMedia.media_type,
+    url: signedUrls?.get(firstMedia.storage_path) || null,
+    storagePath: firstMedia.storage_path
+  };
+}
