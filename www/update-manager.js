@@ -5,7 +5,7 @@ const UPDATE_ENDPOINT = 'https://ijhrjrmqmqlwqnwwfoqp.supabase.co/functions/v1/f
 const publishableKey = window.FACEHUB_CONFIG?.supabasePublishableKey;
 // Public Ed25519 key is intentionally unset until the owner generates and pins
 // the production update key. Empty means fail closed; never skip verification.
-const UPDATE_PUBLIC_KEY_B64 = '';
+const UPDATE_PUBLIC_KEY_B64 = 'LOh1zLVaqZ0zCFRfSFdE4IUh0K7uYgS9bQdEnfwdYqU=';
 
 function decodeBase64Url(value) {
   const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
