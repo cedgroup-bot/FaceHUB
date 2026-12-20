@@ -3,9 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "description": "Native verified APK download and installer bridge for FaceHUB",
-  "main": "dist/plugin.cjs.js",
-  "module": "dist/plugin.js",
-  "types": "dist/definitions.d.ts",
+  "main": "src/index.ts",
+  "module": "src/index.ts",
+  "types": "src/definitions.ts",
   "capacitor": {
     "android": {
       "src": "android"
