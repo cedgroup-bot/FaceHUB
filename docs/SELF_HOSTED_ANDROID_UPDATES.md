@@ -85,7 +85,7 @@ Then run:
 npm run publish:updates -- ./path/to/FaceHUB.apk 27 "Security fixes|Performance improvements"
 \`\`\`
 
-The publisher reads package ID, version name/code, and signing-certificate digest from the APK itself; calculates APK SHA-256 and size; uploads to a version-specific immutable Storage path; signs the manifest offline; then publishes the manifest through the token-protected Edge Function. If an immutable path already exists, it proceeds only when the existing object hashes to the exact same APK bytes.
+The publisher reads package ID, version name/code, and signing-certificate digest from the APK itself; refuses to proceed unless the certificate matches `FACEHUB_RELEASE_CERT_SHA256`; calculates APK SHA-256 and size; uploads to a version-specific immutable Storage path; signs the manifest offline; then publishes the manifest through the token-protected Edge Function. If an immutable path already exists, it proceeds only when the existing object hashes to the exact same APK bytes.
 
 Do not enable force-update behavior until the in-app blocking/update UX has been implemented and tested. Android still requires user confirmation in its package installer.
 
