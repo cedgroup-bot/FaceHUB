@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSignedMediaUrlMap } from '../www/src/feed-media-signing.js';
+import { createSignedMediaUrlMap, resolveFeedMediaUrl } from '../www/src/feed-media-signing.js';
 
 test('deduplicates paths and requests a one-hour batch once', async () => {
   let calls = 0;
@@ -100,4 +100,24 @@ test('one repost media signing failure does not block other repost cards', async
     { type: 'image', url: null, storagePath: failed.storage_path },
     { type: 'video', url: 'signed-video', storagePath: healthy.storage_path }
   ]);
+});
+
+
+test('Feed media URL signing failure returns null and reports the error', async () => {
+  const warnings = [];
+  const url = await resolveFeedMediaUrl(
+    'page-owner/posts/post-1/photo.jpg',
+    async () => { throw new Error('temporary Storage failure'); },
+    error => warnings.push(error.message)
+  );
+  assert.equal(url, null);
+  assert.deepEqual(warnings, ['temporary Storage failure']);
+});
+
+test('Feed media URL signing success returns the signed URL', async () => {
+  const url = await resolveFeedMediaUrl(
+    'page-owner/posts/post-1/photo.jpg',
+    async path => `signed:${path}`
+  );
+  assert.equal(url, 'signed:page-owner/posts/post-1/photo.jpg');
 });
