@@ -54,7 +54,74 @@ begin
   end if;
 
   if coalesce(new.shared_item->>'id', '') !~*
-     '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
+     '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12} using message = 'Invalid shared post reference';
+  end if;
+
+  v_post_id := (new.shared_item->>'id')::uuid;
+  select p.visibility, p.body
+    into v_visibility, v_body
+    from public.posts p
+    where p.id = v_post_id;
+
+  if not found then
+    raise check_violation using message = 'Shared post does not exist';
+  end if;
+
+  if v_visibility <> 'public' then
+    if new.shared_item->>'text' <> 'A post was shared with you. Tap to open it in FaceHUB.' then
+      raise check_violation using message = 'Private post previews must not contain post content';
+    end if;
+  elsif char_length(btrim(coalesce(v_body, ''))) between 1 and 3000 then
+    if new.shared_item->>'text' <> btrim(v_body) then
+      raise check_violation using message = 'Public post preview does not match the source post';
+    end if;
+  end if;
+
+  return new;
+end;
+$function$;
+
+drop trigger if exists messages_shared_item_visibility_guard on public.messages;
+create trigger messages_shared_item_visibility_guard
+before insert or update of shared_item on public.messages
+for each row execute function public.enforce_messenger_shared_item_visibility();
+
+commit;
+ then
+    raise check_violation using message = 'Invalid shared post reference';
+  end if;
+
+  v_post_id := (new.shared_item->>'id')::uuid;
+  select p.visibility, p.body
+    into v_visibility, v_body
+    from public.posts p
+    where p.id = v_post_id;
+
+  if not found then
+    raise check_violation using message = 'Shared post does not exist';
+  end if;
+
+  if v_visibility <> 'public' then
+    if new.shared_item->>'text' <> 'A post was shared with you. Tap to open it in FaceHUB.' then
+      raise check_violation using message = 'Private post previews must not contain post content';
+    end if;
+  elsif char_length(btrim(coalesce(v_body, ''))) between 1 and 3000 then
+    if new.shared_item->>'text' <> btrim(v_body) then
+      raise check_violation using message = 'Public post preview does not match the source post';
+    end if;
+  end if;
+
+  return new;
+end;
+$function$;
+
+drop trigger if exists messages_shared_item_visibility_guard on public.messages;
+create trigger messages_shared_item_visibility_guard
+before insert or update of shared_item on public.messages
+for each row execute function public.enforce_messenger_shared_item_visibility();
+
+commit;
+ then
     raise check_violation using message = 'Invalid shared post reference';
   end if;
 
