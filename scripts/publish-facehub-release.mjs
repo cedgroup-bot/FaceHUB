@@ -65,7 +65,7 @@ const privateKeyObject = createPrivateKey({
 });
 const publicDer = createPublicKey(privateKeyObject).export({ format: "der", type: "spki" });
 const expectedPublicKey = publicDer.subarray(publicDer.length - 32).toString("base64");
-const pinnedKeyMatch = bundledClient.match(/UPDATE_PUBLIC_KEY_B64\\s*=\\s*['"]([A-Za-z0-9+/=]+)['"]/);
+const pinnedKeyMatch = bundledClient.match(/UPDATE_PUBLIC_KEY_B64\s*=\s*['"]([A-Za-z0-9+/=]+)['"]/);
 if (!pinnedKeyMatch || pinnedKeyMatch[1] !== expectedPublicKey) {
   fail("APK does not pin the public key matching FACEHUB_RELEASE_PRIVATE_KEY_PKCS8_B64. Rebuild the APK with the matching UPDATE_PUBLIC_KEY_B64 before publishing. No APK or manifest was uploaded.");
 }
