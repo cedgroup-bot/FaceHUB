@@ -45,13 +45,36 @@ test('a trusted programmatic pause without a user gesture does not become a manu
   assert.equal(ctx.fhShouldAutoPlayVideo(player), true);
 });
 
-test('an explicit trusted play clears the manual-pause block', () => {
+test('a programmatic trusted play without a recent user gesture cannot clear manual pause', () => {
   const ctx = loadProductionPlaybackFunctions();
   const player = fakePlayer();
   ctx.fhRecordVideoPauseIntent({ isTrusted: true, target: player });
   ctx.fhMarkManualVideoPause({ isTrusted: true, target: player });
   ctx.fhClearManualVideoPause({ isTrusted: true, target: player });
+  assert.equal(ctx.fhShouldAutoPlayVideo(player), false);
+});
+
+test('an explicit trusted play after a recent user gesture clears manual pause', () => {
+  const ctx = loadProductionPlaybackFunctions();
+  const player = fakePlayer();
+  ctx.fhRecordVideoPauseIntent({ isTrusted: true, target: player });
+  ctx.fhMarkManualVideoPause({ isTrusted: true, target: player });
+  ctx.fhRecordVideoPlayIntent({ isTrusted: true, target: player });
+  ctx.fhClearManualVideoPause({ isTrusted: true, target: player });
   assert.equal(ctx.fhShouldAutoPlayVideo(player), true);
+});
+
+test('an expired play gesture cannot clear manual pause', () => {
+  let now = 1000;
+  const ctx = loadProductionPlaybackFunctions();
+  ctx.Date = { now: () => now };
+  const player = fakePlayer();
+  ctx.fhRecordVideoPauseIntent({ isTrusted: true, target: player });
+  ctx.fhMarkManualVideoPause({ isTrusted: true, target: player });
+  ctx.fhRecordVideoPlayIntent({ isTrusted: true, target: player });
+  now = 2500;
+  ctx.fhClearManualVideoPause({ isTrusted: true, target: player });
+  assert.equal(ctx.fhShouldAutoPlayVideo(player), false);
 });
 
 test('manual pause state is isolated per Video Feed player', () => {
