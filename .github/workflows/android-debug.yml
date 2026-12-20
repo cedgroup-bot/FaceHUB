@@ -3,7 +3,7 @@ name: FaceHUB Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, reconcile/story-archive-media-recovery-2026-12-20-v2]
   pull_request:
     branches: [main, feat/background-push-notifications, fix/android-firebase-fcm-ci]
 
