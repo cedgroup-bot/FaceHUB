@@ -47,6 +47,7 @@ function validPayload(payload: Record<string, unknown>, storagePublicBase: strin
       !payload.releaseNotes.every((item) => typeof item === "string" && item.length <= 240)) return "Invalid releaseNotes";
   if (typeof payload.apkPath !== "string" || !/^releases\/[0-9]+\.[0-9]+\.[0-9]+\/FaceHUB\.apk$/.test(payload.apkPath)) return "Invalid apkPath";
   if (!isHexSha256(payload.apkSha256)) return "Invalid apkSha256";
+  if (!isHexSha256(payload.apkSigningCertificateSha256)) return "Invalid apkSigningCertificateSha256";
   if (!Number.isSafeInteger(payload.apkSizeBytes) || Number(payload.apkSizeBytes) < 1 ||
       Number(payload.apkSizeBytes) > 250 * 1024 * 1024) return "Invalid apkSizeBytes";
   if (typeof payload.publishedAt !== "string" || Number.isNaN(Date.parse(payload.publishedAt))) return "Invalid publishedAt";
