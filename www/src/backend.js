@@ -115,6 +115,52 @@ export async function getProfile(userId) {
   return data;
 }
 
+// Subscribe to post changes for the signed-in account. Events are only
+// invalidation signals: loadFeed re-queries through the current user's RLS,
+// so private/follower-only posts are never rendered from raw Realtime payloads.
+export function watchFeedPosts(userId, onChange) {
+  if (!userId || typeof onChange !== 'function') return () => {};
+  let active = true;
+  let refreshTimer = null;
+  let refreshGeneration = 0;
+  const notify = () => {
+    if (!active) return;
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(async () => {
+      refreshTimer = null;
+      const generation = ++refreshGeneration;
+      try {
+        await onChange();
+      } catch (error) {
+        if (active && generation === refreshGeneration) {
+          console.warn('[FaceHUB] Realtime Feed reconciliation failed:', error.message || error);
+        }
+      }
+    }, 300);
+  };
+  const channel = supabase.channel('facehub:feed-posts:' + userId)
+    .on('postgres_changes', {
+      event: '*',
+      schema: 'public',
+      table: 'posts'
+    }, notify)
+    .subscribe(status => {
+      if (status === 'SUBSCRIBED') notify();
+      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        console.warn('[FaceHUB] Feed Realtime channel status:', status);
+      }
+    });
+  return () => {
+    active = false;
+    refreshGeneration++;
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = null;
+    supabase.removeChannel(channel).catch(error => {
+      console.warn('[FaceHUB] Could not close Feed Realtime channel:', error.message || error);
+    });
+  };
+}
+
 export async function loadFeed({ limit = 30, before = null } = {}) {
   let query = supabase.from('posts')
     .select('id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, mime_type, position), post_reactions(user_id, reaction), bookmarks(user_id), comments(id)')
