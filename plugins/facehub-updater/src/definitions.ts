@@ -23,7 +23,7 @@ export interface FaceHUBUpdaterPlugin {
     sizeBytes: number;
     versionCode: number;
   }): Promise<{ verified: boolean; path: string; sizeBytes: number; sha256: string; versionCode: number }>;
-  installVerifiedApk(): Promise<void>;
+  installVerifiedApk(options: { versionCode: number; sha256: string; certificateSha256: string }): Promise<{ installed: boolean }>;
   clearVerifiedApk(): Promise<void>;
   addListener(eventName: 'downloadProgress', listenerFunc: (progress: DownloadProgress) => void): Promise<PluginListenerHandle>;
 }
