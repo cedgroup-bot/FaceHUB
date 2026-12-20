@@ -77,3 +77,14 @@ test('maps a rejected Storage request to null and reports the failure', async ()
   assert.deepEqual([...result], [['a.jpg', null], ['b.mp4', null]]);
   assert.deepEqual(warnings, ['network disconnected']);
 });
+
+
+test('keeps repost card media recoverable when its signed URL is unavailable', async () => {
+  const firstMedia = { media_type: 'video', storage_path: 'account/posts/post/video.mp4' };
+  const signedUrls = new Map([[firstMedia.storage_path, null]]);
+  const { createRepostMedia } = await import('../www/src/feed-media-signing.js');
+  assert.deepEqual(createRepostMedia(firstMedia, signedUrls), {
+    type: 'video', url: null, storagePath: 'account/posts/post/video.mp4'
+  });
+  assert.equal(createRepostMedia(null, signedUrls), null);
+});
