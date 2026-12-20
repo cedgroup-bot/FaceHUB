@@ -65,7 +65,7 @@ $$;
 
 
 -- A missing type must fail closed; PostgreSQL CHECK treats NULL as passing.
-do $
+do $$
 begin
   begin
     insert into public.messages (conversation_id, sender_id, body, shared_item)
@@ -83,10 +83,10 @@ begin
   exception when check_violation then null;
   end;
 end;
-$;
+$$;
 
 -- A client cannot smuggle followers-only post text into a conversation preview.
-do $
+do $$
 begin
   begin
     insert into public.messages (conversation_id, sender_id, body, shared_item)
@@ -105,7 +105,7 @@ begin
   exception when check_violation then null;
   end;
 end;
-$;
+$$;
 
 -- Shared preview content is stored on the message and is visible only to
 -- members of the conversation through the existing messages RLS policies.
