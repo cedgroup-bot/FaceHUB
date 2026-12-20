@@ -2901,6 +2901,7 @@
 
     // ---- PERMANENT PAGE POST LINKS ----
     let pendingSharedPagePostId = null;
+    let pendingSharedConversationId = null;
     let currentSharedPagePost = null;
     // Ignore stale deep-link requests when users open multiple shared posts quickly
     // or switch accounts while a post lookup is still in flight.
@@ -3261,9 +3262,38 @@
       }
     });
 
-    window.addEventListener('facehub:open-url', event => {
+    async function openSharedConversation(conversationId) {
+      const userId = window.FaceHUB?.runtime?.session?.user?.id;
+      if (!userId || !conversationId) return false;
+      switchTab('messenger');
+      try {
+        await faceHubLoadConversations();
+      } catch (error) {
+        showToast(error.message || 'Could not load this conversation.');
+        return false;
+      }
+      if (window.FaceHUB?.runtime?.session?.user?.id !== userId) return false;
+      const chat = state.chats.find(item => item.id === conversationId);
+      if (!chat) {
+        pendingSharedConversationId = null;
+        showToast('This conversation is unavailable or you no longer have access.');
+        return false;
+      }
+      pendingSharedConversationId = null;
+      await openChatThread(conversationId);
+      return true;
+    }
+
+    window.addEventListener('facehub:open-url', async event => {
       try {
         const url = new URL(event.detail?.url || '');
+        if (url.protocol === 'facehub:' && url.hostname === 'conversation') {
+          const conversationId = decodeURIComponent(url.pathname.split('/').filter(Boolean)[0] || '');
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(conversationId)) return;
+          pendingSharedConversationId = conversationId;
+          if (window.FaceHUB?.runtime?.session?.user?.id) await openSharedConversation(conversationId);
+          return;
+        }
         let id = '';
         if (url.protocol === 'https:' && url.hostname === 'cedgroup-bot.github.io' && url.pathname.replace(/\/+$/, '') === '/FaceHUB') {
           id = url.searchParams.get('pagePost') || '';
@@ -4059,6 +4089,9 @@
         const sharedId = pendingSharedPagePostId;
         pendingSharedPagePostId = null;
         await openSharedPagePost(sharedId);
+      }
+      if (pendingSharedConversationId) {
+        await openSharedConversation(pendingSharedConversationId);
       }
     }
 
