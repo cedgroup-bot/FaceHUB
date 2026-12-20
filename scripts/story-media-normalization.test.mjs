@@ -56,3 +56,84 @@ test('guards asynchronous media load and error callbacks against account changes
   assert.match(html, /media\.onerror\s*=\s*\(\)\s*=>\s*\{\s*if \(!fhIsSameMediaSession\(/);
   assert.match(html, /media\.onload\s*=\s*\(\)\s*=>\s*\{\s*if \(fhIsSameMediaSession\(/);
 });
+
+
+function extractFunction(source, signature) {
+  const start = source.indexOf(signature);
+  assert.notEqual(start, -1, `missing function: ${signature}`);
+  const open = source.indexOf('{', start);
+  let depth = 0;
+  for (let i = open; i < source.length; i++) {
+    if (source[i] === '{') depth++;
+    else if (source[i] === '}') {
+      depth--;
+      if (depth === 0) return source.slice(start, i + 1);
+    }
+  }
+  assert.fail(`unterminated function: ${signature}`);
+}
+
+const retrySource = extractFunction(html, 'async function retrySavedMedia(element, storagePath)');
+const sameSessionSource = extractFunction(html, 'function fhIsSameMediaSession(expectedUserId, currentUserId)');
+const makeRetryHarness = (initialUserId, refreshMediaUrl) => {
+  const context = {
+    window: { FaceHUB: { runtime: { session: { user: { id: initialUserId } } }, api: { refreshMediaUrl } } },
+    console: { warn() {}, error() {} },
+    document: { createElement(tagName) { return { tagName: tagName.toUpperCase(), dataset: {}, isConnected: true, className: '', replaceWith() {} }; } },
+    showSavedMediaRetry() {},
+    openLightbox() {}
+  };
+  context.sameSession = vm.runInNewContext(`(${sameSessionSource.replace(/^function fhIsSameMediaSession/, 'function')})`);
+  context.retry = vm.runInNewContext(`(${retrySource.replace(/^async function retrySavedMedia/, 'async function')})`, context);
+  return context;
+};
+
+test('pending refresh cannot replace media after the account switches', async () => {
+  let resolveRefresh;
+  let replacements = 0;
+  const pending = new Promise(resolve => { resolveRefresh = resolve; });
+  const harness = makeRetryHarness('user-a', () => pending);
+  const element = {
+    tagName: 'BUTTON', dataset: {}, className: '', isConnected: true,
+    replaceWith() { replacements++; this.isConnected = false; }
+  };
+  const retry = harness.retry(element, 'stories/user-a/photo.jpg');
+  assert.equal(element.dataset.mediaRetrying, 'true');
+  harness.window.FaceHUB.runtime.session.user.id = 'user-b';
+  element.isConnected = false;
+  resolveRefresh('https://example.invalid/fresh-a.jpg');
+  await retry;
+  assert.equal(replacements, 0);
+  assert.equal(element.dataset.mediaRetrying, 'true', 'stale cleanup must not mutate detached UI');
+});
+
+test('pending refresh after sign-out does not replace media or touch detached UI', async () => {
+  let resolveRefresh;
+  const pending = new Promise(resolve => { resolveRefresh = resolve; });
+  const harness = makeRetryHarness('user-a', () => pending);
+  let replacements = 0;
+  const element = {
+    tagName: 'BUTTON', dataset: {}, className: '', isConnected: true,
+    replaceWith() { replacements++; this.isConnected = false; }
+  };
+  const retry = harness.retry(element, 'stories/user-a/photo.jpg');
+  harness.window.FaceHUB.runtime.session = null;
+  element.isConnected = false;
+  resolveRefresh('https://example.invalid/fresh-a.jpg');
+  await retry;
+  assert.equal(replacements, 0);
+  assert.equal(element.dataset.mediaRetrying, 'true');
+});
+
+test('a same-account failed refresh retains a usable retry control', async () => {
+  const harness = makeRetryHarness('user-a', async () => { throw new Error('network unavailable'); });
+  let retryShown = 0;
+  harness.showSavedMediaRetry = () => { retryShown++; };
+  const element = {
+    tagName: 'IMG', dataset: {}, className: 'story-image', isConnected: true,
+    parentNode: {}, replaceWith() {}
+  };
+  await harness.retry(element, 'stories/user-a/photo.jpg');
+  assert.equal(retryShown, 1);
+  assert.equal(element.dataset.mediaRetrying, 'false');
+});
