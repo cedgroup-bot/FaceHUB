@@ -52,7 +52,7 @@ if (!/channel_id:\s*notification\.kind\s*===\s*["']call["']\s*\?\s*["']facehub_c
 }
 const backendResilience = [
   ['optional profile metadata cannot hide content', /async function loadOptionalProfiles\([\s\S]*?return new Map\(\);[\s\S]*?\}/],
-  ['optional repost query preserves regular Feed', /Optional Feed reposts unavailable; preserving regular posts/]
+  ['optional repost query preserves regular Feed', /const persistedReposts = optionalData\(persistedRepostsResult,\s*['"]reposts['"]\)/]
 ];
 for (const [label, pattern] of backendResilience) {
   if (!pattern.test(backend)) throw new Error('Missing cloud-content resilience: ' + label);
