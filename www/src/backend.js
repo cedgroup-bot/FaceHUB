@@ -707,7 +707,17 @@ export async function loadStoryArchive({ cursor = null, pageSize = 50 } = {}) {
   // The owner archive includes explicitly archived Stories and Stories whose
   // 24-hour active period has ended. Expiry changes visibility, never retention.
   // A keyset cursor prevents inserts between requests from shifting later pages.
-  const archiveCutoff = new Date().toISOString();
+  // Freeze the archive eligibility boundary for the entire pagination walk.
+  // Otherwise a Story expiring between page requests can enter the result set
+  // after page one and be skipped by the already-advanced keyset cursor.
+  const archiveCutoff = cursor == null
+    ? new Date().toISOString()
+    : (typeof cursor.archiveCutoff === 'string' ? cursor.archiveCutoff : '');
+  const cutoffDate = new Date(archiveCutoff);
+  if (!archiveCutoff || !Number.isFinite(cutoffDate.getTime()) ||
+      cutoffDate.toISOString() !== archiveCutoff) {
+    throw new Error('Invalid Story Archive pagination snapshot.');
+  }
   let query = supabase.from('stories')
     .select('id,user_id,media_path,media_type,text_content,background,caption,caption_x,caption_y,created_at,expires_at,archived_at')
     .eq('user_id', user.id);
@@ -758,7 +768,9 @@ export async function loadStoryArchive({ cursor = null, pageSize = 50 } = {}) {
   return {
     stories: mapped,
     hasMore,
-    nextCursor: hasMore ? { createdAt: last.created_at, id: last.id } : null
+    nextCursor: hasMore
+      ? { createdAt: last.created_at, id: last.id, archiveCutoff }
+      : null
   };
 }
 
