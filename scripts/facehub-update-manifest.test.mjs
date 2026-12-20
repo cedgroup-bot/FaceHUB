@@ -16,6 +16,7 @@ const payload = {
   apkPath: "releases/1.0.28/FaceHUB.apk",
   apkUrl: "https://ijhrjrmqmqlwqnwwfoqp.supabase.co/storage/v1/object/public/facehub-releases/releases/1.0.28/FaceHUB.apk",
   apkSha256: "a".repeat(64),
+  apkSigningCertificateSha256: "b".repeat(64),
   apkSizeBytes: 12345678,
   publishedAt: "2026-12-20T00:00:00.000Z"
 };
