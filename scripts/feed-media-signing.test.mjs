@@ -66,3 +66,14 @@ test('ignores malformed response entries and missing signed URLs safely', async 
   assert.equal(result.get('b.jpg'), null);
   assert.equal(result.has('unrequested.jpg'), false);
 });
+
+test('maps a rejected Storage request to null and reports the failure', async () => {
+  const warnings = [];
+  const result = await createSignedMediaUrlMap(
+    ['a.jpg', 'b.mp4'],
+    async () => { throw new Error('network disconnected'); },
+    error => warnings.push(error.message)
+  );
+  assert.deepEqual([...result], [['a.jpg', null], ['b.mp4', null]]);
+  assert.deepEqual(warnings, ['network disconnected']);
+});
