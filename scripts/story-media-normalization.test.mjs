@@ -39,3 +39,20 @@ test('preserves text Stories and normalized media metadata', () => {
   assert.equal(result.custom, true);
   assert.equal(result.storagePath, 'stories/u/v.mp4');
 });
+
+const sessionMatch = html.match(/function fhIsSameMediaSession\(expectedUserId, currentUserId\)\s*\{[^}]+\}/);
+assert.ok(sessionMatch, 'Story retry session guard must exist in the browser application');
+const sameSession = vm.runInNewContext('(' + sessionMatch[0].replace(/^function fhIsSameMediaSession/, 'function') + ')');
+
+test('allows a retry only while the same authenticated account remains active', () => {
+  assert.equal(sameSession('user-a', 'user-a'), true);
+  assert.equal(sameSession('user-a', 'user-b'), false);
+  assert.equal(sameSession('user-a', null), false);
+  assert.equal(sameSession(null, null), false);
+  assert.equal(sameSession('', ''), false);
+});
+
+test('guards asynchronous media load and error callbacks against account changes', () => {
+  assert.match(html, /media\.onerror\s*=\s*\(\)\s*=>\s*\{\s*if \(!fhIsSameMediaSession\(/);
+  assert.match(html, /media\.onload\s*=\s*\(\)\s*=>\s*\{\s*if \(fhIsSameMediaSession\(/);
+});
