@@ -3066,7 +3066,6 @@
       pauseVideosWithin(view);
       const page = currentPublicPage;
       if (!page) return;
-      const view = document.getElementById('menu-sub-page');
       const posts = Array.isArray(page.posts) ? page.posts : [];
       const mediaPosts = posts.filter(post => post.media && post.media.url);
       const postCards = posts.length ? posts.map(post => `
