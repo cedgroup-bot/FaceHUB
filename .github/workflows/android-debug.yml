@@ -136,6 +136,7 @@ jobs:
           console.log('Building FaceHUB v' + version + ' (versionCode ' + code + ')');
           NODE
       - name: Configure required Firebase Cloud Messaging Android integration
+        id: firebase_config
         shell: bash
         env:
           FACEHUB_GOOGLE_SERVICES_JSON: ${{ secrets.FACEHUB_GOOGLE_SERVICES_JSON }}
@@ -161,6 +162,8 @@ jobs:
             throw new Error('Firebase google-services.json must contain project_info.project_id and an Android client for ' + expectedPackage);
           }
           console.log('Validated Firebase project and Android application ID.');
+          const projectId = config.project_info.project_id;
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'project_id=' + projectId + '\n');
           NODE
           ROOT_GRADLE="android/build.gradle"
           APP_GRADLE="android/app/build.gradle"
@@ -364,10 +367,46 @@ jobs:
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace
+      - name: Audit built APK identity, signing certificate, SDK levels, and permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          test -s "$APK"
+          test -x "$BUILD_TOOLS/apksigner"
+          test -x "$BUILD_TOOLS/aapt"
+          AUDIT="android/app/build/outputs/apk/debug/facehub-build-audit.txt"
+          {
+            echo "applicationId: com.facehub.app"
+            echo "versionName: $(node -p "require('./package.json').version")"
+            echo "firebaseProjectId: ${{ steps.firebase_config.outputs.project_id }}"
+            echo
+            echo "== APK signing certificate =="
+            "$BUILD_TOOLS/apksigner" verify --print-certs "$APK"
+            echo
+            echo "== APK package and SDK levels =="
+            "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -E "^(package:|sdkVersion:|targetSdkVersion:)"
+            echo
+            echo "== Declared permissions =="
+            "$BUILD_TOOLS/aapt" dump permissions "$APK"
+          } | tee "$AUDIT"
+          BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
+          printf '%s\n' "$BADGING" | grep -q "package: name='com.facehub.app'"
+          printf '%s\n' "$BADGING" | grep -q "sdkVersion:'26'"
+          printf '%s\n' "$BADGING" | grep -q "targetSdkVersion:'37'"
+          PERMISSIONS="$("$BUILD_TOOLS/aapt" dump permissions "$APK")"
+          if printf '%s\n' "$PERMISSIONS" | grep -q 'android.permission.DUMP'; then
+            echo "::error::The merged APK manifest declares android.permission.DUMP."
+            exit 1
+          fi
+          echo "APK identity, SDK levels, signing certificate, and DUMP permission audit passed."
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: FaceHUB-v${{ steps.app_version.outputs.name }}-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/debug/facehub-build-audit.txt
           if-no-files-found: error
           retention-days: 7
