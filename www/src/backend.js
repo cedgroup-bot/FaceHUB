@@ -665,8 +665,8 @@ export async function loadStories() {
     if (story.media_path) {
       const { data: signed, error: signedError } = await supabase.storage
         .from('facehub-media').createSignedUrl(story.media_path, 3600);
-      if (signedError) throw signedError;
-      mediaUrl = signed.signedUrl;
+      // Preserve the Story card when a temporary signed URL cannot be minted.
+      mediaUrl = signedError ? null : signed.signedUrl;
     }
     const profile = byId.get(story.user_id);
     return {
@@ -674,7 +674,7 @@ export async function loadStories() {
       avatar: profile?.avatar_url || '', createdAt: new Date(story.created_at).getTime(),
       expiresAt: new Date(story.expires_at).getTime(), time: new Date(story.created_at).toLocaleString(),
       media: story.media_type === 'text' ? { type: 'text' } :
-        story.media_path ? { type: story.media_type || (/\.(mp4|webm|mov)$/i.test(story.media_path) ? 'video' : 'image'), url: mediaUrl } : null,
+        story.media_path ? { type: story.media_type || (/\.(mp4|webm|mov)$/i.test(story.media_path) ? 'video' : 'image'), url: mediaUrl, storagePath: story.media_path } : null,
       text: story.text_content || '', background: story.background || '', caption: story.caption || '',
       captionX: story.caption_x ?? 50, captionY: story.caption_y ?? 82,
       privacy: story.visibility || 'friends', isRemote: true
