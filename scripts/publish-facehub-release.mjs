@@ -10,7 +10,7 @@ const serviceRoleKey = process.env.FACEHUB_SUPABASE_SERVICE_ROLE_KEY;
 const adminToken = process.env.FACEHUB_RELEASE_ADMIN_TOKEN;
 const privateKey = process.env.FACEHUB_RELEASE_PRIVATE_KEY_PKCS8_B64;
 const projectRef = "ijhrjrmqmqlwqnwwfoqp";
-if (supabaseUrl && supabaseUrl.replace(/\\/+$/, "") !== `https://${projectRef}.supabase.co`) {
+if (supabaseUrl && supabaseUrl.replace(/\/+$/, "") !== \`https://\${projectRef}.supabase.co\`) {
   fail("FACEHUB_SUPABASE_URL does not match the configured FaceHUB Supabase project.");
 }
 const bucket = "facehub-releases";
@@ -46,8 +46,8 @@ if (minSupportedVersionCode > versionCode) fail("minSupportedVersionCode cannot 
 
 const apk = await readFile(apkPath);
 const apkSha256 = createHash("sha256").update(apk).digest("hex");
-const apkPathInBucket = \`releases/\${versionName}/FaceHUB.apk\`;
-const apkUrl = \`\${supabaseUrl.replace(/\/+$/, "")}/storage/v1/object/public/\${bucket}/\${apkPathInBucket.split("/").map(encodeURIComponent).join("/")}\`;
+const apkPathInBucket = `releases/${versionName}/FaceHUB.apk`;
+const apkUrl = `${supabaseUrl.replace(/\/+$/, "")}/storage/v1/object/public/${bucket}/${apkPathInBucket.split("/").map(encodeURIComponent).join("/")}`;
 const client = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
 
 const { error: uploadError } = await client.storage.from(bucket).upload(apkPathInBucket, apk, {
