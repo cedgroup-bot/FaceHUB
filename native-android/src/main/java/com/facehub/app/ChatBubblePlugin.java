@@ -41,7 +41,9 @@ public class ChatBubblePlugin extends Plugin {
         boolean posted = postMessage(getContext(), conversationId, title, body);
         JSObject result = new JSObject();
         result.put("posted", posted);
-        result.put("shown", posted && Build.VERSION.SDK_INT >= 29);
+        // Posting BubbleMetadata only requests a bubble; Android, the launcher,
+        // and the user's notification settings decide whether it is surfaced.
+        result.put("bubbleRequested", posted && Build.VERSION.SDK_INT >= 29);
         result.put("fallback", posted && Build.VERSION.SDK_INT < 29);
         call.resolve(result);
     }
