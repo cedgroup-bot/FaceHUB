@@ -206,6 +206,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       media,
       likes: reactions.length,
       liked: reactions.some(reaction => reaction.user_id === currentUserId),
+      myReaction: reactions.find(reaction => reaction.user_id === currentUserId)?.reaction || null,
       shares: 0,
       reposts: feedRepostCounts.get(post.id) || 0,
       bookmarked: (post.bookmarks || []).some(bookmark => bookmark.user_id === currentUserId),
@@ -359,7 +360,7 @@ export async function createPostRepost(sourcePostId, caption = '') {
 
 export async function deletePostRepost(repostId) {
   const id = String(repostId || '').trim();
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(id)) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
     throw new Error('The repost ID is invalid.');
   }
   const { data, error } = await supabase.from('post_reposts').delete()
