@@ -56,7 +56,7 @@ public class ChatBubblePlugin extends Plugin {
             return;
         }
         NotificationManager manager = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
-        if (manager != null) manager.cancel(conversationId.hashCode());
+        if (manager != null) manager.cancel(conversationId, 0);
         call.resolve();
     }
 
@@ -81,8 +81,9 @@ public class ChatBubblePlugin extends Plugin {
         open.setAction(Intent.ACTION_VIEW);
         open.setData(Uri.parse("facehub://conversation/" + Uri.encode(conversationId)));
         open.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        int requestCode = conversationId.hashCode();
-        PendingIntent content = PendingIntent.getActivity(context, requestCode, open,
+        // The unique data URI is part of PendingIntent identity; a constant request code
+        // avoids relying on String.hashCode(), which can collide across conversations.
+        PendingIntent content = PendingIntent.getActivity(context, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         Icon icon = Icon.createWithResource(context, R.mipmap.ic_launcher);
@@ -135,7 +136,9 @@ public class ChatBubblePlugin extends Plugin {
                     .build();
             builder.setBubbleMetadata(bubble);
         }
-        manager.notify(requestCode, builder.build());
+        // Use the full conversation ID as the notification tag so hash collisions
+        // cannot replace or cancel another conversation's notification.
+        manager.notify(conversationId, 0, builder.build());
         return true;
     }
 
