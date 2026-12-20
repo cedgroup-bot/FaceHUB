@@ -120,11 +120,15 @@ jobs:
         shell: bash
         run: |
           APP_VERSION="$(node -p "require('./package.json').version")"
+          APP_VERSION_CODE="$(node -p "require('./package.json').androidVersionCode")"
           echo "name=$APP_VERSION" >> "$GITHUB_OUTPUT"
-          node - "$APP_VERSION" "$GITHUB_RUN_NUMBER" <<'NODE'
+          node - "$APP_VERSION" "$APP_VERSION_CODE" <<'NODE'
           const fs = require('fs');
           const version = process.argv[2];
-          const code = process.argv[3];
+          const code = Number(process.argv[3]);
+          if (!Number.isSafeInteger(code) || code <= 849) {
+            throw new Error('androidVersionCode must be an integer greater than the last verified production versionCode 849.');
+          }
           const file = 'android/app/build.gradle';
           let gradle = fs.readFileSync(file, 'utf8');
           if (!/versionCode\s+\d+/.test(gradle) || !/versionName\s+['"][^'"]+['"]/.test(gradle)) {
@@ -398,7 +402,8 @@ jobs:
             "$BUILD_TOOLS/aapt" dump permissions "$APK"
           } | tee "$AUDIT"
           BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
-          printf '%s\n' "$BADGING" | grep -q "package: name='com.facehub.app'"
+          EXPECTED_VERSION_CODE="$(node -p "require('./package.json').androidVersionCode")"
+          printf '%s\n' "$BADGING" | grep -q "package: name='com.facehub.app' versionCode='$EXPECTED_VERSION_CODE'"
           printf '%s\n' "$BADGING" | grep -q "sdkVersion:'26'"
           printf '%s\n' "$BADGING" | grep -q "targetSdkVersion:'37'"
           PERMISSIONS="$("$BUILD_TOOLS/aapt" dump permissions "$APK")"
