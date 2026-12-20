@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { createHash } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { createSignedEnvelope } from "./facehub-update-manifest.mjs";
@@ -43,6 +43,32 @@ const versionCode = Number(packageMatch[2]);
 const versionName = packageMatch[3];
 if (!Number.isSafeInteger(versionCode) || versionCode < 1) fail("APK has an invalid versionCode.");
 if (minSupportedVersionCode > versionCode) fail("minSupportedVersionCode cannot exceed this APK versionCode.");
+
+// Refuse to publish an APK whose bundled client does not pin the matching
+// Ed25519 public key. This prevents uploading an otherwise valid release that
+// every installed client would reject because its verifier key is still blank
+// or belongs to a different keypair.
+let bundledClient;
+try {
+  bundledClient = execFileSync("unzip", ["-p", apkPath, "assets/public/assets/facehub-app.js"], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+} catch (error) {
+  fail("Could not inspect the bundled FaceHUB client in the APK. Ensure unzip is installed and the APK contains assets/public/assets/facehub-app.js. " + (error.stderr?.toString() ?? error.message));
+}
+const privateKeyObject = createPrivateKey({
+  key: Buffer.from(privateKey, "base64"),
+  format: "der",
+  type: "pkcs8"
+});
+const publicDer = createPublicKey(privateKeyObject).export({ format: "der", type: "spki" });
+const expectedPublicKey = publicDer.subarray(publicDer.length - 32).toString("base64");
+const pinnedKeyMatch = bundledClient.match(/UPDATE_PUBLIC_KEY_B64\\s*=\\s*['"]([A-Za-z0-9+/=]+)['"]/);
+if (!pinnedKeyMatch || pinnedKeyMatch[1] !== expectedPublicKey) {
+  fail("APK does not pin the public key matching FACEHUB_RELEASE_PRIVATE_KEY_PKCS8_B64. Rebuild the APK with the matching UPDATE_PUBLIC_KEY_B64 before publishing. No APK or manifest was uploaded.");
+}
 
 const apk = await readFile(apkPath);
 const apkSha256 = createHash("sha256").update(apk).digest("hex");
