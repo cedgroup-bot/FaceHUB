@@ -1,0 +1,35 @@
+name: FaceHUB Update Service Validation
+
+on:
+  pull_request:
+    paths:
+      - "supabase/functions/facehub-updates/**"
+      - "scripts/facehub-update-*"
+      - "scripts/generate-facehub-update-key.mjs"
+      - "package.json"
+      - ".github/workflows/facehub-update-validation.yml"
+  push:
+    branches:
+      - "feat/facehub-self-hosted-updates"
+    paths:
+      - "supabase/functions/facehub-updates/**"
+      - "scripts/facehub-update-*"
+      - "scripts/generate-facehub-update-key.mjs"
+      - "package.json"
+      - ".github/workflows/facehub-update-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  manifest-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Test manifest validation and Ed25519 signing
+        run: node --test scripts/facehub-update-manifest.test.mjs
