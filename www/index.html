@@ -963,17 +963,19 @@
       if (!player || player.tagName !== 'VIDEO') return;
       fhPauseOtherVideos(player);
     }, true);
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) pauseAllVideos();
-    });
-    window.addEventListener('pagehide', pauseAllVideos);
-
     // Android WebView can keep media audio alive when the app is backgrounded.
+    // Register each lifecycle handler once; duplicate handlers add needless work.
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) pauseAllVideos();
     });
     window.addEventListener('pagehide', pauseAllVideos);
     window.addEventListener('blur', pauseAllVideos);
+
+    // Keep the active-player reference accurate when a player is paused by
+    // native controls, navigation, or an observer (not only by our own helper).
+    document.addEventListener('pause', event => {
+      if (event.target === fhActiveVideo) fhActiveVideo = null;
+    }, true);
 
     // ==================== FEED & STORIES ====================
     let faceHubMemories = [];
