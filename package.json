@@ -10,7 +10,8 @@
     "build": "node --test scripts/story-media-normalization.test.mjs scripts/feed-media-signing.test.mjs scripts/messenger-history.test.mjs && node scripts/audit-messenger-api.mjs && node --check www/friends-system.js && node --check www/friends-search.js && esbuild www/src/main.js --bundle --format=esm --outfile=www/assets/facehub-app.js",
     "check:friends": "node --check www/friends-system.js && node --check www/friends-search.js",
     "test:updates": "node --test scripts/facehub-update-manifest.test.mjs",
-    "publish:updates": "node scripts/publish-facehub-release.mjs"
+    "publish:updates": "node scripts/publish-facehub-release.mjs",
+    "check:android-updater": "node --check www/update-manager.js && node --check scripts/publish-facehub-release.mjs"
   },
   "dependencies": {
     "@capacitor/android": "9.1.1",
