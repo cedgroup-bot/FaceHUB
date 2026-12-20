@@ -63,8 +63,27 @@ export async function checkForUpdates() {
     cache: 'no-store',
     headers: { Accept: 'application/json', ...(publishableKey ? { apikey: publishableKey } : {}) }
   });
-  if (!response.ok) throw new Error(`Update service returned HTTP ${response.status}.`);
-  const envelope = await response.json();
+  if (!response.ok) {
+    if (response.status === 503) {
+      throw new Error('FaceHUB updates are being prepared. Please try again later.');
+    }
+    if (response.status === 404) {
+      throw new Error('No FaceHUB update has been published yet. You can keep using this version.');
+    }
+    if (response.status === 502) {
+      throw new Error('The update information could not be verified. Installation was blocked for your safety.');
+    }
+    if (response.status >= 500) {
+      throw new Error('The update service is temporarily unavailable. Please try again later.');
+    }
+    throw new Error(`Unable to check for updates (HTTP ${response.status}).`);
+  }
+  let envelope;
+  try {
+    envelope = await response.json();
+  } catch {
+    throw new Error('The update service returned an invalid response. No update was installed.');
+  }
   const release = await verifyEnvelope(envelope);
   if (release.apkSigningCertificateSha256.toLowerCase() !== native.signingCertificateSha256.toLowerCase()) {
     throw new Error('This release is signed with a different production certificate. Update blocked.');
