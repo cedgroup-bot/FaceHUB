@@ -2163,8 +2163,18 @@ export async function stopMessengerPresence() {
 export async function startMessengerPresence(userId) {
   if (!userId) return stopMessengerPresence();
   if (messengerPresenceChannel && messengerPresenceUserId === userId) return;
-  await stopMessengerPresence();
+
+  // Claim the generation before awaiting channel cleanup. Concurrent lifecycle
+  // events (auth restore, resume, visibility, network recovery) can otherwise
+  // each pass the initial guard and create duplicate Presence channels.
   const generation = ++messengerPresenceGeneration;
+  const previousChannel = messengerPresenceChannel;
+  messengerPresenceChannel = null;
+  messengerPresenceUserId = null;
+  window.dispatchEvent(new CustomEvent('facehub:messenger-presence', { detail: [] }));
+  if (previousChannel) await supabase.removeChannel(previousChannel);
+  if (generation !== messengerPresenceGeneration) return;
+
   messengerPresenceUserId = userId;
   const channel = supabase.channel('facehub:messenger:presence', {
     config: { private: true, presence: { key: userId } }
