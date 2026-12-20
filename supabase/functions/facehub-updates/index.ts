@@ -86,15 +86,20 @@ Deno.serve(async (req: Request) => {
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const secretKeys = Deno.env.get("SUPABASE_SECRET_KEYS");
+  const legacyServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const publicKey = Deno.env.get("FACEHUB_UPDATE_PUBLIC_KEY_B64");
   const adminToken = Deno.env.get("FACEHUB_RELEASE_ADMIN_TOKEN");
-  if (!supabaseUrl || !secretKeys || !publicKey) return response(JSON.stringify({ error: "Update service is not configured" }), 503);
+  if (!supabaseUrl || (!secretKeys && !legacyServiceKey) || !publicKey) {
+    return response(JSON.stringify({ error: "Update service is not configured" }), 503);
+  }
 
-  let serviceKey: string;
-  try {
-    serviceKey = JSON.parse(secretKeys).default;
-  } catch {
-    return response(JSON.stringify({ error: "Server key configuration error" }), 503);
+  let serviceKey = legacyServiceKey ?? "";
+  if (!serviceKey && secretKeys) {
+    try {
+      serviceKey = JSON.parse(secretKeys).default ?? "";
+    } catch {
+      return response(JSON.stringify({ error: "Server key configuration error" }), 503);
+    }
   }
   if (!serviceKey) return response(JSON.stringify({ error: "Server key unavailable" }), 503);
 
