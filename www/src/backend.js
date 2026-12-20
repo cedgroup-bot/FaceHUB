@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { createSignedMediaUrlMap, createRepostMedia, resolveFeedMediaUrl } from './feed-media-signing.js';
+import { toChronologicalMessengerMessages, toMessengerMessageView } from './messenger-history.js';
 
 const config = window.FACEHUB_CONFIG || {};
 if (!config.supabaseUrl || !config.supabasePublishableKey) {
@@ -201,9 +202,15 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     }
   }
 
-  // Fetch durable repost sources before signing, then mint all regular Feed
-  // and personal-repost media URLs in one deduplicated Storage request.
+  // Load durable reposts before building media maps. The previous ordering
+  // referenced persistedReposts while it was still in its temporal dead zone,
+  // which could abort Feed loading before any cards were rendered.
+  const { data: persistedReposts, error: persistedRepostsError } = await supabase.from('post_reposts')
+    .select('id, source_post_id, user_id, caption, created_at, source:posts!inner(id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, position))')
+    .order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
+  if (persistedRepostsError) throw persistedRepostsError;
 
+  // Mint all regular Feed and personal-repost media URLs in one deduplicated request.
   const firstMediaByPost = new Map((posts || []).map(post => [
     post.id, [...(post.post_media || [])].sort((a, b) => a.position - b.position)[0] || null
   ]));
@@ -248,10 +255,6 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
 
   // Durable personal reposts of regular Feed posts. The source relation is
   // filtered by the source post's RLS, so hidden/private posts cannot leak.
-  const { data: persistedReposts, error: persistedRepostsError } = await supabase.from('post_reposts')
-    .select('id, source_post_id, user_id, caption, created_at, source:posts!inner(id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, position))')
-    .order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
-  if (persistedRepostsError) throw persistedRepostsError;
   const repostProfileIds = [...new Set((persistedReposts || []).flatMap(row => [row.user_id, row.source?.author_id]).filter(Boolean))];
   const { data: persistedProfiles, error: persistedProfilesError } = repostProfileIds.length
     ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', repostProfileIds)
@@ -1083,10 +1086,12 @@ export async function loadConversations() {
   const userIds = [...new Set((memberships || []).map(row => row.user_id))];
   const { data: profiles, error: profilesError } = await supabase.from('profiles')
     .select('id, display_name, avatar_url').in('id', userIds);
-  if (profilesError) throw profilesError;
+  // Profile names and the unread-summary RPC are decorations. A temporary
+  // failure must not make the authenticated conversation list disappear.
+  if (profilesError) console.warn('[FaceHUB] Messenger profile labels unavailable:', profilesError.message);
   const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
   const { data: inboxSummary, error: summaryError } = await supabase.rpc('get_messenger_inbox_summary');
-  if (summaryError) throw summaryError;
+  if (summaryError) console.warn('[FaceHUB] Messenger unread summary unavailable:', summaryError.message);
   const summaryById = new Map((inboxSummary || []).map(row => [row.conversation_id, row]));
   return (conversations || []).map(conversation => {
     const summary = summaryById.get(conversation.id) || {};
@@ -1199,32 +1204,48 @@ export async function loadMessages(conversationId, limit = 100) {
   const { data: currentUserData, error: currentUserError } = await supabase.auth.getUser();
   if (currentUserError) throw currentUserError;
   const currentUserId = currentUserData.user?.id;
-  const { data: messages, error } = await supabase.from('messages')
+  if (!currentUserId) throw new Error('Sign in to view Messenger messages.');
+
+  const safeLimit = Math.max(1, Math.min(Number(limit) || 100, 200));
+  // Fetch the newest page first so long-running conversations do not appear
+  // empty merely because their oldest 100 messages were loaded. Reverse the
+  // selected page for chronological bubble rendering.
+  const { data: newestMessages, error } = await supabase.from('messages')
     .select('id, conversation_id, sender_id, body, media_path, media_type, shared_item, created_at')
-    .eq('conversation_id', conversationId).order('created_at', { ascending: true }).limit(limit);
+    .eq('conversation_id', conversationId)
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(safeLimit);
   if (error) throw error;
-  const ids = [...new Set((messages || []).map(message => message.sender_id))];
+  const messages = toChronologicalMessengerMessages(newestMessages || []);
+  const ids = [...new Set(messages.map(message => message.sender_id))];
   const { data: profiles, error: profilesError } = ids.length
     ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', ids)
     : { data: [], error: null };
-  if (profilesError) throw profilesError;
+  if (profilesError) console.warn('[FaceHUB] Messenger sender labels unavailable:', profilesError.message);
   const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
-  return await Promise.all((messages || []).map(async message => {
+
+  return await Promise.all(messages.map(async message => {
     let mediaUrl = null;
     if (message.media_path) {
-      const { data: signed, error: signedError } = await supabase.storage
-        .from('facehub-media').createSignedUrl(message.media_path, 3600);
-      if (signedError) throw signedError;
-      mediaUrl = signed.signedUrl;
+      try {
+        const { data: signed, error: signedError } = await supabase.storage
+          .from('facehub-media').createSignedUrl(message.media_path, 3600);
+        if (signedError) throw signedError;
+        mediaUrl = signed?.signedUrl || null;
+      } catch (mediaError) {
+        // A broken/expired attachment must not hide the text or the rest of
+        // the conversation. The UI can offer a retry using the durable path.
+        console.warn('[FaceHUB] Messenger attachment URL unavailable:', mediaError?.message || mediaError);
+      }
     }
-    return {
-      ...message, author: byId.get(message.sender_id)?.display_name || 'FaceHUB member',
-      sharedItem: message.shared_item || null,
-      mediaUrl, from: message.sender_id === currentUserId ? 'me' : 'them'
-    };
+    return toMessengerMessageView(message, {
+      profile: byId.get(message.sender_id),
+      currentUserId,
+      mediaUrl
+    });
   }));
 }
-
 
 export async function loadCallHistory(conversationId, limit = 100) {
   if (!conversationId) return [];
