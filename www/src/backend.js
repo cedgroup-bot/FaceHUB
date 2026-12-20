@@ -698,26 +698,35 @@ export async function loadStoryEngagement(storyId) {
   };
 }
 
-export async function loadStoryArchive() {
+export async function loadStoryArchive({ from = 0, pageSize = 50 } = {}) {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
   const user = userData.user;
   if (!user) throw new Error('Sign in to view your story archive.');
+  const start = Number.isSafeInteger(from) && from >= 0 ? from : 0;
+  const size = Number.isSafeInteger(pageSize) ? Math.min(100, Math.max(1, pageSize)) : 50;
   // The owner archive includes explicitly archived Stories and Stories whose
   // 24-hour active period has ended. Expiry changes visibility, never retention.
+  // Always scope the query to the authenticated owner; range pagination must
+  // never weaken the account boundary.
   const archiveCutoff = new Date().toISOString();
-  const { data: stories, error } = await supabase.from('stories')
+  const { data: page, error } = await supabase.from('stories')
     .select('id,user_id,media_path,media_type,text_content,background,caption,caption_x,caption_y,created_at,expires_at,archived_at')
     .eq('user_id', user.id)
     .or(`archived_at.not.is.null,expires_at.lte.${archiveCutoff}`)
     .order('archived_at', { ascending: false, nullsFirst: false })
-    .order('expires_at', { ascending: false }).limit(200);
+    .order('expires_at', { ascending: false })
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .range(start, start + size);
   if (error) throw error;
-  if (!stories?.length) return [];
+  const hasMore = (page || []).length > size;
+  const stories = (page || []).slice(0, size);
+  if (!stories.length) return { stories: [], hasMore: false, nextFrom: start };
   const { data: profile, error: profileError } = await supabase.from('profiles')
     .select('display_name,avatar_url').eq('id', user.id).maybeSingle();
   if (profileError) throw profileError;
-  return Promise.all(stories.map(async story => {
+  const mapped = await Promise.all(stories.map(async story => {
     let mediaUrl = null;
     if (story.media_path) {
       const { data: signed, error: signedError } = await supabase.storage.from('facehub-media').createSignedUrl(story.media_path, 3600);
@@ -727,7 +736,6 @@ export async function loadStoryArchive() {
     return {
       id: story.id, userId: story.user_id, author: profile?.display_name || 'You', avatar: profile?.avatar_url || '',
       createdAt: new Date(story.created_at).getTime(), expiresAt: new Date(story.expires_at).getTime(),
-      // For automatically archived Stories, expiry is the archive timestamp.
       archivedAt: story.archived_at || story.expires_at, text: story.text_content || '', background: story.background || '',
       caption: story.caption || '', captionX: story.caption_x ?? 50, captionY: story.caption_y ?? 82,
       media: story.media_type === 'text' ? { type: 'text' } : story.media_path
@@ -735,6 +743,7 @@ export async function loadStoryArchive() {
       isRemote: true
     };
   }));
+  return { stories: mapped, hasMore, nextFrom: start + stories.length };
 }
 
 export async function loadNotifications(limit = 30) {
