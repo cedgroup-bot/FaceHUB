@@ -217,7 +217,7 @@ jobs:
         run: |
           set -euo pipefail
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
-            -f supabase/tests/story_two_account_authorization.sql
+            -f supabase/tests/story_two_account_authorization.sql \
             -f supabase/tests/profile_view_privacy_authorization.sql
 
       - name: Run Story helper RPC exposure regression tests
