@@ -1717,18 +1717,10 @@
         videoObserver.disconnect();
         videoObserver = null;
       }
-      const previousPlayers = [...cont.querySelectorAll('video')];
-      // Capture this before pause(): the document-level pause listener clears
-      // fhActiveVideo synchronously, so checking it afterwards misses rerenders
-      // that replace the currently audible player.
-      const replacingActivePlayer = previousPlayers.includes(fhActiveVideo);
-      previousPlayers.forEach(player => {
-        try { player.pause(); player.muted = true; } catch (e) {}
-      });
-      if (replacingActivePlayer) {
-        fhActiveVideo = null;
-        videoMuted = true;
-      }
+      // Capture before cleanup because the pause event clears fhActiveVideo.
+      const replacingActivePlayer = !!fhActiveVideo && cont.contains(fhActiveVideo);
+      pauseVideosWithin(cont);
+      if (replacingActivePlayer) videoMuted = true;
 
       const filtered = state.videos.filter(v => !globalQuery || (v.caption || '').toLowerCase().includes(globalQuery) || (v.author || '').toLowerCase().includes(globalQuery));
       if (!filtered.length) {
