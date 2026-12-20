@@ -91,7 +91,7 @@ public class FaceHUBUpdaterPlugin extends Plugin {
             HttpURLConnection connection = null;
             File temp = null;
             try {
-                File directory = new File(getContext().getCacheDir(), "facehub-updates");
+                File directory = new File(getContext().getFilesDir(), "facehub-updates");
                 if (!directory.exists() && !directory.mkdirs()) throw new Exception("Unable to create update cache");
                 File cached = new File(directory, "FaceHUB-" + versionCode + ".apk");
                 if (cached.isFile()) {
@@ -192,7 +192,7 @@ public class FaceHUBUpdaterPlugin extends Plugin {
             call.reject("Install request is missing trusted release metadata.");
             return;
         }
-        File directory = new File(getContext().getCacheDir(), "facehub-updates");
+        File directory = new File(getContext().getFilesDir(), "facehub-updates");
         File apk = new File(directory, "FaceHUB-" + versionCode + ".apk");
         try {
             if (!apk.isFile() || apk.length() == 0) {
