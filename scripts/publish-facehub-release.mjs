@@ -22,7 +22,7 @@ function fail(message) {
   process.exit(1);
 }
 
-if (!apkPath || !minimumVersionText || !supabaseUrl || !serviceRoleKey || !adminToken || !privateKey) {
+if (!apkPath || !minimumVersionText || !supabaseUrl || !serviceRoleKey || !adminToken || !privateKey || !expectedReleaseCertificate) {
   fail("Usage: node scripts/publish-facehub-release.mjs <signed.apk> <minSupportedVersionCode> [release note 1|release note 2]\nRequired env: FACEHUB_SUPABASE_URL, FACEHUB_SUPABASE_SERVICE_ROLE_KEY, FACEHUB_RELEASE_ADMIN_TOKEN, FACEHUB_RELEASE_PRIVATE_KEY_PKCS8_B64");
 }
 const minSupportedVersionCode = Number(minimumVersionText);
