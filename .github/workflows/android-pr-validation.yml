@@ -2,7 +2,7 @@ name: FaceHUB PR Android Validation
 
 on:
   pull_request:
-    branches: [main, feat/background-push-notifications, fix/android-firebase-fcm-ci, reconcile/story-archive-media-recovery-2026-12-20-v2]
+    branches: [main, feat/background-push-notifications, fix/android-firebase-fcm-ci, reconcile/story-archive-media-recovery-2026-12-20-v2, reconcile/feed-batched-media-signing-2026-12-20]
   push:
     branches: [feat/page-post-deep-links, feat/page-post-sharing-reposts, integration/messenger-main-sync]
   workflow_dispatch:
