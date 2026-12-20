@@ -1,6 +1,7 @@
 {
   "name": "facehub",
   "version": "1.0.28",
+  "androidVersionCode": 850,
   "private": true,
   "description": "FaceHUB Android social network",
   "scripts": {
