@@ -1,0 +1,237 @@
+package com.facehub.updater;
+
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import android.util.Base64;
+
+import androidx.core.content.FileProvider;
+
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.security.cert.Certificate;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+@CapacitorPlugin(name = "FaceHUBUpdater")
+public class FaceHUBUpdaterPlugin extends Plugin {
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private volatile File verifiedApk;
+
+    @PluginMethod
+    public void getInstalledInfo(PluginCall call) {
+        try {
+            PackageInfo info = getContext().getPackageManager().getPackageInfo(
+                getContext().getPackageName(),
+                Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES
+            );
+            JSObject result = new JSObject();
+            result.put("packageName", getContext().getPackageName());
+            if (Build.VERSION.SDK_INT >= 28) result.put("versionCode", info.getLongVersionCode());
+            else result.put("versionCode", info.versionCode);
+            result.put("versionName", info.versionName == null ? "" : info.versionName);
+            result.put("signingCertificateSha256", installedCertificateDigest(info));
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("Unable to read installed app identity", error);
+        }
+    }
+
+    @PluginMethod
+    public void canInstallPackages(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("allowed", Build.VERSION.SDK_INT < 26 || getContext().getPackageManager().canRequestPackageInstalls());
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void openInstallPermissionSettings(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 26 || getContext().getPackageManager().canRequestPackageInstalls()) {
+            call.resolve();
+            return;
+        }
+        Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:" + getContext().getPackageName()));
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        getActivity().startActivity(intent);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void downloadVerifiedApk(PluginCall call) {
+        String url = call.getString("url");
+        String expectedSha256 = call.getString("sha256");
+        String expectedCertificate = call.getString("certificateSha256");
+        long expectedSize = call.getLong("sizeBytes", -1L);
+        long versionCode = call.getLong("versionCode", -1L);
+        if (url == null || expectedSha256 == null || expectedCertificate == null ||
+            !url.startsWith("https://") || !expectedSha256.matches("(?i)[a-f0-9]{64}") ||
+            !expectedCertificate.matches("(?i)[a-f0-9]{64}") ||
+            expectedSize < 1 || expectedSize > 250L * 1024L * 1024L || versionCode < 1) {
+            call.reject("Invalid or incomplete update download parameters");
+            return;
+        }
+        executor.execute(() -> {
+            HttpURLConnection connection = null;
+            File temp = null;
+            try {
+                URL parsed = new URL(url);
+                connection = (HttpURLConnection) parsed.openConnection();
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(30000);
+                connection.setInstanceFollowRedirects(false);
+                int status = connection.getResponseCode();
+                if (status != HttpURLConnection.HTTP_OK) throw new Exception("Download server returned HTTP " + status);
+                String contentType = connection.getContentType();
+                if (contentType != null && !contentType.toLowerCase().contains("application/vnd.android.package-archive") &&
+                    !contentType.toLowerCase().contains("application/octet-stream")) {
+                    throw new Exception("Unexpected APK content type");
+                }
+                long contentLength = connection.getContentLengthLong();
+                if (contentLength > 0 && contentLength != expectedSize) throw new Exception("APK size does not match release manifest");
+                File directory = new File(getContext().getCacheDir(), "facehub-updates");
+                if (!directory.exists() && !directory.mkdirs()) throw new Exception("Unable to create update cache");
+                temp = new File(directory, "FaceHUB-" + versionCode + ".apk.part");
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                long total = 0;
+                try (InputStream input = connection.getInputStream(); FileOutputStream output = new FileOutputStream(temp, false)) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        total += count;
+                        if (total > expectedSize || total > 250L * 1024L * 1024L) throw new Exception("APK exceeds expected size");
+                        digest.update(buffer, 0, count);
+                        output.write(buffer, 0, count);
+                        JSObject progress = new JSObject();
+                        progress.put("downloadedBytes", total);
+                        progress.put("totalBytes", expectedSize);
+                        notifyListeners("downloadProgress", progress);
+                    }
+                    output.getFD().sync();
+                }
+                if (total != expectedSize) throw new Exception("Downloaded APK size does not match manifest");
+                String actualSha = toHex(digest.digest());
+                if (!actualSha.equalsIgnoreCase(expectedSha256)) throw new Exception("APK SHA-256 verification failed");
+                PackageInfo archive = getContext().getPackageManager().getPackageArchiveInfo(
+                    temp.getAbsolutePath(),
+                    Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES
+                );
+                if (archive == null || !getContext().getPackageName().equals(archive.packageName)) {
+                    throw new Exception("Downloaded APK is not the FaceHUB package");
+                }
+                if (Build.VERSION.SDK_INT >= 28 && archive.getLongVersionCode() != versionCode) {
+                    throw new Exception("APK versionCode does not match manifest");
+                }
+                if (Build.VERSION.SDK_INT < 28 && archive.versionCode != versionCode) {
+                    throw new Exception("APK versionCode does not match manifest");
+                }
+                String apkCert = archiveCertificateDigest(archive);
+                if (apkCert == null || !apkCert.equalsIgnoreCase(expectedCertificate)) {
+                    throw new Exception("APK signing certificate does not match installed release identity");
+                }
+                File verified = new File(directory, "FaceHUB-" + versionCode + ".apk");
+                if (verified.exists() && !verified.delete()) throw new Exception("Unable to replace stale verified APK");
+                if (!temp.renameTo(verified)) throw new Exception("Unable to finalize verified APK");
+                verifiedApk = verified;
+                JSObject result = new JSObject();
+                result.put("verified", true);
+                result.put("path", verified.getName());
+                result.put("sizeBytes", total);
+                result.put("sha256", actualSha);
+                result.put("versionCode", versionCode);
+                call.resolve(result);
+            } catch (Exception error) {
+                if (temp != null && temp.exists()) temp.delete();
+                call.reject("Update download/verification failed: " + error.getMessage(), error);
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    @PluginMethod
+    public void installVerifiedApk(PluginCall call) {
+        File apk = verifiedApk;
+        if (apk == null || !apk.isFile() || apk.length() == 0) {
+            call.reject("No verified update APK is available. Download and verify it first.");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 26 && !getContext().getPackageManager().canRequestPackageInstalls()) {
+            call.reject("Allow FaceHUB to install unknown apps in Android settings first.");
+            return;
+        }
+        try {
+            Uri uri = FileProvider.getUriForFile(getContext(),
+                getContext().getPackageName() + ".facehub-updates.fileprovider", apk);
+            Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+            intent.setData(uri);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            intent.putExtra(Intent.EXTRA_RETURN_RESULT, true);
+            getActivity().startActivityForResult(intent, 7421);
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Unable to open Android package installer", error);
+        }
+    }
+
+    @PluginMethod
+    public void clearVerifiedApk(PluginCall call) {
+        File apk = verifiedApk;
+        if (apk != null && apk.exists()) apk.delete();
+        verifiedApk = null;
+        call.resolve();
+    }
+
+    private String installedCertificateDigest(PackageInfo info) throws Exception {
+        if (Build.VERSION.SDK_INT >= 28 && info.signingInfo != null) {
+            Certificate[] certs = info.signingInfo.getApkContentsSigners();
+            return certs.length == 0 ? null : certificateDigest(certs[0]);
+        }
+        if (info.signatures != null && info.signatures.length > 0) {
+            return toHex(MessageDigest.getInstance("SHA-256").digest(info.signatures[0].toByteArray()));
+        }
+        return null;
+    }
+
+    private String archiveCertificateDigest(PackageInfo info) throws Exception {
+        if (Build.VERSION.SDK_INT >= 28 && info.signingInfo != null) {
+            Certificate[] certs = info.signingInfo.getApkContentsSigners();
+            return certs.length == 0 ? null : certificateDigest(certs[0]);
+        }
+        if (info.signatures != null && info.signatures.length > 0) {
+            return toHex(MessageDigest.getInstance("SHA-256").digest(info.signatures[0].toByteArray()));
+        }
+        return null;
+    }
+
+    private String certificateDigest(Certificate certificate) throws Exception {
+        return toHex(MessageDigest.getInstance("SHA-256").digest(certificate.getEncoded()));
+    }
+
+    private String toHex(byte[] bytes) {
+        StringBuilder out = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) out.append(String.format(java.util.Locale.US, "%02x", value & 0xff));
+        return out.toString();
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        executor.shutdown();
+        super.handleOnDestroy();
+    }
+}
