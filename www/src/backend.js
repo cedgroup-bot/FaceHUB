@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { createSignedMediaUrlMap } from './feed-media-signing.js';
 
 const config = window.FACEHUB_CONFIG || {};
 if (!config.supabaseUrl || !config.supabasePublishableKey) {
@@ -145,16 +146,38 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
   const feedRepostCounts = new Map();
   for (const row of repostRows || []) feedRepostCounts.set(row.source_post_id, (feedRepostCounts.get(row.source_post_id) || 0) + 1);
 
+
+  // Durable personal reposts of regular Feed posts. The source relation is
+  // filtered by the source post's RLS, so hidden/private posts cannot leak.
+  const { data: persistedReposts, error: persistedRepostsError } = await supabase.from('post_reposts')
+    .select('id, source_post_id, user_id, caption, created_at, source:posts!inner(id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, position))')
+    .order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
+  if (persistedRepostsError) throw persistedRepostsError;
+
+  // Sign all regular Feed and personal-repost media in one Storage request.
+  // Keep storage_path on each card so the client can refresh expired URLs.
+  const firstMediaByPost = new Map((posts || []).map(post => {
+    const first = [...(post.post_media || [])].sort((a, b) => a.position - b.position)[0];
+    return [post.id, first || null];
+  }));
+  const firstMediaByRepost = new Map((persistedReposts || []).map(row => {
+    const first = [...(row.source?.post_media || [])].sort((a, b) => a.position - b.position)[0];
+    return [row.id, first || null];
+  }));
+  const feedMediaPaths = [...new Set([
+    ...[...firstMediaByPost.values(), ...firstMediaByRepost.values()]
+      .filter(Boolean).map(item => item.storage_path)
+  ])];
+  const feedMediaUrls = await signedSocialMediaBatch(feedMediaPaths);
+
   const regularPosts = await Promise.all((posts || []).map(async post => {
     const author = profileById.get(post.author_id);
-    const firstMedia = (post.post_media || []).sort((a,b) => a.position - b.position)[0];
-    let media = null;
-    if (firstMedia) {
-      const { data: signed, error: signedError } = await supabase.storage
-        .from('facehub-media').createSignedUrl(firstMedia.storage_path, 3600);
-      // Keep the post visible if a temporary URL cannot be minted; the client can retry.
-      media = { type: firstMedia.media_type, url: signedError ? null : signed.signedUrl, storagePath: firstMedia.storage_path };
-    }
+    const firstMedia = firstMediaByPost.get(post.id);
+    const media = firstMedia ? {
+      type: firstMedia.media_type,
+      url: feedMediaUrls.get(firstMedia.storage_path) || null,
+      storagePath: firstMedia.storage_path
+    } : null;
     const reactions = post.post_reactions || [];
     return {
       id: post.id,
@@ -177,12 +200,6 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     };
   }));
 
-  // Durable personal reposts of regular Feed posts. The source relation is
-  // filtered by the source post's RLS, so hidden/private posts cannot leak.
-  const { data: persistedReposts, error: persistedRepostsError } = await supabase.from('post_reposts')
-    .select('id, source_post_id, user_id, caption, created_at, source:posts!inner(id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, position))')
-    .order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
-  if (persistedRepostsError) throw persistedRepostsError;
   const repostProfileIds = [...new Set((persistedReposts || []).flatMap(row => [row.user_id, row.source?.author_id]).filter(Boolean))];
   const { data: persistedProfiles, error: persistedProfilesError } = repostProfileIds.length
     ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', repostProfileIds)
@@ -194,14 +211,12 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     if (!source) return null;
     const reposter = persistedProfileById.get(row.user_id);
     const originalAuthor = persistedProfileById.get(source.author_id);
-    const firstMedia = [...(source.post_media || [])].sort((a, b) => a.position - b.position)[0];
-    let media = null;
-    if (firstMedia) {
-      const { data: signed, error: signedError } = await supabase.storage.from('facehub-media')
-        .createSignedUrl(firstMedia.storage_path, 3600);
-      if (signedError) throw signedError;
-      media = { type: firstMedia.media_type, url: signed.signedUrl, storagePath: firstMedia.storage_path };
-    }
+    const firstMedia = firstMediaByRepost.get(row.id);
+    const mediaUrl = firstMedia ? feedMediaUrls.get(firstMedia.storage_path) : null;
+    if (firstMedia && !mediaUrl) throw new Error('Unable to create a temporary URL for repost media.');
+    const media = firstMedia ? {
+      type: firstMedia.media_type, url: mediaUrl, storagePath: firstMedia.storage_path
+    } : null;
     return {
       id: row.id, sourcePostId: source.id, createdAt: row.created_at,
       author: reposter?.display_name || 'FaceHUB member', avatar: reposter?.avatar_url || '',
@@ -1377,6 +1392,15 @@ async function uploadSocialMedia(user, scope, parentId, file) {
   });
   if (error) throw error;
   return { path, type: file.type.startsWith('video/') ? 'video' : 'image' };
+}
+
+async function signedSocialMediaBatch(paths) {
+  return createSignedMediaUrlMap(
+    paths,
+    (uniquePaths, expiresIn) =>
+      supabase.storage.from('facehub-media').createSignedUrls(uniquePaths, expiresIn),
+    error => console.warn('[FaceHUB] Batched Feed media signing failed:', error.message || error)
+  );
 }
 
 async function signedSocialMedia(path) {

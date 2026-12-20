@@ -7,8 +7,9 @@
     "android:add": "cap add android",
     "android:sync": "cap sync android",
     "android:open": "cap open android",
-    "build": "node --check www/friends-system.js && node --check www/friends-search.js && esbuild www/src/main.js --bundle --format=esm --outfile=www/assets/facehub-app.js",
-    "check:friends": "node --check www/friends-system.js && node --check www/friends-search.js"
+    "build": "npm run test:feed-media-batch && node --check www/friends-system.js && node --check www/friends-search.js && esbuild www/src/main.js --bundle --format=esm --outfile=www/assets/facehub-app.js",
+    "check:friends": "node --check www/friends-system.js && node --check www/friends-search.js",
+    "test:feed-media-batch": "node --test scripts/feed-media-signing.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "9.1.1",
