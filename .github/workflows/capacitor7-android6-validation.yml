@@ -37,10 +37,12 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Install required Android SDK packages
-        run: |
-          sdkmanager --licenses </dev/null
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: 16.0
+          packages: 'platform-tools,platforms;android-35,build-tools;35.0.0'
+          accept-android-sdk-licenses: true
 
       - name: Install JavaScript dependencies
         run: npm install --no-audit --no-fund
