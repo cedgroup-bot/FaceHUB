@@ -466,16 +466,20 @@ function requestIncomingCallAnswer(callId, caller, type) {
 async function resolveUserDisplayName(userId, conversationId) {
   // Resolve the caller's current profile directly instead of relying only on
   // the inbox cache, which may be stale or not loaded when a call arrives.
-  const { data: profile, error } = await supabase.from('profiles')
-    .select('display_name, username')
-    .eq('id', userId)
-    .maybeSingle();
-  if (!error) {
-    const profileName = String(profile?.display_name || '').trim();
-    if (profileName) return profileName;
-    const username = String(profile?.username || '').trim();
-    if (username) return username;
+  let profile = null;
+  try {
+    const { data, error } = await supabase.from('profiles')
+      .select('display_name, username')
+      .eq('id', userId)
+      .maybeSingle();
+    if (!error) profile = data;
+  } catch (error) {
+    console.warn('[FaceHUB] Could not resolve call participant profile:', error?.message || error);
   }
+  const profileName = String(profile?.display_name || '').trim();
+  if (profileName) return profileName;
+  const username = String(profile?.username || '').trim();
+  if (username) return username;
 
   // Cached conversation identity is a fallback for temporary profile-read failures.
   const chat = (window.FaceHUB?.state?.chats || [])
