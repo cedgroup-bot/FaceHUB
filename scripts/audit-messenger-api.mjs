@@ -60,7 +60,8 @@ for (const [label, pattern] of backendResilience) {
 const cloudRecovery = [
   ['network recovery reloads cloud content', /window\.addEventListener\('online',[\s\S]*?faceHubRefreshCloudData\(\)/],
   ['foreground recovery reloads cloud content', /document\.addEventListener\('visibilitychange',[\s\S]*?faceHubRefreshCloudData\(\)/],
-  ['inbox refreshes are generation guarded', /messengerInboxLoadGeneration/]
+  ['inbox refreshes are generation guarded', /messengerInboxLoadGeneration/],
+  ['Messenger load failures show an explicit retry instead of an empty inbox', /Your conversations could not be loaded[\s\S]*?retryMessengerInbox\(\)/]
 ];
 for (const [label, pattern] of cloudRecovery) {
   if (!pattern.test(html)) throw new Error('Missing cloud recovery behavior: ' + label);
