@@ -2,6 +2,7 @@ import { verifyAsync } from '@noble/ed25519';
 import { FaceHUBUpdater } from '@facehub/capacitor-updater';
 
 const UPDATE_ENDPOINT = 'https://ijhrjrmqmqlwqnwwfoqp.supabase.co/functions/v1/facehub-updates';
+const publishableKey = window.FACEHUB_CONFIG?.supabasePublishableKey;
 // Public Ed25519 key is intentionally unset until the owner generates and pins
 // the production update key. Empty means fail closed; never skip verification.
 const UPDATE_PUBLIC_KEY_B64 = '';
@@ -60,7 +61,7 @@ export async function checkForUpdates() {
   const response = await fetch(UPDATE_ENDPOINT, {
     method: 'GET',
     cache: 'no-store',
-    headers: { Accept: 'application/json' }
+    headers: { Accept: 'application/json', ...(publishableKey ? { apikey: publishableKey } : {}) }
   });
   if (!response.ok) throw new Error(`Update service returned HTTP ${response.status}.`);
   const envelope = await response.json();
