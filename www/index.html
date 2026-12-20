@@ -716,6 +716,12 @@
       return typeof expectedUserId === 'string' && expectedUserId.length > 0 && expectedUserId === currentUserId;
     }
 
+    function fhIsElementAttached(element) {
+      if (!element) return false;
+      if (typeof element.isConnected === 'boolean') return element.isConnected;
+      return !!document.documentElement?.contains(element);
+    }
+
     async function retrySavedMedia(element, storagePath) {
       if (!element || !storagePath || element.dataset.mediaRetrying === 'true') return;
       const sessionUserId = window.FaceHUB?.runtime?.session?.user?.id || null;
@@ -725,7 +731,7 @@
       const mediaClasses = element.dataset.mediaClasses || element.className || 'w-full rounded-xl object-cover max-h-96';
       try {
         const freshUrl = await window.FaceHUB?.api?.refreshMediaUrl?.(storagePath);
-        if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !element.isConnected) return;
+        if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !fhIsElementAttached(element)) return;
         if (!freshUrl) throw new Error('Could not refresh media URL.');
         let media = element;
         if (element.tagName === 'BUTTON') {
@@ -745,7 +751,7 @@
         // A refreshed URL gets one browser load attempt. If it also fails,
         // expose a manual retry control instead of looping or locking retries.
         media.onerror = () => {
-          if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !media.isConnected) return;
+          if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !fhIsElementAttached(media)) return;
           console.warn('[FaceHUB] Refreshed media URL could not be loaded.');
           showSavedMediaRetry(media, storagePath, mediaType, mediaClasses);
         };
@@ -758,12 +764,12 @@
         media.src = freshUrl;
         if (media.tagName === 'VIDEO') media.load();
       } catch (error) {
-        if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !element.isConnected) return;
+        if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !fhIsElementAttached(element)) return;
         console.warn('[FaceHUB] Media URL refresh failed:', error?.message || error);
         showSavedMediaRetry(element, storagePath, mediaType, mediaClasses);
       } finally {
         // A stale request must not mutate a detached element or a new account's UI.
-        if (fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) && element.isConnected) {
+        if (fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) && fhIsElementAttached(element)) {
           element.dataset.mediaRetrying = 'false';
         }
       }
@@ -1113,8 +1119,8 @@
       document.getElementById('story-reply-actions').classList.toggle('hidden',owner||x.isMemory);
       document.getElementById('story-viewer-count').textContent=(x.views||[]).length;
       const media=document.getElementById('story-viewer-media');if(m.type==='text'){media.innerHTML='<div class="w-full h-full flex items-center justify-center p-8 text-center text-white text-3xl font-extrabold" style="background:'+ (x.background||fhGradients[0])+'">'+esc(x.text||'')+'</div>';storyRemaining=5000;}
-      else if(m.type==='video'){media.innerHTML='<video id="fh-story-video" src="'+(m.url||'')+'" onerror="retrySavedMedia(this,\\''+esc(m.storagePath||'')+'\\')" class="max-w-full max-h-full" playsinline autoplay></video>';const v=document.getElementById('fh-story-video');v.onended=nextStory;v.ontimeupdate=()=>{if(v.currentTime>=20)nextStory();};const soundBtn=document.getElementById('story-mute-btn');soundBtn.classList.remove('hidden');v.muted=true;document.getElementById('story-mute-icon').className='fa-solid fa-volume-xmark';soundBtn.title='Tap to turn video sound on';v.play().catch(()=>{});storyRemaining=20000;}
-      else{media.innerHTML='<div class="relative w-full h-full flex items-center justify-center"><img src="'+(m.url||'')+'" onerror="retrySavedMedia(this,\\''+esc(m.storagePath||'')+'\\')" class="max-w-full max-h-full object-contain"><div class="absolute bottom-10 left-5 right-5 text-center text-white text-xl font-bold drop-shadow">'+esc(x.caption||'')+'</div></div>';storyRemaining=5000;document.getElementById('story-mute-btn').classList.add('hidden');}
+      else if(m.type==='video'){media.innerHTML='<video id="fh-story-video" src="'+(m.url||'')+'" onerror="retrySavedMedia(this,\''+esc(m.storagePath||'')+'\')" class="max-w-full max-h-full" playsinline autoplay></video>';const v=document.getElementById('fh-story-video');v.onended=nextStory;v.ontimeupdate=()=>{if(v.currentTime>=20)nextStory();};const soundBtn=document.getElementById('story-mute-btn');soundBtn.classList.remove('hidden');v.muted=true;document.getElementById('story-mute-icon').className='fa-solid fa-volume-xmark';soundBtn.title='Tap to turn video sound on';v.play().catch(()=>{});storyRemaining=20000;}
+      else{media.innerHTML='<div class="relative w-full h-full flex items-center justify-center"><img src="'+(m.url||'')+'" onerror="retrySavedMedia(this,\''+esc(m.storagePath||'')+'\')" class="max-w-full max-h-full object-contain"><div class="absolute bottom-10 left-5 right-5 text-center text-white text-xl font-bold drop-shadow">'+esc(x.caption||'')+'</div></div>';storyRemaining=5000;document.getElementById('story-mute-btn').classList.add('hidden');}
       fhViewed.add(x.id);const groupStories=storyDisplayList.filter(y=>(y.userId||y.author)===(x.userId||x.author));const activeSegment=groupStories.findIndex(y=>y.id===x.id);const p=document.getElementById('story-progress-list');p.innerHTML=groupStories.map((y,i)=>'<div class="fh-progress"><i style="'+(i<activeSegment?'width:100%':i===activeSegment?'width:0%;animation:storyProgress '+storyRemaining+'ms linear forwards':'width:0%')+'"></i></div>').join('');
       fhSaveStories();renderStories();if(x.isRemote&&!owner&&window.FaceHUB?.api?.recordStoryView){window.FaceHUB.api.recordStoryView(x.id).catch(e=>console.warn('[FaceHUB] Story view could not be recorded:',e.message));}storyStarted=Date.now();if(m.type!=='video')storyTimeout=setTimeout(nextStory,storyRemaining);
     }
