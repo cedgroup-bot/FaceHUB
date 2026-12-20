@@ -47,6 +47,18 @@ The Ed25519 signature is over UTF-8 bytes of `JSON.stringify(payload)` (no white
 4. Deploy `supabase/functions/facehub-updates/index.ts` with `verify_jwt = false`. The function intentionally has a public GET and a token-protected POST.
 5. Upload each APK once to `releases/<versionName>/FaceHUB.apk`. Never overwrite an existing release path. Publish a new manifest only after checksum, package ID, version code, and signing certificate have been checked.
 
+
+## Release signing key setup (one-time)
+
+1. From a trusted offline machine in a clean checkout, run:
+   `node scripts/generate-facehub-update-key.mjs`.
+2. Store `FACEHUB_RELEASE_PRIVATE_KEY_PKCS8_B64` in an encrypted offline password vault and a secure backup. Do not paste it into ChatGPT, GitHub, Supabase, CI variables, or the Android app. Anyone with this key can authorize fake releases.
+3. Copy only `FACEHUB_UPDATE_PUBLIC_KEY_B64` into the Supabase Edge Function secret of the same name and into the `UPDATE_PUBLIC_KEY_B64` constant in `www/update-manager.js`. The public key is not confidential.
+4. Generate a separate random release admin token (at least 32 random bytes) and set it as the Supabase secret `FACEHUB_RELEASE_ADMIN_TOKEN`. Never put this token in the client.
+5. Redeploy the Edge Function after setting secrets. Test a valid signed manifest and a tampered manifest before publishing any APK.
+
+The key-generation script prints both values to the terminal. Treat terminal scrollback and shell logs as sensitive because they may contain the private key.
+
 ## Publish endpoint
 
 `POST https://PROJECT_REF.supabase.co/functions/v1/facehub-updates`
