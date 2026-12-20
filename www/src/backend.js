@@ -2801,21 +2801,37 @@ export async function getProfileViewSettings() {
   return data || { history_enabled: false, share_visits: false };
 }
 
+const profileViewSettingsUpdates = new Map();
+
 export async function updateProfileViewSettings(changes) {
   const { data: authData, error: authError } = await supabase.auth.getUser();
   if (authError) throw authError;
   const userId = authData.user?.id;
   if (!userId) throw new Error('Sign in to manage profile privacy.');
-  const current = await getProfileViewSettings();
-  const next = {
-    user_id: userId,
-    history_enabled: changes?.history_enabled ?? current.history_enabled,
-    share_visits: changes?.share_visits ?? current.share_visits,
-    updated_at: new Date().toISOString()
-  };
-  const { error } = await supabase.from('profile_view_settings').upsert(next, { onConflict: 'user_id' });
-  if (error) throw error;
-  return { history_enabled: next.history_enabled, share_visits: next.share_visits };
+
+  // Serialize rapid checkbox changes for this account. Without this queue,
+  // two overlapping read/modify/upsert calls can overwrite each other's flag.
+  const previous = profileViewSettingsUpdates.get(userId) || Promise.resolve();
+  const pending = previous.catch(() => {}).then(async () => {
+    const current = await getProfileViewSettings();
+    const next = {
+      user_id: userId,
+      history_enabled: changes?.history_enabled ?? current.history_enabled,
+      share_visits: changes?.share_visits ?? current.share_visits,
+      updated_at: new Date().toISOString()
+    };
+    const { error } = await supabase.from('profile_view_settings').upsert(next, { onConflict: 'user_id' });
+    if (error) throw error;
+    return { history_enabled: next.history_enabled, share_visits: next.share_visits };
+  });
+  profileViewSettingsUpdates.set(userId, pending);
+  try {
+    return await pending;
+  } finally {
+    if (profileViewSettingsUpdates.get(userId) === pending) {
+      profileViewSettingsUpdates.delete(userId);
+    }
+  }
 }
 
 export async function getProfileViewHistory() {
