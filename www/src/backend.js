@@ -166,6 +166,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       media,
       likes: reactions.length,
       liked: reactions.some(reaction => reaction.user_id === currentUserId),
+      myReaction: reactions.find(reaction => reaction.user_id === currentUserId)?.reaction || null,
       shares: 0,
       reposts: feedRepostCounts.get(post.id) || 0,
       bookmarked: (post.bookmarks || []).some(bookmark => bookmark.user_id === currentUserId),
@@ -290,7 +291,7 @@ export async function createPostRepost(sourcePostId, caption = '') {
 
 export async function deletePostRepost(repostId) {
   const id = String(repostId || '').trim();
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(id)) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
     throw new Error('The repost ID is invalid.');
   }
   const { data, error } = await supabase.from('post_reposts').delete()
@@ -300,40 +301,76 @@ export async function deletePostRepost(repostId) {
   return data;
 }
 
+const FACEHUB_POST_MEDIA_LIMIT = 100 * 1024 * 1024;
+const FACEHUB_POST_MEDIA_TYPES = new Map([
+  ['image/jpeg', 'image'], ['image/png', 'image'], ['image/webp', 'image'], ['image/avif', 'image'],
+  ['video/mp4', 'video'], ['video/webm', 'video'], ['video/quicktime', 'video']
+]);
+const FACEHUB_POST_MEDIA_EXTENSIONS = new Map([
+  ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'], ['png', 'image/png'],
+  ['webp', 'image/webp'], ['avif', 'image/avif'],
+  ['mp4', 'video/mp4'], ['webm', 'video/webm'], ['mov', 'video/quicktime']
+]);
+
+function resolveFeedMediaType(file) {
+  const suppliedType = String(file?.type || '').toLowerCase().split(';')[0].trim();
+  const extension = String(file?.name || '').split('.').pop().toLowerCase();
+  const canInferMime = !suppliedType || suppliedType === 'application/octet-stream';
+  const mimeType = FACEHUB_POST_MEDIA_TYPES.has(suppliedType)
+    ? suppliedType
+    : (canInferMime ? FACEHUB_POST_MEDIA_EXTENSIONS.get(extension) : null);
+  if (!mimeType) {
+    throw new Error('This photo or video format is not supported. Use JPG, PNG, WebP, AVIF, MP4, WebM, or MOV.');
+  }
+  const fileSize = Number(file?.size);
+  if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > FACEHUB_POST_MEDIA_LIMIT) {
+    throw new Error('Feed photos and videos must be larger than 0 bytes and no larger than 100 MB.');
+  }
+  return { mimeType, mediaType: FACEHUB_POST_MEDIA_TYPES.get(mimeType) };
+}
+
 export async function createPost({ body = '', visibility = 'public', files = [] } = {}) {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
   const user = userData.user;
-  if (!user) throw new Error('Sign in before publishing.');
+  if (!user) throw new Error('Your FaceHUB session expired. Sign in again before publishing.');
   if (!Array.isArray(files)) throw new Error('Invalid post media selection.');
+
+  const cleanBody = String(body || '').trim();
+  if (!cleanBody && files.length === 0) throw new Error('Write something or attach a photo/video.');
+  if (cleanBody.length > 10000) throw new Error('Feed posts must be 10,000 characters or fewer.');
+  if (files.length > 10) throw new Error('A Feed post can contain up to 10 media files.');
+
+  // Validate every file before creating a database row, so unsupported media
+  // cannot leave a partial/empty post behind.
+  const validatedFiles = files.map(file => {
+    if (!file || typeof file !== 'object') throw new Error('The selected media file could not be read. Choose it again.');
+    return { file, ...resolveFeedMediaType(file) };
+  });
   const allowedVisibility = ['public', 'followers', 'private'];
   const safeVisibility = allowedVisibility.includes(visibility) ? visibility : 'public';
 
   const { data: post, error } = await supabase.from('posts')
-    .insert({ author_id: user.id, body: String(body || '').trim(), visibility: safeVisibility }).select().single();
+    .insert({ author_id: user.id, body: cleanBody, visibility: safeVisibility }).select().single();
   if (error) throw error;
 
   const uploadedPaths = [];
   try {
-    for (let position = 0; position < files.length; position++) {
-      const file = files[position];
-      if (!file || (!file.type?.startsWith('image/') && !file.type?.startsWith('video/'))) {
-        throw new Error('Choose a valid photo or video.');
-      }
+    for (let position = 0; position < validatedFiles.length; position++) {
+      const { file, mimeType, mediaType } = validatedFiles[position];
       const safeName = String(file.name || 'post-media').replace(/[^a-zA-Z0-9._-]/g, '_');
       const path = `${user.id}/posts/${post.id}/${crypto.randomUUID()}-${safeName}`;
       const upload = await supabase.storage.from('facehub-media').upload(path, file, {
-        contentType: file.type || 'application/octet-stream', upsert: false
+        contentType: mimeType, upsert: false
       });
-      if (upload.error) throw upload.error;
-      uploadedPaths.push(path);
+      if (upload.error) throw new Error(`Photo/video upload failed: ${upload.error.message}`);
 
+      uploadedPaths.push(path);
       const mediaInsert = await supabase.from('post_media').insert({
         post_id: post.id, owner_id: user.id, storage_path: path,
-        media_type: file.type.startsWith('video/') ? 'video' : 'image',
-        mime_type: file.type, byte_size: file.size, position
+        media_type: mediaType, mime_type: mimeType, byte_size: file.size, position
       });
-      if (mediaInsert.error) throw mediaInsert.error;
+      if (mediaInsert.error) throw new Error(`Post media could not be saved: ${mediaInsert.error.message}`);
     }
   } catch (publishError) {
     const rollback = await supabase.from('posts').delete()
@@ -349,7 +386,59 @@ export async function createPost({ body = '', visibility = 'public', files = [] 
 }
 
 
+export async function loadPostById(postId) {
+  const cleanPostId = String(postId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cleanPostId)) {
+    throw new Error('The shared post is invalid.');
+  }
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  const userId = authData.user?.id;
+  if (!userId) throw new Error('Sign in to open a shared post.');
+  const { data: post, error } = await supabase.from('posts')
+    .select('id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, position), post_reactions(user_id, reaction), bookmarks(user_id), comments(id)')
+    .eq('id', cleanPostId).maybeSingle();
+  if (error) throw error;
+  if (!post) throw new Error('This post is unavailable or you do not have permission to view it.');
+  const [{ data: author, error: authorError }, { data: follows, error: followsError }] = await Promise.all([
+    supabase.from('profiles').select('id, display_name, avatar_url').eq('id', post.author_id).maybeSingle(),
+    supabase.from('follows').select('following_id').eq('follower_id', userId).eq('following_id', post.author_id).maybeSingle()
+  ]);
+  if (authorError) throw authorError;
+  if (followsError) throw followsError;
+  const firstMedia = [...(post.post_media || [])].sort((a, b) => a.position - b.position)[0];
+  let media = null;
+  if (firstMedia) {
+    const { data: signed, error: signedError } = await supabase.storage.from('facehub-media')
+      .createSignedUrl(firstMedia.storage_path, 3600);
+    if (signedError) throw signedError;
+    media = { type: firstMedia.media_type, url: signed.signedUrl, storagePath: firstMedia.storage_path };
+  }
+  const reactions = post.post_reactions || [];
+  const myReaction = reactions.find(item => item.user_id === userId)?.reaction || null;
+  return {
+    id: post.id, authorId: post.author_id,
+    author: author?.display_name || 'FaceHUB member', avatar: author?.avatar_url || '',
+    text: post.body || '', createdAt: post.created_at, time: new Date(post.created_at).toLocaleString(),
+    media, likes: reactions.length, liked: !!myReaction, myReaction,
+    shares: 0, reposts: 0,
+    bookmarked: (post.bookmarks || []).some(item => item.user_id === userId),
+    isOwn: post.author_id === userId, comments: post.comments || [],
+    visibility: post.visibility, followed: !!follows
+  };
+}
+
 export async function togglePostReaction(postId, reaction = 'like') {
+  const allowedReactions = new Set(['like', 'love', 'care', 'haha', 'wow', 'sad', 'angry']);
+  if (!allowedReactions.has(String(reaction || '').toLowerCase())) {
+    throw new Error('Choose a valid reaction.');
+  }
+  const cleanPostId = String(postId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cleanPostId)) {
+    throw new Error('The post is invalid or no longer available.');
+  }
+  reaction = String(reaction).toLowerCase();
+  postId = cleanPostId;
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
   const userId = userData.user?.id;
@@ -363,11 +452,19 @@ export async function togglePostReaction(postId, reaction = 'like') {
     return false;
   }
   if (existing) {
-    const removed = await supabase.from('post_reactions').delete().eq('post_id', postId).eq('user_id', userId);
-    if (removed.error) throw removed.error;
+    // Update the existing row atomically. Deleting then inserting creates a
+    // gap where the reaction disappears and concurrent taps can collide.
+    const updated = await supabase.from('post_reactions')
+      .update({ reaction }).eq('post_id', postId).eq('user_id', userId);
+    if (updated.error) throw updated.error;
+  } else {
+    // Conflict-safe insert also covers two devices reacting at the same time.
+    const inserted = await supabase.from('post_reactions').upsert(
+      { post_id: postId, user_id: userId, reaction },
+      { onConflict: 'post_id,user_id' }
+    );
+    if (inserted.error) throw inserted.error;
   }
-  const inserted = await supabase.from('post_reactions').insert({ post_id: postId, user_id: userId, reaction });
-  if (inserted.error) throw inserted.error;
   const { data: post, error: postError } = await supabase.from('posts')
     .select('author_id').eq('id', postId).maybeSingle();
   if (!postError && post?.author_id && post.author_id !== userId) {
@@ -550,14 +647,44 @@ export async function deleteStory(storyId) {
     .select('id, user_id, media_path').eq('id', storyId).eq('user_id', user.id).maybeSingle();
   if (findError) throw new Error(`Could not verify story ownership: ${findError.message}`);
   if (!story) throw new Error('Story not found or you do not own it.');
-  const { error: deleteError } = await supabase.from('stories').delete()
-    .eq('id', story.id).eq('user_id', user.id);
+  const { data: deletedStory, error: deleteError } = await supabase.from('stories').delete()
+    .eq('id', story.id).eq('user_id', user.id).select('id').maybeSingle();
   if (deleteError) throw new Error(`Could not delete story: ${deleteError.message}`);
+  if (!deletedStory) throw new Error('Story was not deleted because ownership could not be confirmed.');
   if (story.media_path) {
     const { error: storageError } = await supabase.storage.from('facehub-media').remove([story.media_path]);
     if (storageError) console.warn('[FaceHUB] Story deleted but media cleanup failed:', storageError.message);
   }
   return true;
+}
+
+async function validateStoryAudience(userId, visibility, audienceUserIds = []) {
+  const ids = [...new Set((Array.isArray(audienceUserIds) ? audienceUserIds : [])
+    .filter(id => typeof id === 'string' && id && id !== userId))];
+  if (visibility !== 'custom') return [];
+  if (!ids.length) throw new Error('Choose at least one friend for a custom Story audience.');
+  const [outgoing, incoming] = await Promise.all([
+    supabase.from('follows').select('following_id').eq('follower_id', userId).in('following_id', ids),
+    supabase.from('follows').select('follower_id').eq('following_id', userId).in('follower_id', ids)
+  ]);
+  if (outgoing.error) throw outgoing.error;
+  if (incoming.error) throw incoming.error;
+  const follows = new Set((outgoing.data || []).map(row => row.following_id));
+  const followsBack = new Set((incoming.data || []).map(row => row.follower_id));
+  const mutual = ids.filter(id => follows.has(id) && followsBack.has(id));
+  if (mutual.length !== ids.length) throw new Error('Custom Story audiences can include only mutual friends. Refresh your friends list and try again.');
+  return mutual;
+}
+
+async function saveStoryAudience(storyId, audienceUserIds) {
+  if (!audienceUserIds.length) return;
+  const { error } = await supabase.from('story_custom_audience').insert(
+    audienceUserIds.map(userId => ({ story_id: storyId, user_id: userId }))
+  );
+  if (error) {
+    await supabase.from('stories').delete().eq('id', storyId);
+    throw new Error(`Story audience could not be saved: ${error.message}`);
+  }
 }
 
 export async function createStory(file, caption = '', options = {}) {
@@ -571,15 +698,16 @@ export async function createStory(file, caption = '', options = {}) {
   if (file.size > 50 * 1024 * 1024) throw new Error('Story media must be 50 MB or smaller.');
   const visibility = ['public', 'friends', 'custom'].includes(String(options.visibility || '').toLowerCase())
     ? String(options.visibility).toLowerCase() : 'friends';
-  if (visibility === 'custom') throw new Error('Choose at least one person for the custom audience before sharing.');
+  const audienceUserIds = await validateStoryAudience(user.id, visibility, options.audienceUserIds);
+  const storyId = crypto.randomUUID();
   const safeName = String(file.name || 'story-media').replace(/[^a-zA-Z0-9._-]/g, '_');
   const path = `${user.id}/stories/${crypto.randomUUID()}-${safeName}`;
   const upload = await supabase.storage.from('facehub-media').upload(path, file, {
     contentType: file.type || 'application/octet-stream', upsert: false
   });
-  if (upload.error) throw new Error(`Story photo upload failed: ${upload.error.message}`);
+  if (upload.error) throw new Error(`Story media upload failed: ${upload.error.message}`);
   const { error } = await supabase.from('stories').insert({
-    user_id: user.id, media_path: path, caption: String(caption || '').trim(),
+    id: storyId, user_id: user.id, media_path: path, caption: String(caption || '').trim(),
     media_type: file.type.startsWith('video/') ? 'video' : 'image',
     visibility,
     expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
@@ -588,14 +716,17 @@ export async function createStory(file, caption = '', options = {}) {
     await supabase.storage.from('facehub-media').remove([path]);
     throw new Error(`Story record could not be saved: ${error.message}`);
   }
-  // Do not request INSERT ... RETURNING here. The Stories tray is reloaded
-  // separately after this insert, avoiding a SELECT-policy check in the
-  // same insert transaction.
-  return { media_path: path };
+  try {
+    await saveStoryAudience(storyId, audienceUserIds);
+  } catch (error) {
+    await supabase.storage.from('facehub-media').remove([path]);
+    throw error;
+  }
+  return { id: storyId, media_path: path };
 }
 
 
-export async function createTextStory({ text, background, visibility = 'friends' } = {}) {
+export async function createTextStory({ text, background, visibility = 'friends', audienceUserIds = [] } = {}) {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
   const user = userData.user;
@@ -612,10 +743,12 @@ export async function createTextStory({ text, background, visibility = 'friends'
     'linear-gradient(135deg,#f59e0b,#ea580c)'
   ];
   const safeBackground = allowedBackgrounds.includes(background) ? background : allowedBackgrounds[0];
-  const safeVisibility = ['public', 'friends'].includes(String(visibility).toLowerCase())
+  const safeVisibility = ['public', 'friends', 'custom'].includes(String(visibility).toLowerCase())
     ? String(visibility).toLowerCase() : 'friends';
-
+  const audience = await validateStoryAudience(user.id, safeVisibility, audienceUserIds);
+  const storyId = crypto.randomUUID();
   const { error } = await supabase.from('stories').insert({
+    id: storyId,
     user_id: user.id,
     media_path: null,
     media_type: 'text',
@@ -625,6 +758,7 @@ export async function createTextStory({ text, background, visibility = 'friends'
     expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
   });
   if (error) throw new Error(`Text Story could not be saved: ${error.message}`);
+  await saveStoryAudience(storyId, audience);
   return true;
 }
 
@@ -960,7 +1094,7 @@ export async function loadMessages(conversationId, limit = 100) {
   if (currentUserError) throw currentUserError;
   const currentUserId = currentUserData.user?.id;
   const { data: messages, error } = await supabase.from('messages')
-    .select('id, conversation_id, sender_id, body, media_path, media_type, created_at')
+    .select('id, conversation_id, sender_id, body, media_path, media_type, shared_item, created_at')
     .eq('conversation_id', conversationId).order('created_at', { ascending: true }).limit(limit);
   if (error) throw error;
   const ids = [...new Set((messages || []).map(message => message.sender_id))];
@@ -979,6 +1113,7 @@ export async function loadMessages(conversationId, limit = 100) {
     }
     return {
       ...message, author: byId.get(message.sender_id)?.display_name || 'FaceHUB member',
+      sharedItem: message.shared_item || null,
       mediaUrl, from: message.sender_id === currentUserId ? 'me' : 'them'
     };
   }));
@@ -1164,7 +1299,7 @@ async function awardAffinitySafely(friendId, eventType, sourceId) {
   }
 }
 
-export async function sendMessage(conversationId, body = '', file = null) {
+export async function sendMessage(conversationId, body = '', file = null, sharedItem = null) {
   if (typeof conversationId !== 'string' || !conversationId.trim()) {
     throw new Error('Choose a conversation before sending a message.');
   }
@@ -1187,8 +1322,21 @@ export async function sendMessage(conversationId, body = '', file = null) {
       throw new Error('Messenger attachments must be between 1 byte and 100 MB.');
     }
   }
-  if (!messageBody && !file) {
-    throw new Error('Write a message or attach a photo/video before sending.');
+  if (!messageBody && !file && !sharedItem) {
+    throw new Error('Write a message, attach media, or share an item.');
+  }
+  if (sharedItem !== null) {
+    if (!sharedItem || typeof sharedItem !== 'object' || !['post','note'].includes(sharedItem.type)) {
+      throw new Error('The shared item is invalid.');
+    }
+    const cleanText = String(sharedItem.text || '').trim();
+    const cleanAuthor = String(sharedItem.author || '').trim();
+    const cleanId = String(sharedItem.id || '').trim();
+    if (!cleanText || cleanText.length > 3000 || !cleanAuthor || cleanAuthor.length > 120 ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cleanId)) {
+      throw new Error('The shared item details are incomplete or invalid.');
+    }
+    sharedItem = { type: sharedItem.type, id: cleanId, author: cleanAuthor, text: cleanText };
   }
 
   const { data: userData, error: userError } = await supabase.auth.getUser();
@@ -1207,8 +1355,9 @@ export async function sendMessage(conversationId, body = '', file = null) {
   }
 
   const { data, error } = await supabase.from('messages').insert({
-    conversation_id: conversationId, sender_id: user.id, body: messageBody,
-    media_path: mediaPath, media_type: mediaType
+    conversation_id: conversationId, sender_id: user.id,
+    body: messageBody || (sharedItem ? (sharedItem.type === 'note' ? 'Shared a note' : 'Shared a post') : ''),
+    media_path: mediaPath, media_type: mediaType, shared_item: sharedItem
   }).select().single();
   if (error) {
     if (mediaPath) {
@@ -1278,9 +1427,10 @@ export async function deletePost(postId) {
     .select('storage_path').eq('post_id', post.id).eq('owner_id', user.id);
   if (mediaError) throw mediaError;
 
-  const { error: deleteError } = await supabase.from('posts').delete()
-    .eq('id', post.id).eq('author_id', user.id);
+  const { data: deletedPost, error: deleteError } = await supabase.from('posts').delete()
+    .eq('id', post.id).eq('author_id', user.id).select('id').maybeSingle();
   if (deleteError) throw deleteError;
+  if (!deletedPost) throw new Error('Post was not deleted because ownership could not be confirmed.');
 
   const paths = (media || []).map(item => item.storage_path).filter(Boolean);
   if (paths.length) {
@@ -1984,11 +2134,28 @@ export async function updateChannelSettings(channelId, fields) {
   return data;
 }
 
-export async function sendChannelBroadcast(channelId, body, file = null, { signed = true, silent = false } = {}) {
+export async function sendChannelBroadcast(channelId, body = '', file = null, { signed = true, silent = false } = {}) {
   const user = await currentFaceHubUser();
-  const media = await uploadSocialMedia(user, 'channels', channelId, file);
+  const cleanChannelId = String(channelId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cleanChannelId)) {
+    throw new Error('Choose a valid Channel before publishing.');
+  }
+  const cleanBody = String(body || '').trim();
+  if (!cleanBody && !file) throw new Error('Write a broadcast or attach a photo/video.');
+  if (cleanBody.length > 10000) throw new Error('Channel broadcasts must be 10,000 characters or fewer.');
+  if (file) {
+    const allowedTypes = new Set(['image/jpeg','image/png','image/webp','image/avif','video/mp4','video/webm','video/quicktime']);
+    const size = Number(file.size);
+    if (!allowedTypes.has(String(file.type || '').toLowerCase())) {
+      throw new Error('Unsupported Channel media. Use JPG, PNG, WebP, AVIF, MP4, WebM, or MOV.');
+    }
+    if (!Number.isFinite(size) || size <= 0 || size > 20 * 1024 * 1024) {
+      throw new Error('Channel media must be larger than 0 bytes and no larger than 20 MB.');
+    }
+  }
+  const media = await uploadSocialMedia(user, 'channels', cleanChannelId, file);
   const { data, error } = await supabase.from('channel_messages').insert({
-    channel_id: channelId, author_id: user.id, body: body.trim(),
+    channel_id: cleanChannelId, author_id: user.id, body: cleanBody,
     media_path: media.path, media_type: media.type,
     message_type: 'post', signed_author: signed, silent
   }).select().single();
@@ -2001,9 +2168,21 @@ export async function sendChannelBroadcast(channelId, body, file = null, { signe
 
 export async function createChannelPoll(channelId, question, options) {
   const user = await currentFaceHubUser();
-  const pollOptions = options.map(text => ({ text, votes: 0 }));
+  const cleanChannelId = String(channelId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cleanChannelId)) {
+    throw new Error('Choose a valid Channel before creating a poll.');
+  }
+  const cleanQuestion = String(question || '').trim();
+  const cleanOptions = Array.isArray(options)
+    ? [...new Set(options.map(value => String(value || '').trim()).filter(Boolean))]
+    : [];
+  if (!cleanQuestion || cleanQuestion.length > 500) throw new Error('Poll questions must be between 1 and 500 characters.');
+  if (cleanOptions.length < 2 || cleanOptions.length > 5 || cleanOptions.some(value => value.length > 100)) {
+    throw new Error('A Channel poll needs 2–5 options, each no longer than 100 characters.');
+  }
+  const pollOptions = cleanOptions.map(text => ({ text, votes: 0 }));
   const { data, error } = await supabase.from('channel_messages').insert({
-    channel_id: channelId, author_id: user.id, body: question,
+    channel_id: cleanChannelId, author_id: user.id, body: cleanQuestion,
     message_type: 'poll', poll_options: pollOptions, signed_author: true
   }).select().single();
   if (error) throw error;

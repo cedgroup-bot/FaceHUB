@@ -2,13 +2,13 @@ name: FaceHUB Supabase Migration Tests
 
 on:
   pull_request:
-    branches: [main, feat/background-push-notifications, integration/friends-after-messenger, feat/friends-global-name-username-search]
+    branches: [main, feat/background-push-notifications, integration/friends-after-messenger, feat/friends-global-name-username-search, integration/pr88-pr89-social, fix/pr90-social-publishing-hardening]
     paths:
       - "supabase/**"
       - "www/**"
       - ".github/workflows/supabase-migrations.yml"
   push:
-    branches: [main, feat/page-post-reactions-comments, feat/page-post-sharing-reposts, feat/messenger-turn-relay, integration/messenger-main-sync, integration/friends-after-messenger, feat/friends-global-name-username-search]
+    branches: [main, integration/pr88-pr89-social, feat/page-post-reactions-comments, feat/page-post-sharing-reposts, feat/messenger-turn-relay, integration/messenger-main-sync, integration/friends-after-messenger, feat/friends-global-name-username-search]
     paths:
       - "supabase/**"
       - "www/**"
@@ -187,6 +187,14 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/page_media_storage_access.sql
 
+      - name: Run Feed post creation and ownership RLS tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/feed_post_creation.sql
+
       - name: Run Feed and Story media Storage visibility tests
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
@@ -226,6 +234,14 @@ jobs:
           set -euo pipefail
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/persistent_feed_reposts.sql
+
+      - name: Run Messenger shared-item and atomic reaction tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/messenger_shared_items_and_atomic_reactions.sql
 
       - name: Verify advisor security and foreign-key index regressions
         env:
