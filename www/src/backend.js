@@ -604,6 +604,9 @@ export async function followUser(targetUserId) {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
   if (!userData.user) throw new Error('Sign in before following people.');
+  if (!targetUserId || targetUserId === userData.user.id) {
+    throw new Error('You cannot follow your own account.');
+  }
   const { error } = await supabase.from('follows').insert({
     follower_id: userData.user.id, following_id: targetUserId
   });
