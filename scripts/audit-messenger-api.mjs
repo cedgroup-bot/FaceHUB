@@ -33,8 +33,8 @@ for (const name of required) {
   }
 }
 const lifecycle = [
-  ['foreground app resume', /isActive\s*\?\s*startMessengerPresence\(userId\)/],
-  ['background app pause', /:\s*stopMessengerPresence\(\)/],
+  ['foreground app resume', /syncMessengerPresence\(userId,\s*isActive\)/],
+  ['background app pause', /desiredMessengerPresence\s*=\s*userId\s*&&\s*shouldBeActive\s*&&\s*navigator\.onLine\s*\?\s*userId\s*:\s*null/],
   ['browser visibility lifecycle', /document\.addEventListener\('visibilitychange'/],
   ['network recovery retry', /window\.addEventListener\('online'/],
   ['push registration retry', /syncPushRegistration\(userId\)/]
