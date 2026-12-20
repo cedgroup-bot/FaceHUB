@@ -163,7 +163,12 @@ jobs:
           }
           console.log('Validated Firebase project and Android application ID.');
           const projectId = config.project_info.project_id;
+          const projectNumber = config.project_info.project_number;
+          if (!/^\\d+$/.test(String(projectNumber || ''))) {
+            throw new Error('Firebase google-services.json must contain a numeric project_info.project_number (FCM sender ID).');
+          }
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'project_id=' + projectId + '\n');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'sender_id=' + projectNumber + '\n');
           NODE
           ROOT_GRADLE="android/build.gradle"
           APP_GRADLE="android/app/build.gradle"
@@ -381,6 +386,7 @@ jobs:
             echo "applicationId: com.facehub.app"
             echo "versionName: $(node -p "require('./package.json').version")"
             echo "firebaseProjectId: ${{ steps.firebase_config.outputs.project_id }}"
+            echo "firebaseSenderId: ${{ steps.firebase_config.outputs.sender_id }}"
             echo
             echo "== APK signing certificate =="
             "$BUILD_TOOLS/apksigner" verify --print-certs "$APK"
