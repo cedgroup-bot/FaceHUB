@@ -66,19 +66,18 @@ jobs:
           set -euo pipefail
           APP_VERSION="$(node -p "require('./package.json').version")"
           echo "name=$APP_VERSION" >> "$GITHUB_OUTPUT"
-          node - "$APP_VERSION" "$GITHUB_RUN_NUMBER" <<'NODE'
+          node - "$APP_VERSION" <<'NODE'
           const fs = require('fs');
           const version = process.argv[2];
-          const code = process.argv[3];
           const file = 'android/app/build.gradle';
           let gradle = fs.readFileSync(file, 'utf8');
           if (!/^\s*versionCode\s+\d+/m.test(gradle) || !/^\s*versionName\s+['"][^'"]+['"]/m.test(gradle)) {
             throw new Error('Could not locate Android versionCode/versionName in generated Gradle file.');
           }
-          gradle = gradle.replace(/(\bversionCode\s+)\d+/, '$1' + code);
+          // Keep the generated versionCode stable; validation must not simulate a release bump.
           gradle = gradle.replace(/(\bversionName\s+)['"][^'"]+['"]/, '$1"' + version + '"');
           fs.writeFileSync(file, gradle);
-          console.log('Building FaceHUB v' + version + ' (versionCode ' + code + ')');
+          console.log('Building FaceHUB v' + version + ' without changing versionCode.');
           NODE
 
       - name: Configure required Firebase Cloud Messaging Android integration
@@ -286,14 +285,12 @@ jobs:
             exit 1
           fi
           EXPECTED_VERSION="$(node -p "require('./package.json').version")"
-          EXPECTED_CODE="$GITHUB_RUN_NUMBER"
           AAPT_OUTPUT="$("$AAPT" dump badging "$APK")"
           BADGING="$(printf '%s\n' "$AAPT_OUTPUT" | sed -n '1p')"
           echo "$BADGING"
           printf '%s' "$BADGING" | grep -F "name='com.facehub.app'" >/dev/null
-          printf '%s' "$BADGING" | grep -F "versionCode='$EXPECTED_CODE'" >/dev/null
           printf '%s' "$BADGING" | grep -F "versionName='$EXPECTED_VERSION'" >/dev/null
-          echo "Verified APK package com.facehub.app v$EXPECTED_VERSION (versionCode $EXPECTED_CODE)."
+          echo "Verified APK package com.facehub.app v$EXPECTED_VERSION; generated versionCode preserved."
 
       - name: Upload validation APK
         if: success()
