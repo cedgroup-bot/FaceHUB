@@ -15,6 +15,7 @@ on:
     paths:
       - "supabase/functions/facehub-updates/**"
       - "scripts/facehub-update-*"
+      - "scripts/publish-facehub-release.mjs"
       - "scripts/generate-facehub-update-key.mjs"
       - "package.json"
       - ".github/workflows/facehub-update-validation.yml"
