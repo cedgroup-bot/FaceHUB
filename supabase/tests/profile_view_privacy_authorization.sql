@@ -58,6 +58,19 @@ do $test$ begin
   end if;
 end $test$;
 
+-- With the owner enabled but the visitor opted out, a new visit must not be recorded.
+set local role authenticated;
+select set_config('request.jwt.claim.sub','b2220000-0000-4000-8000-000000000022',true);
+select public.record_profile_view('a1110000-0000-4000-8000-000000000011');
+reset role;
+do $test$ begin
+  if exists(select 1 from public.profile_views
+    where profile_owner_id='a1110000-0000-4000-8000-000000000011'
+      and viewer_id='b2220000-0000-4000-8000-000000000022') then
+    raise exception 'Profile visit recorded while visitor sharing was disabled';
+  end if;
+end $test$;
+
 -- Re-enable visitor sharing, record again, then owner opt-out must clear their history.
 set local role authenticated;
 select set_config('request.jwt.claim.sub','b2220000-0000-4000-8000-000000000022',true);
