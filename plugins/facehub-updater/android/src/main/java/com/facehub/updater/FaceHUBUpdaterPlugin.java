@@ -1,5 +1,6 @@
 package com.facehub.updater;
 
+import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -10,7 +11,8 @@ import android.util.Base64;
 
 import androidx.core.content.FileProvider;
 
-import com.getcapacitor.JSArray;
+import com.getcapacitor.ActivityResult;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -165,26 +167,73 @@ public class FaceHUBUpdaterPlugin extends Plugin {
 
     @PluginMethod
     public void installVerifiedApk(PluginCall call) {
-        File apk = verifiedApk;
-        if (apk == null || !apk.isFile() || apk.length() == 0) {
-            call.reject("No verified update APK is available. Download and verify it first.");
+        long versionCode = call.getLong("versionCode", -1L);
+        String expectedSha = call.getString("sha256");
+        String expectedCertificate = call.getString("certificateSha256");
+        if (versionCode < 1 || expectedSha == null || expectedCertificate == null ||
+            !expectedSha.matches("(?i)[a-f0-9]{64}") || !expectedCertificate.matches("(?i)[a-f0-9]{64}")) {
+            call.reject("Install request is missing trusted release metadata.");
             return;
         }
-        if (Build.VERSION.SDK_INT >= 26 && !getContext().getPackageManager().canRequestPackageInstalls()) {
-            call.reject("Allow FaceHUB to install unknown apps in Android settings first.");
-            return;
-        }
+        File directory = new File(getContext().getCacheDir(), "facehub-updates");
+        File apk = new File(directory, "FaceHUB-" + versionCode + ".apk");
         try {
+            if (!apk.isFile() || apk.length() == 0) {
+                call.reject("No cached verified APK is available. Download it first.");
+                return;
+            }
+            verifyCachedApk(apk, versionCode, expectedSha, expectedCertificate);
+            verifiedApk = apk;
+            if (Build.VERSION.SDK_INT >= 26 && !getContext().getPackageManager().canRequestPackageInstalls()) {
+                call.reject("Allow FaceHUB to install unknown apps in Android settings first.");
+                return;
+            }
             Uri uri = FileProvider.getUriForFile(getContext(),
                 getContext().getPackageName() + ".facehub-updates.fileprovider", apk);
             Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
             intent.setData(uri);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             intent.putExtra(Intent.EXTRA_RETURN_RESULT, true);
-            getActivity().startActivityForResult(intent, 7421);
-            call.resolve();
+            startActivityForResult(call, intent, "handleInstallResult");
         } catch (Exception error) {
-            call.reject("Unable to open Android package installer", error);
+            call.reject("Unable to verify or open cached APK: " + error.getMessage(), error);
+        }
+    }
+
+    @ActivityCallback
+    private void handleInstallResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() == Activity.RESULT_OK) {
+            File apk = verifiedApk;
+            if (apk != null && apk.exists()) apk.delete();
+            verifiedApk = null;
+            call.resolve(new JSObject().put("installed", true));
+        } else {
+            // Keep the verified APK so the user can retry without downloading it again.
+            call.reject("Installation was cancelled or did not complete. The verified APK has been kept for retry.");
+        }
+    }
+
+    private void verifyCachedApk(File apk, long versionCode, String expectedSha, String expectedCertificate) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream input = new FileInputStream(apk)) {
+            byte[] buffer = new byte[64 * 1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+        }
+        if (!toHex(digest.digest()).equalsIgnoreCase(expectedSha)) throw new Exception("Cached APK SHA-256 mismatch");
+        PackageInfo archive = getContext().getPackageManager().getPackageArchiveInfo(
+            apk.getAbsolutePath(),
+            Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES
+        );
+        if (archive == null || !getContext().getPackageName().equals(archive.packageName)) {
+            throw new Exception("Cached APK package identity mismatch");
+        }
+        long archiveVersion = Build.VERSION.SDK_INT >= 28 ? archive.getLongVersionCode() : archive.versionCode;
+        if (archiveVersion != versionCode) throw new Exception("Cached APK versionCode mismatch");
+        String cert = archiveCertificateDigest(archive);
+        if (cert == null || !cert.equalsIgnoreCase(expectedCertificate)) {
+            throw new Exception("Cached APK signing certificate mismatch");
         }
     }
 
@@ -210,7 +259,7 @@ public class FaceHUBUpdaterPlugin extends Plugin {
     private String archiveCertificateDigest(PackageInfo info) throws Exception {
         if (Build.VERSION.SDK_INT >= 28 && info.signingInfo != null) {
             android.content.pm.Signature[] certs = info.signingInfo.getApkContentsSigners();
-            return certs.length == 0 ? null : certificateDigest(certs[0]);
+            return certs.length == 0 ? null : signatureDigest(certs[0]);
         }
         if (info.signatures != null && info.signatures.length > 0) {
             return toHex(MessageDigest.getInstance("SHA-256").digest(info.signatures[0].toByteArray()));
