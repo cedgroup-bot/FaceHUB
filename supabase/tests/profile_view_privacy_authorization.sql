@@ -8,7 +8,7 @@ on conflict(id) do nothing;
 
 insert into public.profile_view_settings(user_id,history_enabled,share_visits)
 values
-('a1110000-0000-4000-8000-000000000011',true,false),
+('a1110000-0000-4000-8000-000000000011',false,false),
 ('b2220000-0000-4000-8000-000000000022',false,true)
 on conflict(user_id) do update set
   history_enabled=excluded.history_enabled,
