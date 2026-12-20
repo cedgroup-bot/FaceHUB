@@ -83,7 +83,7 @@ const makeRetryHarness = (initialUserId, refreshMediaUrl) => {
     showSavedMediaRetry() {},
     openLightbox() {}
   };
-  context.sameSession = vm.runInNewContext(`(${sameSessionSource.replace(/^function fhIsSameMediaSession/, 'function')})`);
+  context.fhIsSameMediaSession = vm.runInNewContext(`(${sameSessionSource.replace(/^function fhIsSameMediaSession/, 'function')})`);
   context.retry = vm.runInNewContext(`(${retrySource.replace(/^async function retrySavedMedia/, 'async function')})`, context);
   return context;
 };
