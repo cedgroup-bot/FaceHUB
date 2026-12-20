@@ -783,7 +783,7 @@
         return `<button type="button" onclick="revealSavedMedia('${id}')" class="w-full py-10 px-4 rounded-xl bg-gray-100 dark:bg-gray-800/80 border border-dashed border-gray-300 dark:border-gray-700 flex flex-col items-center justify-center gap-2 text-gray-600 dark:text-gray-300 hover:opacity-90 transition"><i class="fa-solid ${icon} text-2xl text-fh-blue"></i><span class="text-xs font-semibold">Tap to load ${label} (Data Saver)</span></button>`;
       }
       if (media.type === 'video') return `<video src="${media.url}" data-storage-path="${path}" controls playsinline preload="metadata" onerror="retrySavedMedia(this,this.dataset.storagePath)" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="${classes || 'w-full rounded-xl bg-black max-h-80'}"></video>`;
-      return `<img src="${media.url}" data-storage-path="${path}" onclick="openLightbox(this.src)" onerror="retrySavedMedia(this,this.dataset.storagePath)" class="${classes || 'w-full rounded-xl object-cover max-h-96 cursor-pointer'}" />`;
+      return `<img src="${media.url}" data-storage-path="${path}" loading="lazy" decoding="async" fetchpriority="low" onclick="openLightbox(this.src)" onerror="retrySavedMedia(this,this.dataset.storagePath)" class="${classes || 'w-full rounded-xl object-cover max-h-96 cursor-pointer'}" />`;
     }
 
     // Capture a representative frame with a separate muted probe; never seek the visible player.
