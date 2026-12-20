@@ -12,6 +12,7 @@ declare
     'call_sessions_conversation_id_idx',
     'call_signals_sender_id_idx',
     'page_post_reactions_user_id_idx',
+    'post_reposts_user_created_idx',
     'profile_views_viewer_id_idx',
     'story_custom_audience_user_id_idx',
     'story_reactions_user_id_idx',
