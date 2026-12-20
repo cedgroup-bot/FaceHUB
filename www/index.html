@@ -1000,11 +1000,18 @@
 
     // Keep the active-player reference accurate when a player is paused by
     // native controls, navigation, or an observer (not only by our own helper).
+    // Media pause events are trusted even when pause() was called by script.
+    // Record a recent user gesture on a Video Feed player before treating pause as manual.
+    document.addEventListener('pointerdown', fhRecordVideoPauseIntent, true);
+    document.addEventListener('keydown', fhRecordVideoPauseIntent, true);
     document.addEventListener('pause', event => {
       fhMarkManualVideoPause(event);
       if (event.target === fhActiveVideo) fhActiveVideo = null;
     }, true);
-    document.addEventListener('play', fhClearManualVideoPause, true);
+    document.addEventListener('play', event => {
+      videoPauseIntents.delete(event.target);
+      fhClearManualVideoPause(event);
+    }, true);
 
     // ==================== FEED & STORIES ====================
     let faceHubMemories = [];
