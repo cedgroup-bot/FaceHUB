@@ -100,6 +100,10 @@ export async function downloadAndInstallUpdate(release) {
   } finally {
     await progressHandle.remove();
   }
-  await FaceHUBUpdater.installVerifiedApk();
+  await FaceHUBUpdater.installVerifiedApk({
+    versionCode: release.versionCode,
+    sha256: release.apkSha256,
+    certificateSha256: release.apkSigningCertificateSha256
+  });
   return { installerOpened: true };
 }
