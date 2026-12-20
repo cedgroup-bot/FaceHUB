@@ -60,7 +60,7 @@ end;
 $$;
 
 -- Malformed previews must be rejected instead of passing a nullable CHECK.
-do $
+do $$
 begin
   begin
     insert into public.messages (conversation_id, sender_id, body, shared_item)
@@ -78,7 +78,7 @@ begin
   exception when check_violation then null;
   end;
 end;
-$;
+$$;
 
 -- Shared preview content is stored on the message and is visible only to
 -- members of the conversation through the existing messages RLS policies.
