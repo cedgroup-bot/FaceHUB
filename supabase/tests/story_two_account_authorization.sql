@@ -85,7 +85,8 @@ begin
     );
   if found_ids is distinct from array[
     'bbbb0000-0000-4000-8000-00000000000b'::uuid,
-    'ffff0000-0000-4000-8000-00000000000f'::uuid
+    'aaaa0000-0000-4000-8000-00000000000a'::uuid,
+    'eeee0000-0000-4000-8000-00000000000e'::uuid
   ] then
     raise exception 'Story Archive pagination lost or leaked rows: %', found_ids;
   end if;
