@@ -53,9 +53,7 @@ begin
     return new;
   end if;
 
-  if coalesce(new.shared_item->>'id', '') !~*
-     '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
- then
+  if coalesce(new.shared_item->>'id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}' then
     raise check_violation using message = 'Invalid shared post reference';
   end if;
 
