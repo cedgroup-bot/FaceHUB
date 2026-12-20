@@ -716,6 +716,12 @@
       return typeof expectedUserId === 'string' && expectedUserId.length > 0 && expectedUserId === currentUserId;
     }
 
+    function fhIsElementAttached(element) {
+      if (!element) return false;
+      if (typeof element.isConnected === 'boolean') return element.isConnected;
+      return !!document.documentElement?.contains(element);
+    }
+
     async function retrySavedMedia(element, storagePath) {
       if (!element || !storagePath || element.dataset.mediaRetrying === 'true') return;
       const sessionUserId = window.FaceHUB?.runtime?.session?.user?.id || null;
@@ -725,7 +731,7 @@
       const mediaClasses = element.dataset.mediaClasses || element.className || 'w-full rounded-xl object-cover max-h-96';
       try {
         const freshUrl = await window.FaceHUB?.api?.refreshMediaUrl?.(storagePath);
-        if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !element.isConnected) return;
+        if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !fhIsElementAttached(element)) return;
         if (!freshUrl) throw new Error('Could not refresh media URL.');
         let media = element;
         if (element.tagName === 'BUTTON') {
@@ -745,7 +751,7 @@
         // A refreshed URL gets one browser load attempt. If it also fails,
         // expose a manual retry control instead of looping or locking retries.
         media.onerror = () => {
-          if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !media.isConnected) return;
+          if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !fhIsElementAttached(media)) return;
           console.warn('[FaceHUB] Refreshed media URL could not be loaded.');
           showSavedMediaRetry(media, storagePath, mediaType, mediaClasses);
         };
@@ -758,12 +764,12 @@
         media.src = freshUrl;
         if (media.tagName === 'VIDEO') media.load();
       } catch (error) {
-        if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !element.isConnected) return;
+        if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !fhIsElementAttached(element)) return;
         console.warn('[FaceHUB] Media URL refresh failed:', error?.message || error);
         showSavedMediaRetry(element, storagePath, mediaType, mediaClasses);
       } finally {
         // A stale request must not mutate a detached element or a new account's UI.
-        if (fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) && element.isConnected) {
+        if (fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) && fhIsElementAttached(element)) {
           element.dataset.mediaRetrying = 'false';
         }
       }
@@ -2895,6 +2901,7 @@
 
     // ---- PERMANENT PAGE POST LINKS ----
     let pendingSharedPagePostId = null;
+    let pendingSharedConversationId = null;
     let currentSharedPagePost = null;
     // Ignore stale deep-link requests when users open multiple shared posts quickly
     // or switch accounts while a post lookup is still in flight.
@@ -3255,9 +3262,38 @@
       }
     });
 
-    window.addEventListener('facehub:open-url', event => {
+    async function openSharedConversation(conversationId) {
+      const userId = window.FaceHUB?.runtime?.session?.user?.id;
+      if (!userId || !conversationId) return false;
+      switchTab('messenger');
+      try {
+        await faceHubLoadConversations();
+      } catch (error) {
+        showToast(error.message || 'Could not load this conversation.');
+        return false;
+      }
+      if (window.FaceHUB?.runtime?.session?.user?.id !== userId) return false;
+      const chat = state.chats.find(item => item.id === conversationId);
+      if (!chat) {
+        pendingSharedConversationId = null;
+        showToast('This conversation is unavailable or you no longer have access.');
+        return false;
+      }
+      pendingSharedConversationId = null;
+      await openChatThread(conversationId);
+      return true;
+    }
+
+    window.addEventListener('facehub:open-url', async event => {
       try {
         const url = new URL(event.detail?.url || '');
+        if (url.protocol === 'facehub:' && url.hostname === 'conversation') {
+          const conversationId = decodeURIComponent(url.pathname.split('/').filter(Boolean)[0] || '');
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(conversationId)) return;
+          pendingSharedConversationId = conversationId;
+          if (window.FaceHUB?.runtime?.session?.user?.id) await openSharedConversation(conversationId);
+          return;
+        }
         let id = '';
         if (url.protocol === 'https:' && url.hostname === 'cedgroup-bot.github.io' && url.pathname.replace(/\/+$/, '') === '/FaceHUB') {
           id = url.searchParams.get('pagePost') || '';
@@ -4053,6 +4089,9 @@
         const sharedId = pendingSharedPagePostId;
         pendingSharedPagePostId = null;
         await openSharedPagePost(sharedId);
+      }
+      if (pendingSharedConversationId) {
+        await openSharedConversation(pendingSharedConversationId);
       }
     }
 
