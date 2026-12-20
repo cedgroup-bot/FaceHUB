@@ -19,6 +19,7 @@ select set_config('request.jwt.claim.sub','b2220000-0000-4000-8000-000000000022'
 
 -- Both flags are required: the visitor is opted in, but the owner is not.
 select public.record_profile_view('a1110000-0000-4000-8000-000000000011');
+reset role;
 do $test$ begin
   if exists(select 1 from public.profile_views
     where profile_owner_id='a1110000-0000-4000-8000-000000000011'
@@ -28,9 +29,13 @@ do $test$ begin
 end $test$;
 
 -- Owner opts in; a visit is now recorded.
+set local role authenticated;
+select set_config('request.jwt.claim.sub','a1110000-0000-4000-8000-000000000011',true);
 update public.profile_view_settings set history_enabled=true
 where user_id='a1110000-0000-4000-8000-000000000011';
+select set_config('request.jwt.claim.sub','b2220000-0000-4000-8000-000000000022',true);
 select public.record_profile_view('a1110000-0000-4000-8000-000000000011');
+reset role;
 do $test$ begin
   if not exists(select 1 from public.profile_views
     where profile_owner_id='a1110000-0000-4000-8000-000000000011'
@@ -41,8 +46,11 @@ do $test$ begin
 end $test$;
 
 -- Visitor opts out; the trigger must erase the identity from prior histories.
+set local role authenticated;
+select set_config('request.jwt.claim.sub','b2220000-0000-4000-8000-000000000022',true);
 update public.profile_view_settings set share_visits=false
 where user_id='b2220000-0000-4000-8000-000000000022';
+reset role;
 do $test$ begin
   if exists(select 1 from public.profile_views
     where viewer_id='b2220000-0000-4000-8000-000000000022') then
@@ -51,12 +59,15 @@ do $test$ begin
 end $test$;
 
 -- Re-enable visitor sharing, record again, then owner opt-out must clear their history.
+set local role authenticated;
+select set_config('request.jwt.claim.sub','b2220000-0000-4000-8000-000000000022',true);
 update public.profile_view_settings set share_visits=true
 where user_id='b2220000-0000-4000-8000-000000000022';
 select public.record_profile_view('a1110000-0000-4000-8000-000000000011');
 select set_config('request.jwt.claim.sub','a1110000-0000-4000-8000-000000000011',true);
 update public.profile_view_settings set history_enabled=false
 where user_id='a1110000-0000-4000-8000-000000000011';
+reset role;
 do $test$ begin
   if exists(select 1 from public.profile_views
     where profile_owner_id='a1110000-0000-4000-8000-000000000011') then
