@@ -269,6 +269,31 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
+      - name: Verify APK package and version metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_ROOT" ]; then
+            echo "::error::Android SDK path is unavailable; cannot verify APK manifest."
+            exit 1
+          fi
+          AAPT="$(find "$SDK_ROOT/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          if [ -z "$AAPT" ]; then
+            echo "::error::Android aapt tool not found; cannot verify APK manifest."
+            exit 1
+          fi
+          EXPECTED_VERSION="$(node -p "require('./package.json').version")"
+          EXPECTED_CODE="$GITHUB_RUN_NUMBER"
+          BADGING="$("$AAPT" dump badging "$APK" | head -n 1)"
+          echo "$BADGING"
+          printf '%s' "$BADGING" | grep -F "name='com.facehub.app'" >/dev/null
+          printf '%s' "$BADGING" | grep -F "versionCode='$EXPECTED_CODE'" >/dev/null
+          printf '%s' "$BADGING" | grep -F "versionName='$EXPECTED_VERSION'" >/dev/null
+          echo "Verified APK package com.facehub.app v$EXPECTED_VERSION (versionCode $EXPECTED_CODE)."
+
       - name: Upload validation APK
         if: success()
         uses: actions/upload-artifact@v4
