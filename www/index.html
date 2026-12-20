@@ -1831,6 +1831,10 @@
     async function toggleFollowVideo(id) {
       const v = state.videos.find(x => x.id === id);
       if (!v || !v.authorId) return showToast('This video author cannot be followed yet');
+      const signedInUserId = window.FaceHUB?.runtime?.session?.user?.id;
+      if (signedInUserId && v.authorId === signedInUserId) {
+        return showToast('This is your video. You cannot follow your own account.');
+      }
       try {
         if (v.followed) await window.FaceHUB.api.unfollowUser(v.authorId);
         else await window.FaceHUB.api.followUser(v.authorId);
