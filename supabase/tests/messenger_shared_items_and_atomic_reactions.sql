@@ -106,7 +106,7 @@ begin
   exception when check_violation then null;
   end;
 end;
-$;
+$$;
 
 insert into public.messages (conversation_id, sender_id, body, shared_item)
 values (
