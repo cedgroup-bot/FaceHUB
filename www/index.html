@@ -3918,6 +3918,7 @@
 
     let faceHubFeedRefreshGeneration = 0;
     let faceHubFeedRefreshPromise = null;
+    let faceHubFeedRefreshUserId = null;
     let faceHubFeedRefreshRequested = false;
     async function faceHubRefreshFeed() {
       const userId = window.FaceHUB.runtime.session?.user?.id;
@@ -3926,8 +3927,14 @@
       // another event arrives mid-load, perform one follow-up pass rather than
       // launching overlapping queries that invalidate one another.
       if (faceHubFeedRefreshPromise) {
-        faceHubFeedRefreshRequested = true;
-        return faceHubFeedRefreshPromise;
+        if (faceHubFeedRefreshUserId === userId) {
+          faceHubFeedRefreshRequested = true;
+          return faceHubFeedRefreshPromise;
+        }
+        // Never let a new account inherit the previous account's in-flight
+        // refresh. Wait for it to settle, then load under the new identity.
+        try { await faceHubFeedRefreshPromise; } catch (_) {}
+        return faceHubRefreshFeed();
       }
       const refreshTask = (async () => {
         do {
@@ -3960,10 +3967,14 @@
                  window.FaceHUB.runtime.session?.user?.id === userId);
       })();
       faceHubFeedRefreshPromise = refreshTask;
+      faceHubFeedRefreshUserId = userId;
       try {
         await refreshTask;
       } finally {
-        if (faceHubFeedRefreshPromise === refreshTask) faceHubFeedRefreshPromise = null;
+        if (faceHubFeedRefreshPromise === refreshTask) {
+          faceHubFeedRefreshPromise = null;
+          faceHubFeedRefreshUserId = null;
+        }
       }
     }
 
