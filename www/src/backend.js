@@ -2747,8 +2747,9 @@ export async function getFriendHubProfile(targetUserId) {
   if (!authData.user?.id) throw new Error('Sign in to view profiles.');
   if (!targetUserId) throw new Error('Profile not found.');
   if (targetUserId !== authData.user.id) {
+    // Visitor history is optional; a tracking outage must not prevent opening a profile.
     const { error: viewError } = await supabase.rpc('record_profile_view', { target_profile_id: targetUserId });
-    if (viewError) throw viewError;
+    if (viewError) console.warn('[FaceHUB] Profile visit recording skipped:', viewError.message || viewError);
   }
   const { data, error } = await supabase.from('profiles')
     .select('id, display_name, username, bio, avatar_url, cover_url, location, work, education, hometown, created_at')
