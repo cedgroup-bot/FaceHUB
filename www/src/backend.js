@@ -243,10 +243,10 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     const repostCounts = await loadPagePostRepostCounts(ids);
     pagePosts = await Promise.all((pageRows || []).map(async row => ({
       id: row.id, createdAt: row.created_at, isPagePost: true, pageId: row.page_id, pageName: row.pages.name,
-      author: row.pages.name, avatar: row.pages.avatar_path ? await signedSocialMedia(row.pages.avatar_path) : '',
+      author: row.pages.name, avatar: row.pages.avatar_path ? await signedSocialMediaForFeed(row.pages.avatar_path) : '',
       themeColor: row.pages.theme_color || '#1877F2', text: row.body || '',
       time: new Date(row.created_at).toLocaleString(),
-      media: row.media_path ? { type: row.media_type, url: await signedSocialMedia(row.media_path), storagePath: row.media_path } : null,
+      media: row.media_path ? { type: row.media_type, url: await signedSocialMediaForFeed(row.media_path), storagePath: row.media_path } : null,
       likes: Number(summaryById.get(row.id)?.reaction_count || 0),
       liked: summaryById.get(row.id)?.my_reaction === 'like',
       commentCount: Number(summaryById.get(row.id)?.comment_count || 0),
@@ -268,7 +268,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     const source = row.source;
     const profile = repostProfileById.get(row.user_id);
     const media = source.media_path
-      ? { type: source.media_type, url: await signedSocialMedia(source.media_path), storagePath: source.media_path }
+      ? { type: source.media_type, url: await signedSocialMediaForFeed(source.media_path), storagePath: source.media_path }
       : null;
     return {
       id: row.id, createdAt: row.created_at, author: profile?.display_name || 'FaceHUB member',
@@ -1404,6 +1404,18 @@ async function signedSocialMedia(path) {
   const { data, error } = await supabase.storage.from('facehub-media').createSignedUrl(path, 3600);
   if (error) throw error;
   return data.signedUrl;
+}
+
+// Feed cards must remain renderable when a temporary URL cannot be minted.
+// Keep the Storage path on the card so the UI can retry under the current session.
+async function signedSocialMediaForFeed(path) {
+  if (!path) return null;
+  try {
+    return await signedSocialMedia(path);
+  } catch (error) {
+    console.warn('[FaceHUB] Feed media URL signing failed; preserving card for retry:', error.message || error);
+    return null;
+  }
 }
 
 // Re-mint short-lived URLs on demand; Storage RLS remains the access authority.
