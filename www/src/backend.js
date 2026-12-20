@@ -303,24 +303,31 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
         .in('page_id', pageIds).order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
       if (pagePostsError) throw pagePostsError;
       const ids = (pageRows || []).map(row => row.id);
-      const { data: summaries, error: summariesError } = ids.length
-        ? await supabase.rpc('get_page_post_engagement_summary', { p_post_ids: ids })
-        : { data: [], error: null };
-      if (summariesError) throw summariesError;
-      const summaryById = new Map((summaries || []).map(row => [row.post_id, row]));
-      const repostCounts = await loadPagePostRepostCounts(ids);
-      pagePosts = await Promise.all((pageRows || []).map(async row => ({
+      const pageMediaPaths = (pageRows || []).flatMap(row => [row.pages?.avatar_path, row.media_path]).filter(Boolean);
+      // Engagement, repost counts, and all Page media URLs are independent
+      // after the page rows are known. Run them together and sign media in one
+      // Storage request instead of issuing two signed-URL requests per card.
+      const [summaryResult, repostCounts, pageMediaUrls] = await Promise.all([
+        ids.length
+          ? supabase.rpc('get_page_post_engagement_summary', { p_post_ids: ids })
+          : Promise.resolve({ data: [], error: null }),
+        loadPagePostRepostCounts(ids),
+        signedSocialMediaBatch(pageMediaPaths)
+      ]);
+      if (summaryResult.error) throw summaryResult.error;
+      const summaryById = new Map((summaryResult.data || []).map(row => [row.post_id, row]));
+      pagePosts = (pageRows || []).map(row => ({
         id: row.id, createdAt: row.created_at, isPagePost: true, pageId: row.page_id, pageName: row.pages.name,
-        author: row.pages.name, avatar: row.pages.avatar_path ? await signedSocialMediaForFeed(row.pages.avatar_path) : '',
+        author: row.pages.name, avatar: row.pages.avatar_path ? (pageMediaUrls.get(row.pages.avatar_path) || '') : '',
         themeColor: row.pages.theme_color || '#1877F2', text: row.body || '',
         time: new Date(row.created_at).toLocaleString(),
-        media: row.media_path ? { type: row.media_type, url: await signedSocialMediaForFeed(row.media_path), storagePath: row.media_path } : null,
+        media: row.media_path ? { type: row.media_type, url: pageMediaUrls.get(row.media_path) || null, storagePath: row.media_path } : null,
         likes: Number(summaryById.get(row.id)?.reaction_count || 0),
         liked: summaryById.get(row.id)?.my_reaction === 'like',
         commentCount: Number(summaryById.get(row.id)?.comment_count || 0),
         reposts: repostCounts.get(row.id) || 0,
         bookmarked: false, isOwn: false
-      })));
+      }));
     }
 
   } catch (pageFeedError) {
