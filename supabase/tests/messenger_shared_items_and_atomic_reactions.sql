@@ -87,7 +87,7 @@ $$;
 
 -- A client must not smuggle followers-only post text into a conversation
 -- preview, because conversation membership is broader than post visibility.
-do $
+do $$
 begin
   begin
     insert into public.messages (conversation_id, sender_id, body, shared_item)
