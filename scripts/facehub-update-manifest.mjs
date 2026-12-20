@@ -9,11 +9,11 @@ export function validateReleasePayload(payload) {
   if (payload?.schemaVersion !== 1) errors.push("schemaVersion must be 1");
   if (payload?.packageName !== "com.facehub.app") errors.push("packageName must be com.facehub.app");
   if (!Number.isSafeInteger(payload?.versionCode) || payload.versionCode < 1) errors.push("versionCode must be a positive integer");
-  if (typeof payload?.versionName !== "string" || !/^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(payload.versionName)) errors.push("versionName must be semantic version text");
+  if (typeof payload?.versionName !== "string" || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(payload.versionName)) errors.push("versionName must be semantic version text");
   if (!Number.isSafeInteger(payload?.minSupportedVersionCode) || payload.minSupportedVersionCode < 1 || payload.minSupportedVersionCode > payload.versionCode) errors.push("minSupportedVersionCode is invalid");
   if (typeof payload?.forceUpdate !== "boolean") errors.push("forceUpdate must be boolean");
   if (!Array.isArray(payload?.releaseNotes) || payload.releaseNotes.length > 30 || !payload.releaseNotes.every((v) => typeof v === "string" && v.length <= 240)) errors.push("releaseNotes is invalid");
-  if (typeof payload?.apkPath !== "string" || !/^releases\\/[0-9]+\\.[0-9]+\\.[0-9]+\\/FaceHUB\\.apk$/.test(payload.apkPath)) errors.push("apkPath must be an immutable versioned APK path");
+  if (typeof payload?.apkPath !== "string" || !/^releases\/[0-9]+\.[0-9]+\.[0-9]+\/FaceHUB\.apk$/.test(payload.apkPath)) errors.push("apkPath must be an immutable versioned APK path");
   if (typeof payload?.apkSha256 !== "string" || !/^[a-f0-9]{64}$/.test(payload.apkSha256)) errors.push("apkSha256 must be a lowercase SHA-256 digest");
   if (typeof payload?.apkSigningCertificateSha256 !== "string" || !/^[a-f0-9]{64}$/.test(payload.apkSigningCertificateSha256)) errors.push("apkSigningCertificateSha256 must be a lowercase certificate digest");
   if (!Number.isSafeInteger(payload?.apkSizeBytes) || payload.apkSizeBytes < 1 || payload.apkSizeBytes > 250 * 1024 * 1024) errors.push("apkSizeBytes is outside allowed limits");
