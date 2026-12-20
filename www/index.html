@@ -726,7 +726,7 @@
       const mediaClasses = element.dataset.mediaClasses || element.className || 'w-full rounded-xl object-cover max-h-96';
       try {
         const freshUrl = await window.FaceHUB?.api?.refreshMediaUrl?.(storagePath);
-        if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null)) return;
+        if (!fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) || !element.isConnected) return;
         if (!freshUrl) throw new Error('Could not refresh media URL.');
         let media = element;
         if (element.tagName === 'BUTTON') {
@@ -760,7 +760,10 @@
         console.warn('[FaceHUB] Media URL refresh failed:', error?.message || error);
         showSavedMediaRetry(element, storagePath, mediaType, mediaClasses);
       } finally {
-        element.dataset.mediaRetrying = 'false';
+        // A stale request must not mutate a detached element or a new account's UI.
+        if (fhIsSameMediaSession(sessionUserId, window.FaceHUB?.runtime?.session?.user?.id || null) && element.isConnected) {
+          element.dataset.mediaRetrying = 'false';
+        }
       }
     }
 
