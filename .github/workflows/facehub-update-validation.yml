@@ -31,5 +31,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: Check release publisher syntax
+        run: node --check scripts/publish-facehub-release.mjs
       - name: Test manifest validation and Ed25519 signing
         run: node --test scripts/facehub-update-manifest.test.mjs
