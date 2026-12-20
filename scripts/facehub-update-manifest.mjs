@@ -15,6 +15,7 @@ export function validateReleasePayload(payload) {
   if (!Array.isArray(payload?.releaseNotes) || payload.releaseNotes.length > 30 || !payload.releaseNotes.every((v) => typeof v === "string" && v.length <= 240)) errors.push("releaseNotes is invalid");
   if (typeof payload?.apkPath !== "string" || !/^releases\\/[0-9]+\\.[0-9]+\\.[0-9]+\\/FaceHUB\\.apk$/.test(payload.apkPath)) errors.push("apkPath must be an immutable versioned APK path");
   if (typeof payload?.apkSha256 !== "string" || !/^[a-f0-9]{64}$/.test(payload.apkSha256)) errors.push("apkSha256 must be a lowercase SHA-256 digest");
+  if (typeof payload?.apkSigningCertificateSha256 !== "string" || !/^[a-f0-9]{64}$/.test(payload.apkSigningCertificateSha256)) errors.push("apkSigningCertificateSha256 must be a lowercase certificate digest");
   if (!Number.isSafeInteger(payload?.apkSizeBytes) || payload.apkSizeBytes < 1 || payload.apkSizeBytes > 250 * 1024 * 1024) errors.push("apkSizeBytes is outside allowed limits");
   if (typeof payload?.publishedAt !== "string" || Number.isNaN(Date.parse(payload.publishedAt))) errors.push("publishedAt must be an ISO date");
   const expectedUrl = `https://${PROJECT_REF}.supabase.co/storage/v1/object/public/${BUCKET}/${(payload?.apkPath ?? "").split("/").map(encodeURIComponent).join("/")}`;
