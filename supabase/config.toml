@@ -35,3 +35,6 @@ verify_jwt = true
 
 [functions.send-push-notification]
 verify_jwt = false
+
+[functions.facehub-updates]
+verify_jwt = false
