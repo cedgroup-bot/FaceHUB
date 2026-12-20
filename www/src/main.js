@@ -97,6 +97,12 @@ async function applySession(session, eventGeneration, { skipConfirmation = false
   hasAppliedInitialSession = true;
   lastAppliedSessionId = userId;
   runtime.session = session || null;
+  // Start Presence as soon as the persisted auth session is applied. Do not
+  // rely only on appStateChange/visibilitychange, which may not fire on cold launch.
+  const presenceTask = userId ? startMessengerPresence(userId) : stopMessengerPresence();
+  Promise.resolve(presenceTask).catch(error => {
+    console.warn('[FaceHUB] Messenger presence startup after auth change failed:', error.message || error);
+  });
   syncPushRegistration(userId).catch(error => {
     console.warn('[FaceHUB] Push registration is not ready:', error.message || error);
   });
