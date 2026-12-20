@@ -224,9 +224,9 @@ public class FaceHUBUpdaterPlugin extends Plugin {
             File apk = verifiedApk;
             if (apk != null && apk.exists()) apk.delete();
             verifiedApk = null;
-            JSObject result = new JSObject();
-            result.put("installed", true);
-            call.resolve(result);
+            JSObject installResult = new JSObject();
+            installResult.put("installed", true);
+            call.resolve(installResult);
         } else {
             // Keep the verified APK so the user can retry without downloading it again.
             call.reject("Installation was cancelled or did not complete. The verified APK has been kept for retry.");
