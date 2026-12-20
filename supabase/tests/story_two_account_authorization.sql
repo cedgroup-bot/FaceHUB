@@ -54,6 +54,44 @@ do $test$ declare denied boolean:=false; begin
  if not denied then raise exception 'Text Story accepted a media path'; end if;
 end $test$;
 
+
+-- Story Archive keyset pagination regression:
+-- eligibility (archived OR expired at a frozen cutoff) must remain ANDed
+-- with the keyset cursor. This mirrors the single nested PostgREST .or()
+-- expression used by loadStoryArchive; separate .or() calls can overwrite
+-- the eligibility predicate in the Supabase JS query builder.
+do $pagination_test$
+declare
+  archive_cutoff timestamptz := now();
+  page_cursor timestamptz := now() - interval '10 days';
+  cursor_id uuid := 'cccc0000-0000-4000-8000-00000000000c';
+  found_ids uuid[];
+begin
+  insert into public.stories(id,user_id,media_path,media_type,visibility,created_at,expires_at,archived_at) values
+    ('bbbb0000-0000-4000-8000-00000000000b','a1110000-0000-4000-8000-000000000001',null,'text','public',page_cursor - interval '1 day',archive_cutoff + interval '1 day',now()),
+    ('aaaa0000-0000-4000-8000-00000000000a','a1110000-0000-4000-8000-000000000001',null,'text','public',page_cursor - interval '2 days',archive_cutoff - interval '1 second',null),
+    ('dddd0000-0000-4000-8000-00000000000d','a1110000-0000-4000-8000-000000000001',null,'text','public',page_cursor - interval '3 days',archive_cutoff + interval '1 day',null),
+    ('eeee0000-0000-4000-8000-00000000000e','a1110000-0000-4000-8000-000000000001',null,'text','public',page_cursor - interval '4 days',archive_cutoff + interval '1 day',now());
+  select array_agg(id order by created_at desc,id desc) into found_ids
+  from public.stories
+  where user_id='a1110000-0000-4000-8000-000000000001'
+    and (archived_at is not null or expires_at <= archive_cutoff)
+    and (created_at < page_cursor or (created_at = page_cursor and id < cursor_id))
+    and id in (
+      'bbbb0000-0000-4000-8000-00000000000b',
+      'aaaa0000-0000-4000-8000-00000000000a',
+      'dddd0000-0000-4000-8000-00000000000d',
+      'eeee0000-0000-4000-8000-00000000000e'
+    );
+  if found_ids is distinct from array[
+    'bbbb0000-0000-4000-8000-00000000000b'::uuid,
+    'aaaa0000-0000-4000-8000-00000000000a'::uuid
+  ] then
+    raise exception 'Story Archive pagination lost or leaked rows: %', found_ids;
+  end if;
+end
+$pagination_test$;
+
 set local role authenticated;
 select set_config('request.jwt.claim.sub','b2220000-0000-4000-8000-000000000002',true);
 do $test$ begin
