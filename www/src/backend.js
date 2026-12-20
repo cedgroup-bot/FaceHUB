@@ -145,22 +145,6 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
   const feedRepostCounts = new Map();
   for (const row of repostRows || []) feedRepostCounts.set(row.source_post_id, (feedRepostCounts.get(row.source_post_id) || 0) + 1);
 
-  // Sign all regular Feed and personal-repost media in one Storage request.
-  // Keep storage_path on each card so the client can refresh expired URLs.
-  const firstMediaByPost = new Map((posts || []).map(post => {
-    const first = [...(post.post_media || [])].sort((a, b) => a.position - b.position)[0];
-    return [post.id, first || null];
-  }));
-  const firstMediaByRepost = new Map((persistedReposts || []).map(row => {
-    const first = [...(row.source?.post_media || [])].sort((a, b) => a.position - b.position)[0];
-    return [row.id, first || null];
-  }));
-  const feedMediaPaths = [...new Set([
-    ...[...firstMediaByPost.values(), ...firstMediaByRepost.values()]
-      .filter(Boolean).map(item => item.storage_path)
-  ])];
-  const feedMediaUrls = await signedSocialMediaBatch(feedMediaPaths);
-
   const regularPosts = await Promise.all((posts || []).map(async post => {
     const author = profileById.get(post.author_id);
     const firstMedia = firstMediaByPost.get(post.id);
@@ -197,6 +181,23 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     .select('id, source_post_id, user_id, caption, created_at, source:posts!inner(id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, position))')
     .order('created_at', { ascending: false }).limit(Math.min(Number(limit) || 30, 50));
   if (persistedRepostsError) throw persistedRepostsError;
+
+  // Sign all regular Feed and personal-repost media in one Storage request.
+  // Keep storage_path on each card so the client can refresh expired URLs.
+  const firstMediaByPost = new Map((posts || []).map(post => {
+    const first = [...(post.post_media || [])].sort((a, b) => a.position - b.position)[0];
+    return [post.id, first || null];
+  }));
+  const firstMediaByRepost = new Map((persistedReposts || []).map(row => {
+    const first = [...(row.source?.post_media || [])].sort((a, b) => a.position - b.position)[0];
+    return [row.id, first || null];
+  }));
+  const feedMediaPaths = [...new Set([
+    ...[...firstMediaByPost.values(), ...firstMediaByRepost.values()]
+      .filter(Boolean).map(item => item.storage_path)
+  ])];
+  const feedMediaUrls = await signedSocialMediaBatch(feedMediaPaths);
+
   const repostProfileIds = [...new Set((persistedReposts || []).flatMap(row => [row.user_id, row.source?.author_id]).filter(Boolean))];
   const { data: persistedProfiles, error: persistedProfilesError } = repostProfileIds.length
     ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', repostProfileIds)
