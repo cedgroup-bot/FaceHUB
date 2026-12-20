@@ -710,9 +710,11 @@ export async function loadStoryArchive({ cursor = null, pageSize = 50 } = {}) {
   const archiveCutoff = new Date().toISOString();
   let query = supabase.from('stories')
     .select('id,user_id,media_path,media_type,text_content,background,caption,caption_x,caption_y,created_at,expires_at,archived_at')
-    .eq('user_id', user.id)
-    .or(`archived_at.not.is.null,expires_at.lte.${archiveCutoff}`);
-  if (cursor != null) {
+    .eq('user_id', user.id);
+  const archiveFilter = `archived_at.not.is.null,expires_at.lte.${archiveCutoff}`;
+  if (cursor == null) {
+    query = query.or(archiveFilter);
+  } else {
     const cursorTime = typeof cursor.createdAt === 'string' ? new Date(cursor.createdAt) : null;
     const cursorId = typeof cursor.id === 'string' ? cursor.id : '';
     if (!cursorTime || !Number.isFinite(cursorTime.getTime()) ||
@@ -720,7 +722,9 @@ export async function loadStoryArchive({ cursor = null, pageSize = 50 } = {}) {
       throw new Error('Invalid Story Archive pagination cursor.');
     }
     const timestamp = cursorTime.toISOString();
-    query = query.or(`created_at.lt.${timestamp},and(created_at.eq.${timestamp},id.lt.${cursorId})`);
+    // Keep the archive predicate and keyset predicate in one PostgREST filter.
+    // Two separate .or() calls can overwrite one another in the client builder.
+    query = query.or(`and(or(${archiveFilter}),or(created_at.lt.${timestamp},and(created_at.eq.${timestamp},id.lt.${cursorId})))`);
   }
   const { data: page, error } = await query
     .order('created_at', { ascending: false })
