@@ -78,6 +78,26 @@ do $test$ begin
 end $test$;
 reset role;
 
+-- Blocking either direction prevents profile-view tracking.
+set local role authenticated;
+select set_config('request.jwt.claim.sub','b2220000-0000-4000-8000-000000000022',true);
+insert into public.blocked_users(blocker_id, blocked_id)
+values ('b2220000-0000-4000-8000-000000000022','a1110000-0000-4000-8000-000000000011')
+on conflict do nothing;
+select public.record_profile_view('a1110000-0000-4000-8000-000000000011');
+delete from public.blocked_users
+where blocker_id='b2220000-0000-4000-8000-000000000022'
+  and blocked_id='a1110000-0000-4000-8000-000000000011';
+reset role;
+do $test$ begin
+  if not exists(select 1 from public.profile_views
+    where profile_owner_id='a1110000-0000-4000-8000-000000000011'
+      and viewer_id='b2220000-0000-4000-8000-000000000022'
+      and view_count=2) then
+    raise exception 'Blocked profile visit was recorded';
+  end if;
+end $test$;
+
 -- Visitor opts out; the trigger must erase the identity from prior histories.
 set local role authenticated;
 select set_config('request.jwt.claim.sub','b2220000-0000-4000-8000-000000000022',true);
