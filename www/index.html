@@ -1741,13 +1741,13 @@
     }
     function fhRecordVideoPauseIntent(event) {
       const player = event.target;
-      if (event.isTrusted && fhIsVideoFeedPlayer(player)) {
+      if (event.isTrusted && fhIsVideoFeedPlayer(player) && !player.paused) {
         videoPauseIntents.set(player, Date.now());
       }
     }
     function fhRecordVideoPlayIntent(event) {
       const player = event.target;
-      if (event.isTrusted && fhIsVideoFeedPlayer(player)) {
+      if (event.isTrusted && fhIsVideoFeedPlayer(player) && player.paused) {
         videoPlayIntents.set(player, Date.now());
       }
     }
