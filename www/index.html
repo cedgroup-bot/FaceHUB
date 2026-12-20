@@ -3977,6 +3977,8 @@
       faceHubActiveSessionId = userId;
       // Invalidate any Feed request still completing under the previous account.
       faceHubFeedRefreshGeneration++;
+      messengerInboxLoadGeneration++;
+      faceHubCloudRecoveryGeneration++;
       const generation = ++faceHubSessionGeneration;
       Object.assign(state, createDefaultState());
       followedPages = [];
@@ -4127,13 +4129,19 @@
     }
 
 
+    let messengerInboxLoadGeneration = 0;
+    let faceHubCloudRecoveryGeneration = 0;
     async function faceHubLoadConversations(conversationRows = null) {
       const myId = window.FaceHUB.runtime.session?.user?.id;
       if (!myId) return;
+      const loadGeneration = ++messengerInboxLoadGeneration;
       const conversations = Array.isArray(conversationRows)
         ? conversationRows
         : await window.FaceHUB.api.loadConversations();
-      if (window.FaceHUB.runtime.session?.user?.id !== myId) return;
+      // A slow older inbox request must never overwrite a newer Realtime refresh
+      // or a result belonging to an account that has since signed out/switched.
+      if (loadGeneration !== messengerInboxLoadGeneration ||
+          window.FaceHUB.runtime.session?.user?.id !== myId) return;
       const existingChats = new Map(state.chats.map(chat => [chat.id, chat]));
       state.chats = conversations.map(conversation => {
         const others = (conversation.members || []).filter(member => member.id !== myId);
@@ -4155,6 +4163,57 @@
       });
       renderChatsList();
     }
+
+    async function faceHubRefreshCloudData() {
+      const userId = window.FaceHUB.runtime.session?.user?.id;
+      if (!userId) return;
+      const generation = ++faceHubCloudRecoveryGeneration;
+      const sessionGeneration = faceHubSessionGeneration;
+      const current = () => generation === faceHubCloudRecoveryGeneration &&
+        sessionGeneration === faceHubSessionGeneration &&
+        window.FaceHUB.runtime.session?.user?.id === userId;
+      const safe = async (label, task, apply) => {
+        try {
+          const value = await task();
+          if (current() && apply) apply(value);
+        } catch (error) {
+          console.warn('[FaceHUB] ' + label + ' recovery refresh failed; keeping current data:', error?.message || error);
+        }
+      };
+      await Promise.all([
+        safe('Feed', () => faceHubRefreshFeed()),
+        safe('Stories', () => window.FaceHUB.api.loadStories(), value => { state.stories = value; renderStories(); }),
+        safe('Notifications', () => window.FaceHUB.api.loadNotifications(), value => {
+          state.notifications = value.map(n => ({
+            id: n.id, text: `${n.actor} ${n.body}`, time: n.time, read: n.read,
+            target: n.kind === 'message' ? 'messenger' : 'feed'
+          }));
+          renderNotifView();
+        }),
+        safe('Messenger inbox', () => faceHubLoadConversations()),
+        safe('Pages', () => window.FaceHUB.api.loadPageDashboard(), value => { state.page = value; }),
+        safe('Followed Pages', () => window.FaceHUB.api.loadFollowedPages(), value => { followedPages = value; }),
+        safe('Channels', () => window.FaceHUB.api.loadChannelDashboard(), value => { state.channel = value; })
+      ]);
+      if (current()) {
+        renderStories();
+        renderNotifView();
+        renderChatsList();
+        updateBadges();
+      }
+    }
+
+    // Android WebView can resume while offline requests are still pending.
+    // Reconcile durable cloud data on network recovery and foreground return;
+    // failed requests never clear the currently rendered records.
+    window.addEventListener('online', () => {
+      faceHubRefreshCloudData().catch(error => console.warn('[FaceHUB] Cloud recovery failed:', error));
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        faceHubRefreshCloudData().catch(error => console.warn('[FaceHUB] Foreground cloud recovery failed:', error));
+      }
+    });
 
     window.faceHubHandleSession = faceHubHandleSession;
     window.faceHubRefreshFeed = faceHubRefreshFeed;
