@@ -29,7 +29,6 @@ The Edge Function expects an envelope:
     "apkUrl": "https://PROJECT_REF.supabase.co/storage/v1/object/public/facehub-releases/releases/1.0.28/FaceHUB.apk",
     "apkSha256": "64-lowercase-hex-characters",
     "apkSigningCertificateSha256": "64-lowercase-hex-characters",
-    "apkSigningCertificateSha256": "64-lowercase-hex-characters",
     "apkSizeBytes": 12345678,
     "publishedAt": "2026-12-20T00:00:00.000Z"
   },
