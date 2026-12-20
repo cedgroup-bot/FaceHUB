@@ -43,6 +43,9 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Verify Capacitor 7 dependency graph
+        run: npm ls @capacitor/core @capacitor/android @capacitor/cli @capacitor/app @capacitor/push-notifications @facehub/capacitor-updater
+
       - name: Run application and updater regression checks
         run: |
           npm run build
