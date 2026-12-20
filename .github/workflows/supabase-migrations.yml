@@ -91,6 +91,14 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/notifications_realtime_publication.sql
 
+      - name: Verify Feed posts and media Realtime publication
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/feed_realtime_publication.sql
+
       - name: Verify push-device token privilege boundaries
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
