@@ -17,7 +17,7 @@ insert into public.stories(id,user_id,media_path,expires_at,visibility) values
 insert into public.stories(id,user_id,media_path,media_type,text_content,background,visibility,expires_at) values
 ('99990000-0000-4000-8000-000000000009','a1110000-0000-4000-8000-000000000001',null,'text','Cloud text story','linear-gradient(135deg,#1877f2,#6d28d9)','friends',now()+interval '1 hour');
 insert into public.stories(id,user_id,media_path,media_type,text_content,background,visibility,expires_at) values
-('aaaa0000-0000-4000-8000-00000000000a','a1110000-0000-4000-8000-000000000001',null,'text','Gold gradient Story','linear-gradient(135deg,#f59e0b,#ea580c)','friends',now()+interval '1 hour');
+('ffff0000-0000-4000-8000-00000000000f','a1110000-0000-4000-8000-000000000001',null,'text','Gold gradient Story','linear-gradient(135deg,#f59e0b,#ea580c)','friends',now()+interval '1 hour');
 update public.stories set archived_at=now() where id='77770000-0000-4000-8000-000000000007';
 insert into public.story_custom_audience(story_id,user_id) values
 ('f6660000-0000-4000-8000-000000000006','b2220000-0000-4000-8000-000000000002');
@@ -67,11 +67,11 @@ declare
   cursor_id uuid := 'cccc0000-0000-4000-8000-00000000000c';
   found_ids uuid[];
 begin
-  insert into public.stories(id,user_id,media_path,media_type,visibility,created_at,expires_at,archived_at) values
-    ('bbbb0000-0000-4000-8000-00000000000b','a1110000-0000-4000-8000-000000000001',null,'text','public',page_cursor - interval '1 day',archive_cutoff + interval '1 day',now()),
-    ('aaaa0000-0000-4000-8000-00000000000a','a1110000-0000-4000-8000-000000000001',null,'text','public',page_cursor - interval '2 days',archive_cutoff - interval '1 second',null),
-    ('dddd0000-0000-4000-8000-00000000000d','a1110000-0000-4000-8000-000000000001',null,'text','public',page_cursor - interval '3 days',archive_cutoff + interval '1 day',null),
-    ('eeee0000-0000-4000-8000-00000000000e','a1110000-0000-4000-8000-000000000001',null,'text','public',page_cursor - interval '4 days',archive_cutoff + interval '1 day',now());
+  insert into public.stories(id,user_id,media_path,media_type,visibility,text_content,background,created_at,expires_at,archived_at) values
+    ('bbbb0000-0000-4000-8000-00000000000b','a1110000-0000-4000-8000-000000000001',null,'text','public','Pagination fixture','linear-gradient(135deg,#1877f2,#6d28d9)',page_cursor - interval '1 day',archive_cutoff + interval '1 day',now()),
+    ('ffff0000-0000-4000-8000-00000000000f','a1110000-0000-4000-8000-000000000001',null,'text','public','Pagination fixture','linear-gradient(135deg,#1877f2,#6d28d9)',page_cursor - interval '2 days',archive_cutoff - interval '1 second',null),
+    ('dddd0000-0000-4000-8000-00000000000d','a1110000-0000-4000-8000-000000000001',null,'text','public','Pagination fixture','linear-gradient(135deg,#1877f2,#6d28d9)',page_cursor - interval '3 days',archive_cutoff + interval '1 day',null),
+    ('eeee0000-0000-4000-8000-00000000000e','a1110000-0000-4000-8000-000000000001',null,'text','public','Pagination fixture','linear-gradient(135deg,#1877f2,#6d28d9)',page_cursor - interval '4 days',archive_cutoff + interval '1 day',now());
   select array_agg(id order by created_at desc,id desc) into found_ids
   from public.stories
   where user_id='a1110000-0000-4000-8000-000000000001'
@@ -79,13 +79,13 @@ begin
     and (created_at < page_cursor or (created_at = page_cursor and id < cursor_id))
     and id in (
       'bbbb0000-0000-4000-8000-00000000000b',
-      'aaaa0000-0000-4000-8000-00000000000a',
+      'ffff0000-0000-4000-8000-00000000000f',
       'dddd0000-0000-4000-8000-00000000000d',
       'eeee0000-0000-4000-8000-00000000000e'
     );
   if found_ids is distinct from array[
     'bbbb0000-0000-4000-8000-00000000000b'::uuid,
-    'aaaa0000-0000-4000-8000-00000000000a'::uuid
+    'ffff0000-0000-4000-8000-00000000000f'::uuid
   ] then
     raise exception 'Story Archive pagination lost or leaked rows: %', found_ids;
   end if;
@@ -97,7 +97,7 @@ select set_config('request.jwt.claim.sub','b2220000-0000-4000-8000-000000000002'
 do $test$ begin
  if not exists(select 1 from public.stories where id='e5550000-0000-4000-8000-000000000005') then raise exception 'Mutual friend cannot view Friends Story'; end if;
  if not exists(select 1 from public.stories where id='99990000-0000-4000-8000-000000000009' and media_type='text' and text_content='Cloud text story') then raise exception 'Mutual friend cannot read the owner''s cloud text Story'; end if;
- if not exists(select 1 from public.stories where id='aaaa0000-0000-4000-8000-00000000000a' and background='linear-gradient(135deg,#f59e0b,#ea580c)') then raise exception 'Mutual friend cannot read a text Story using the Gold gradient'; end if;
+ if not exists(select 1 from public.stories where id='ffff0000-0000-4000-8000-00000000000f' and background='linear-gradient(135deg,#f59e0b,#ea580c)') then raise exception 'Mutual friend cannot read a text Story using the Gold gradient'; end if;
  if not exists(select 1 from public.stories where id='f6660000-0000-4000-8000-000000000006') then raise exception 'Custom audience member cannot view custom Story'; end if;
  if exists(select 1 from public.story_custom_audience where story_id='f6660000-0000-4000-8000-000000000006') then raise exception 'Custom audience leaked to non-owner'; end if;
  if exists(select 1 from public.stories where id='77770000-0000-4000-8000-000000000007') then raise exception 'Mutual friend can view archived Story'; end if;
