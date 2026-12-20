@@ -16,12 +16,12 @@ export const supabase = createClient(config.supabaseUrl, config.supabasePublisha
 
 // Profile data decorates social records; it must not control whether durable
 // posts, Stories, comments, messages, or notifications are displayed.
-async function loadOptionalProfiles(ids, context) {
+async function loadOptionalProfiles(ids, context, columns = 'id, display_name, avatar_url') {
   const uniqueIds = [...new Set((ids || []).filter(id => typeof id === 'string' && id))];
   if (!uniqueIds.length) return new Map();
   try {
     const { data, error } = await supabase.from('profiles')
-      .select('id, display_name, avatar_url').in('id', uniqueIds);
+      .select(columns).in('id', uniqueIds);
     if (error) throw error;
     return new Map((data || []).map(profile => [profile.id, profile]));
   } catch (error) {
@@ -2857,7 +2857,7 @@ export async function loadAffinity() {
     ...(slotsResult.data || []).map(row => row.friend_id),
     ...(requestsResult.data || []).flatMap(row => [row.sender_id, row.recipient_id]).filter(id => id !== userId)
   ])];
-  const byId = await loadOptionalProfiles(ids, 'Affinity member');
+  const byId = await loadOptionalProfiles(ids, 'Affinity member', 'id, display_name, username, avatar_url');
   const familiarity = (familiarityResult.data || []).map(row => ({
     friendId: row.friend_id, points: row.points, profile: byId.get(row.friend_id) || null
   }));
