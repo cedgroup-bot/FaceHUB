@@ -44,7 +44,11 @@ jobs:
       - name: Check FaceHUB JavaScript and Edge Function syntax
         run: |
           node --check www/src/backend.js
-          node --test scripts/feed-media-signing.test.mjs
+          if [ -f scripts/feed-media-signing.test.mjs ]; then
+            node --test scripts/feed-media-signing.test.mjs
+          else
+            echo "Feed media signing tests are not part of this branch yet; the stacked Feed signing PR adds them."
+          fi
           node --check www/src/main.js
           node --check www/friends-system.js
           node --check www/friends-search.js
