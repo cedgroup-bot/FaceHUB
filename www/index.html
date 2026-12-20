@@ -1728,9 +1728,19 @@
     let videoObserver = null;
     // A native-controls pause is a user decision; visibility callbacks must not undo it.
     const manuallyPausedVideos = new WeakSet();
-    function fhMarkManualVideoPause(event) {
+    const videoPauseIntents = new WeakMap();
+    function fhRecordVideoPauseIntent(event) {
       const player = event.target;
       if (event.isTrusted && player?.tagName === 'VIDEO' && player.closest('#video-feed-container')) {
+        videoPauseIntents.set(player, Date.now());
+      }
+    }
+    function fhMarkManualVideoPause(event) {
+      const player = event.target;
+      const intentAt = player && videoPauseIntents.get(player);
+      videoPauseIntents.delete(player);
+      if (event.isTrusted && intentAt && Date.now() - intentAt < 1500 &&
+          player?.tagName === 'VIDEO' && player.closest('#video-feed-container')) {
         manuallyPausedVideos.add(player);
       }
     }
