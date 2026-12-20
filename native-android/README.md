@@ -10,4 +10,6 @@ This native bridge is copied into the generated Capacitor Android project by bot
 - Bubble taps use `facehub://conversation/{id}`. The web app loads the conversation through the authenticated API; Supabase row-level security remains the authority for membership/access.
 - Android force-stop, denied notification permission, disabled bubbles, Do Not Disturb, device power management, and network conditions can still prevent or delay delivery.
 
-The service delegates token refresh to Capacitor's original service before handling message UI; the existing Supabase registration RPC remains the owner of per-account device-token association.\n\nPhysical-device verification is required before merge. CI alone cannot prove background delivery or bubble rendering across OEM launchers.
+The service delegates token refresh to Capacitor's original service before handling message UI; the existing Supabase registration RPC remains the owner of per-account device-token association.
+
+Physical-device verification is still required before treating background delivery and bubble rendering as release-verified across Android versions and OEM launchers. CI validates build and integration, not real-device notification behavior.
