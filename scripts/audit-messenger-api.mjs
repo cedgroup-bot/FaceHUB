@@ -33,8 +33,8 @@ for (const name of required) {
   }
 }
 const lifecycle = [
-  ['foreground app resume', /isActive\s*\?\s*startMessengerPresence\(userId\)/],
-  ['background app pause', /:\s*stopMessengerPresence\(\)/],
+  ['foreground app resume', /syncMessengerPresence\(userId,\s*isActive\)/],
+  ['background app pause', /desiredMessengerPresence\s*=\s*userId\s*&&\s*shouldBeActive\s*&&\s*navigator\.onLine\s*\?\s*userId\s*:\s*null/],
   ['browser visibility lifecycle', /document\.addEventListener\('visibilitychange'/],
   ['network recovery retry', /window\.addEventListener\('online'/],
   ['push registration retry', /syncPushRegistration\(userId\)/]
@@ -52,7 +52,7 @@ if (!/channel_id:\s*notification\.kind\s*===\s*["']call["']\s*\?\s*["']facehub_c
 }
 const backendResilience = [
   ['optional profile metadata cannot hide content', /async function loadOptionalProfiles\([\s\S]*?return new Map\(\);[\s\S]*?\}/],
-  ['optional repost query preserves regular Feed', /Optional Feed reposts unavailable; preserving regular posts/]
+  ['optional repost query preserves regular Feed', /const persistedReposts = optionalData\(persistedRepostsResult,\s*['"]reposts['"]\)/]
 ];
 for (const [label, pattern] of backendResilience) {
   if (!pattern.test(backend)) throw new Error('Missing cloud-content resilience: ' + label);

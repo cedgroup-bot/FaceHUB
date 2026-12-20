@@ -5,6 +5,32 @@ import { watchIncomingCalls, stopWatchingIncomingCalls, startCall } from './call
 import { getSession, confirmSession, watchAuth, watchFeedPosts, signUp, signIn, signOut, sendPasswordReset, updatePassword, ensureProfile, getProfile, loadFeed, loadPostById, refreshMediaUrl, loadMemories, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadFriendsHubData, sendFriendRequest, respondFriendRequest, cancelFriendRequest, unfriendUser, blockFriendUser, unblockFriendUser, getFriendHubProfile, getUserFollowCounts, loadFriendProfilePosts, getProfileViewSettings, updateProfileViewSettings, getProfileViewHistory, clearProfileViewHistory, restoreFriendRequest, loadAffinity, addAffinityPoints, sendAffinityRequest, respondAffinityRequest, removeAffinitySlot, loadStories, loadStoryFriends, createStory, createTextStory, reactToStory, replyToStory, recordStoryView, archiveStory, loadStoryEngagement, loadStoryArchive, deleteStory, loadNotifications, watchNotifications, markNotificationsRead, createConversation, loadConversations, getConversation, getConversationCallTarget, markMessengerConversationRead, loadMessages, watchConversationMessages, loadCallHistory, watchConversationCalls, watchMessengerInbox, sendMessage, deleteMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, searchPublicPages, loadFollowedPages, loadPublicPageById, loadPagePostById, createPage, deletePage, createPagePost, createPagePostRepost, deletePagePostRepost, createPostRepost, deletePostRepost, addPageAdmin, removePageAdmin, uploadPageBranding, updatePageSettings, setPagePostPinned, updatePagePost, deletePagePost, loadPagePostEngagement, setPagePostReaction, addPagePostComment, updatePagePostComment, deletePagePostComment, retryPageMediaCleanup, followPage, unfollowPage, loadChannelDashboard, listPublicChannels, joinPublicChannel, leaveChannel, createChannel, deleteChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, updateChannelMessage, startMessengerPresence, stopMessengerPresence, supabase } from './backend.js';
 
 const runtime = { ready: false, session: null, error: null };
+
+// AppState and document visibility can emit the same transition back-to-back.
+// Serialize presence writes and collapse intermediate targets so lifecycle
+// events cannot create duplicate realtime work or race online/offline updates.
+let desiredMessengerPresence = Symbol('unset');
+let appliedMessengerPresence = Symbol('unset');
+let messengerPresenceSync = null;
+
+function syncMessengerPresence(userId, shouldBeActive = document.visibilityState === 'visible') {
+  desiredMessengerPresence = userId && shouldBeActive && navigator.onLine ? userId : null;
+  if (messengerPresenceSync) return messengerPresenceSync;
+  if (desiredMessengerPresence === appliedMessengerPresence) return Promise.resolve();
+  messengerPresenceSync = (async () => {
+    while (desiredMessengerPresence !== appliedMessengerPresence) {
+      const targetUserId = desiredMessengerPresence;
+      if (targetUserId) await startMessengerPresence(targetUserId);
+      else await stopMessengerPresence();
+      appliedMessengerPresence = targetUserId;
+    }
+  })().catch(error => {
+    console.warn('[FaceHUB] Messenger presence sync deferred:', error?.message || error);
+  }).finally(() => {
+    messengerPresenceSync = null;
+  });
+  return messengerPresenceSync;
+}
 window.FaceHUB = window.FaceHUB || {};
 window.FaceHUB.runtime = runtime;
 window.FaceHUB.api = { signUp, signIn, signOut: faceHubSignOut, confirmSession, watchFeedPosts, retryAuth: retryAuthBootstrap, sendPasswordReset, updatePassword, ensureProfile, getProfile, getUserFollowCounts, loadFeed, loadPostById, refreshMediaUrl, loadMemories, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadFriendsHubData, sendFriendRequest, respondFriendRequest, cancelFriendRequest, unfriendUser, blockFriendUser, unblockFriendUser, getFriendHubProfile, loadFriendProfilePosts, getProfileViewSettings, updateProfileViewSettings, getProfileViewHistory, clearProfileViewHistory, restoreFriendRequest, loadAffinity, addAffinityPoints, sendAffinityRequest, respondAffinityRequest, removeAffinitySlot, loadStories, loadStoryFriends, createStory, createTextStory, reactToStory, replyToStory, recordStoryView, archiveStory, loadStoryEngagement, loadStoryArchive, deleteStory, loadNotifications, watchNotifications, markNotificationsRead, createConversation, loadConversations, getConversation, getConversationCallTarget, markMessengerConversationRead, loadMessages, watchConversationMessages, loadCallHistory, watchConversationCalls, watchMessengerInbox, sendMessage, deleteMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, searchPublicPages, deletePage, deleteChannel, loadFollowedPages, loadPublicPageById, loadPagePostById, createPage, createPagePost, createPagePostRepost, deletePagePostRepost, createPostRepost, deletePostRepost, addPageAdmin, removePageAdmin, uploadPageBranding, updatePageSettings, setPagePostPinned, updatePagePost, deletePagePost, loadPagePostEngagement, setPagePostReaction, addPagePostComment, updatePagePostComment, deletePagePostComment, retryPageMediaCleanup, followPage, unfollowPage, loadChannelDashboard, listPublicChannels, joinPublicChannel, leaveChannel, createChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, updateChannelMessage, startMessengerPresence, stopMessengerPresence, supabase };
@@ -40,14 +66,7 @@ function dispatchFaceHubUrl(url) {
 App.addListener('appUrlOpen', event => dispatchFaceHubUrl(event.url));
 App.addListener('appStateChange', ({ isActive }) => {
   const userId = runtime.session?.user?.id;
-  if (userId) {
-    const presenceTask = isActive
-      ? startMessengerPresence(userId)
-      : stopMessengerPresence();
-    Promise.resolve(presenceTask).catch(error => {
-      console.warn('[FaceHUB] Messenger presence lifecycle update failed:', error.message || error);
-    });
-  }
+  syncMessengerPresence(userId, isActive);
   if (isActive && runtime.session?.user) {
     // Re-sync the device token when the app returns. This repairs transient
     // registration/network failures without waiting for a fresh login.
@@ -63,19 +82,12 @@ App.addListener('appStateChange', ({ isActive }) => {
 document.addEventListener('visibilitychange', () => {
   const userId = runtime.session?.user?.id;
   if (!userId) return;
-  const task = document.visibilityState === 'visible'
-    ? startMessengerPresence(userId)
-    : stopMessengerPresence();
-  Promise.resolve(task).catch(error => {
-    console.warn('[FaceHUB] Messenger tab presence update failed:', error.message || error);
-  });
+  syncMessengerPresence(userId);
 });
 
 window.addEventListener('offline', () => {
   // Clear stale online indicators immediately when this device disconnects.
-  stopMessengerPresence().catch(error => {
-    console.warn('[FaceHUB] Presence shutdown after network loss failed:', error.message || error);
-  });
+  syncMessengerPresence(runtime.session?.user?.id, false);
 });
 
 window.addEventListener('online', () => {
@@ -86,11 +98,7 @@ window.addEventListener('online', () => {
   syncPushRegistration(userId).catch(error => {
     console.warn('[FaceHUB] Push registration retry after network recovery failed:', error.message || error);
   });
-  if (document.visibilityState === 'visible') {
-    startMessengerPresence(userId).catch(error => {
-      console.warn('[FaceHUB] Presence reconnect after network recovery failed:', error.message || error);
-    });
-  }
+  syncMessengerPresence(userId);
 });
 App.getLaunchUrl().then(result => dispatchFaceHubUrl(result?.url)).catch(error => {
   console.warn('[FaceHUB] Could not read launch URL:', error);
@@ -115,10 +123,7 @@ async function applySession(session, eventGeneration, { skipConfirmation = false
   lastAppliedSessionId = userId;
   runtime.session = session || null;
   // Start Presence on cold launch as soon as the persisted auth session is applied.
-  const presenceTask = userId ? startMessengerPresence(userId) : stopMessengerPresence();
-  Promise.resolve(presenceTask).catch(error => {
-    console.warn('[FaceHUB] Messenger presence startup after auth change failed:', error.message || error);
-  });
+  syncMessengerPresence(userId);
   syncPushRegistration(userId).catch(error => {
     console.warn('[FaceHUB] Push registration is not ready:', error.message || error);
   });
