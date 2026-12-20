@@ -66,7 +66,8 @@ async function verifyEnvelope(envelope: unknown, publicKeyB64: string, storagePu
   if (validationError) return validationError;
   try {
     const rawKey = Uint8Array.from(atob(publicKeyB64), (c) => c.charCodeAt(0));
-    const signature = Uint8Array.from(atob(value.signature.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    const signatureB64 = value.signature.replace(/-/g, "+").replace(/_/g, "/");
+    const signature = Uint8Array.from(atob(signatureB64 + "=".repeat((4 - signatureB64.length % 4) % 4)), (c) => c.charCodeAt(0));
     if (rawKey.length !== 32 || signature.length !== 64) return "Invalid Ed25519 key or signature length";
     const key = await crypto.subtle.importKey("raw", rawKey, { name: "Ed25519" }, false, ["verify"]);
     const bytes = new TextEncoder().encode(JSON.stringify(payload));
@@ -105,9 +106,16 @@ Deno.serve(async (req: Request) => {
     }
     const contentLength = Number(req.headers.get("content-length") ?? "0");
     if (contentLength > MAX_MANIFEST_BYTES) return response(JSON.stringify({ error: "Manifest too large" }), 413);
+    let rawBody: string;
+    try {
+      rawBody = await req.text();
+      if (new TextEncoder().encode(rawBody).length > MAX_MANIFEST_BYTES) return response(JSON.stringify({ error: "Manifest too large" }), 413);
+    } catch {
+      return response(JSON.stringify({ error: "Unable to read request body" }), 400);
+    }
     let envelope: unknown;
     try {
-      envelope = await req.json();
+      envelope = JSON.parse(rawBody);
     } catch {
       return response(JSON.stringify({ error: "Invalid JSON" }), 400);
     }
