@@ -81,11 +81,6 @@ export async function downloadAndInstallUpdate(release) {
   if (release.apkSigningCertificateSha256.toLowerCase() !== native.signingCertificateSha256.toLowerCase()) {
     throw new Error('Production signing certificate mismatch. Installation blocked.');
   }
-  const permission = await FaceHUBUpdater.canInstallPackages();
-  if (!permission.allowed) {
-    await FaceHUBUpdater.openInstallPermissionSettings();
-    return { permissionRequired: true };
-  }
   const progressHandle = await FaceHUBUpdater.addListener('downloadProgress', progress => {
     window.dispatchEvent(new CustomEvent('facehub:update-progress', { detail: progress }));
   });
@@ -99,6 +94,11 @@ export async function downloadAndInstallUpdate(release) {
     });
   } finally {
     await progressHandle.remove();
+  }
+  const permission = await FaceHUBUpdater.canInstallPackages();
+  if (!permission.allowed) {
+    await FaceHUBUpdater.openInstallPermissionSettings();
+    return { permissionRequired: true, cachedForRetry: true };
   }
   await FaceHUBUpdater.installVerifiedApk({
     versionCode: release.versionCode,
