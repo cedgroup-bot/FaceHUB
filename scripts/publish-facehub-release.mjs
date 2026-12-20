@@ -10,11 +10,11 @@ const serviceRoleKey = process.env.FACEHUB_SUPABASE_SERVICE_ROLE_KEY;
 const adminToken = process.env.FACEHUB_RELEASE_ADMIN_TOKEN;
 const privateKey = process.env.FACEHUB_RELEASE_PRIVATE_KEY_PKCS8_B64;
 const projectRef = "ijhrjrmqmqlwqnwwfoqp";
-if (supabaseUrl && supabaseUrl.replace(/\/+$/, "") !== \`https://\${projectRef}.supabase.co\`) {
+if (supabaseUrl && supabaseUrl.replace(/\\/+$/, "") !== "https://" + projectRef + ".supabase.co") {
   fail("FACEHUB_SUPABASE_URL does not match the configured FaceHUB Supabase project.");
 }
 const bucket = "facehub-releases";
-const endpoint = \`https://\${projectRef}.supabase.co/functions/v1/facehub-updates\`;
+const endpoint = "https://" + projectRef + ".supabase.co/functions/v1/facehub-updates";
 
 function fail(message) {
   console.error(message);
