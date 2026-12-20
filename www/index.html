@@ -700,21 +700,32 @@
       showToast(dataSaverMode ? 'Data Saver Mode ON' : 'Data Saver Mode OFF');
     }
 
+    function showSavedMediaRetry(element, storagePath, mediaType, mediaClasses = '') {
+      if (!element?.parentNode || !storagePath) return;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'w-full py-8 rounded-xl bg-gray-100 dark:bg-gray-800 text-sm text-fh-blue font-semibold';
+      button.textContent = 'Media unavailable — tap to retry';
+      button.dataset.storagePath = storagePath;
+      button.dataset.mediaType = mediaType === 'video' ? 'video' : 'image';
+      button.dataset.mediaClasses = mediaClasses || element.className || 'w-full rounded-xl object-cover max-h-96';
+      button.onclick = () => retrySavedMedia(button, button.dataset.storagePath);
+      element.replaceWith(button);
+    }
+
     async function retrySavedMedia(element, storagePath) {
-      if (!element || !storagePath || element.dataset.mediaRetrying === 'true' || element.dataset.mediaRetried === 'true') return;
+      if (!element || !storagePath || element.dataset.mediaRetrying === 'true') return;
       element.dataset.mediaRetrying = 'true';
+      const mediaType = element.dataset.mediaType === 'video' || element.tagName === 'VIDEO' ? 'video' : 'image';
+      const mediaClasses = element.dataset.mediaClasses || element.className || 'w-full rounded-xl object-cover max-h-96';
       try {
         const freshUrl = await window.FaceHUB?.api?.refreshMediaUrl?.(storagePath);
         if (!freshUrl) throw new Error('Could not refresh media URL.');
-        element.dataset.mediaRetried = 'true';
-        // A retry button has no media src. Replace it with a real media element
-        // so a successful URL refresh actually displays the archived content.
+        let media = element;
         if (element.tagName === 'BUTTON') {
-          const mediaType = element.dataset.mediaType === 'video' ? 'video' : 'image';
-          const media = document.createElement(mediaType === 'video' ? 'video' : 'img');
-          media.className = element.dataset.mediaClasses || 'w-full rounded-xl object-cover max-h-96';
+          media = document.createElement(mediaType === 'video' ? 'video' : 'img');
+          media.className = mediaClasses;
           media.dataset.storagePath = storagePath;
-          media.dataset.mediaRetried = 'true';
           if (mediaType === 'video') {
             media.controls = true;
             media.playsInline = true;
@@ -723,23 +734,20 @@
             media.alt = 'Archived media';
             media.onclick = () => openLightbox(media.src);
           }
-          media.onerror = () => {
-            if (media.tagName === 'IMG') media.src = 'https://placehold.co/600x360/64748B/FFFFFF?text=Media+Unavailable';
-            console.warn('[FaceHUB] Refreshed media URL could not be loaded.');
-          };
-          media.src = freshUrl;
           element.replaceWith(media);
-        } else {
-          element.src = freshUrl;
-          if (element.tagName === 'VIDEO') element.load();
         }
+        // A refreshed URL gets one browser load attempt. If it also fails,
+        // expose a manual retry control instead of looping or locking retries.
+        media.onerror = () => {
+          console.warn('[FaceHUB] Refreshed media URL could not be loaded.');
+          showSavedMediaRetry(media, storagePath, mediaType, mediaClasses);
+        };
+        media.onload = () => { media.dataset.mediaRetrying = 'false'; };
+        media.src = freshUrl;
+        if (media.tagName === 'VIDEO') media.load();
       } catch (error) {
         console.warn('[FaceHUB] Media URL refresh failed:', error?.message || error);
-        if (element.tagName === 'IMG') element.src = 'https://placehold.co/600x360/64748B/FFFFFF?text=Media+Unavailable';
-        if (element.tagName === 'BUTTON') {
-          element.textContent = 'Media unavailable — tap to retry';
-          element.dataset.mediaRetried = 'false';
-        }
+        showSavedMediaRetry(element, storagePath, mediaType, mediaClasses);
       } finally {
         element.dataset.mediaRetrying = 'false';
       }
