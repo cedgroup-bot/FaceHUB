@@ -54,6 +54,13 @@ document.addEventListener('visibilitychange', () => {
   });
 });
 
+window.addEventListener('offline', () => {
+  // Clear stale online indicators immediately when this device disconnects.
+  stopMessengerPresence().catch(error => {
+    console.warn('[FaceHUB] Presence shutdown after network loss failed:', error.message || error);
+  });
+});
+
 window.addEventListener('online', () => {
   const userId = runtime.session?.user?.id;
   if (!userId) return;
@@ -90,6 +97,11 @@ async function applySession(session, eventGeneration, { skipConfirmation = false
   hasAppliedInitialSession = true;
   lastAppliedSessionId = userId;
   runtime.session = session || null;
+  // Start Presence on cold launch as soon as the persisted auth session is applied.
+  const presenceTask = userId ? startMessengerPresence(userId) : stopMessengerPresence();
+  Promise.resolve(presenceTask).catch(error => {
+    console.warn('[FaceHUB] Messenger presence startup after auth change failed:', error.message || error);
+  });
   syncPushRegistration(userId).catch(error => {
     console.warn('[FaceHUB] Push registration is not ready:', error.message || error);
   });
