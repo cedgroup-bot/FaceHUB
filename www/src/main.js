@@ -54,6 +54,13 @@ document.addEventListener('visibilitychange', () => {
   });
 });
 
+window.addEventListener('offline', () => {
+  // Do not leave a stale green indicator when the device loses connectivity.
+  stopMessengerPresence().catch(error => {
+    console.warn('[FaceHUB] Presence shutdown after network loss failed:', error.message || error);
+  });
+});
+
 window.addEventListener('online', () => {
   const userId = runtime.session?.user?.id;
   if (!userId) return;
