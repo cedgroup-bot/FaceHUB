@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { createSignedMediaUrlMap } from './feed-media-signing.js';
+import { createSignedMediaUrlMap, createRepostMedia } from './feed-media-signing.js';
 
 const config = window.FACEHUB_CONFIG || {};
 if (!config.supabaseUrl || !config.supabasePublishableKey) {
@@ -212,11 +212,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     const reposter = persistedProfileById.get(row.user_id);
     const originalAuthor = persistedProfileById.get(source.author_id);
     const firstMedia = firstMediaByRepost.get(row.id);
-    const mediaUrl = firstMedia ? feedMediaUrls.get(firstMedia.storage_path) : null;
-    if (firstMedia && !mediaUrl) throw new Error('Unable to create a temporary URL for repost media.');
-    const media = firstMedia ? {
-      type: firstMedia.media_type, url: mediaUrl, storagePath: firstMedia.storage_path
-    } : null;
+    const media = createRepostMedia(firstMedia, feedMediaUrls);
     return {
       id: row.id, sourcePostId: source.id, createdAt: row.created_at,
       author: reposter?.display_name || 'FaceHUB member', avatar: reposter?.avatar_url || '',
