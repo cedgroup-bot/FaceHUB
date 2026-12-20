@@ -9,6 +9,7 @@ const supabaseUrl = process.env.FACEHUB_SUPABASE_URL;
 const serviceRoleKey = process.env.FACEHUB_SUPABASE_SERVICE_ROLE_KEY;
 const adminToken = process.env.FACEHUB_RELEASE_ADMIN_TOKEN;
 const privateKey = process.env.FACEHUB_RELEASE_PRIVATE_KEY_PKCS8_B64;
+const expectedReleaseCertificate = process.env.FACEHUB_RELEASE_CERT_SHA256;
 const projectRef = "ijhrjrmqmqlwqnwwfoqp";
 if (supabaseUrl && supabaseUrl.replace(/\/+$/, "") !== "https://" + projectRef + ".supabase.co") {
   fail("FACEHUB_SUPABASE_URL does not match the configured FaceHUB Supabase project.");
@@ -39,6 +40,11 @@ const packageMatch = badging.match(/^package: name='([^']+)' versionCode='([0-9]
 const certificateMatch = signerOutput.match(/Signer #1 certificate SHA-256 digest:\s*([a-fA-F0-9]{64})/);
 if (!packageMatch || packageMatch[1] !== "com.facehub.app") fail("APK package ID is not com.facehub.app.");
 if (!certificateMatch) fail("Could not read the APK signing certificate SHA-256 digest.");
+const pinnedCertificate = expectedReleaseCertificate.replace(/:/g, "").trim().toLowerCase();
+if (!/^[a-f0-9]{64}$/.test(pinnedCertificate)) fail("FACEHUB_RELEASE_CERT_SHA256 must be a 64-character SHA-256 fingerprint.");
+if (certificateMatch[1].toLowerCase() !== pinnedCertificate) {
+  fail("APK signing certificate does not match the pinned production certificate. Refusing to upload or publish this APK.");
+}
 const versionCode = Number(packageMatch[2]);
 const versionName = packageMatch[3];
 if (!Number.isSafeInteger(versionCode) || versionCode < 1) fail("APK has an invalid versionCode.");
