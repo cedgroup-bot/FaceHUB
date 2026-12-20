@@ -782,7 +782,7 @@
         const label = media.type === 'video' ? 'video' : 'photo', icon = media.type === 'video' ? 'fa-circle-play' : 'fa-image';
         return `<button type="button" onclick="revealSavedMedia('${id}')" class="w-full py-10 px-4 rounded-xl bg-gray-100 dark:bg-gray-800/80 border border-dashed border-gray-300 dark:border-gray-700 flex flex-col items-center justify-center gap-2 text-gray-600 dark:text-gray-300 hover:opacity-90 transition"><i class="fa-solid ${icon} text-2xl text-fh-blue"></i><span class="text-xs font-semibold">Tap to load ${label} (Data Saver)</span></button>`;
       }
-      if (media.type === 'video') return `<video src="${media.url}" data-storage-path="${path}" controls playsinline preload="metadata" onerror="retrySavedMedia(this,this.dataset.storagePath)" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="${classes || 'w-full rounded-xl bg-black max-h-80'}"></video>`;
+      if (media.type === 'video') return `<video src="${media.url}" data-storage-path="${path}" controls playsinline preload="none" onerror="retrySavedMedia(this,this.dataset.storagePath)" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="${classes || 'w-full rounded-xl bg-black max-h-80'}"></video>`;
       return `<img src="${media.url}" data-storage-path="${path}" loading="lazy" decoding="async" fetchpriority="low" onclick="openLightbox(this.src)" onerror="retrySavedMedia(this,this.dataset.storagePath)" class="${classes || 'w-full rounded-xl object-cover max-h-96 cursor-pointer'}" />`;
     }
 
@@ -1679,7 +1679,7 @@
       }
       cont.innerHTML = filtered.map(v => `
         <div class="snap-item relative w-full h-full bg-black flex items-center justify-center overflow-hidden">
-          <video data-vid="${v.id}" src="${v.url}" ${videoMuted ? 'muted' : ''} loop playsinline controls preload="metadata" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="w-full h-full object-cover"></video>
+          <video data-vid="${v.id}" src="${v.url}" ${videoMuted ? 'muted' : ''} loop playsinline controls preload="none" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="w-full h-full object-cover"></video>
           <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30"></div>
           <!-- Bottom Info -->
           <div class="absolute bottom-16 left-3 right-16 text-white space-y-1.5 z-10">
@@ -2790,7 +2790,7 @@
         body = mediaPosts.length ? `
           <section class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-3 space-y-3">
             <div class="flex items-center justify-between"><h3 class="font-bold text-sm">Page photos &amp; videos</h3><span class="text-[10px] text-gray-500">${mediaPosts.length} posts with media</span></div>
-            <div class="grid grid-cols-2 gap-2">${mediaPosts.map(post => `<button type="button" onclick="pageTab='posts';renderPageView();setTimeout(()=>document.getElementById('page-post-${post.id}')?.scrollIntoView({behavior:'smooth',block:'center'}),50)" class="overflow-hidden rounded-xl bg-gray-100 dark:bg-gray-800 text-left">${post.media.type === 'video' ? `<video src="${esc(post.media.url)}" preload="metadata" class="w-full aspect-square object-cover" muted></video>` : `<img src="${esc(post.media.url)}" loading="lazy" class="w-full aspect-square object-cover" alt="Page post media">`}<span class="block p-2 text-[10px] text-gray-600 dark:text-gray-300 line-clamp-2">${esc(post.text || 'View post')}</span></button>`).join('')}</div>
+            <div class="grid grid-cols-2 gap-2">${mediaPosts.map(post => `<button type="button" onclick="pageTab='posts';renderPageView();setTimeout(()=>document.getElementById('page-post-${post.id}')?.scrollIntoView({behavior:'smooth',block:'center'}),50)" class="overflow-hidden rounded-xl bg-gray-100 dark:bg-gray-800 text-left">${post.media.type === 'video' ? `<video src="${esc(post.media.url)}" preload="none" class="w-full aspect-square object-cover" muted></video>` : `<img src="${esc(post.media.url)}" loading="lazy" class="w-full aspect-square object-cover" alt="Page post media">`}<span class="block p-2 text-[10px] text-gray-600 dark:text-gray-300 line-clamp-2">${esc(post.text || 'View post')}</span></button>`).join('')}</div>
           </section>` : '<div class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-8 text-center text-xs text-gray-500">Photos and videos published by this Page will appear here.</div>';
       } else if (pageTab === 'about') {
         body = `
@@ -3028,7 +3028,7 @@
           ${mediaPosts.map(post => `
             <button type="button" onclick="openPublicPagePostFromGallery('${esc(post.id)}')" class="relative overflow-hidden rounded-xl bg-gray-100 dark:bg-gray-800 aspect-square text-left">
               ${post.media.type === 'video'
-                ? `<video src="${esc(post.media.url)}" preload="metadata" muted playsinline class="w-full h-full object-cover pointer-events-none"></video><span class="absolute inset-0 grid place-items-center text-white"><i class="fa-solid fa-circle-play text-3xl drop-shadow"></i></span>`
+                ? `<video src="${esc(post.media.url)}" preload="none" muted playsinline class="w-full h-full object-cover pointer-events-none"></video><span class="absolute inset-0 grid place-items-center text-white"><i class="fa-solid fa-circle-play text-3xl drop-shadow"></i></span>`
                 : `<img src="${esc(post.media.url)}" loading="lazy" alt="Photo from ${esc(page.name)}" class="w-full h-full object-cover">`}
             </button>`).join('')}
         </div>` : '<div class="text-center text-xs text-gray-500 py-8">No public photos or videos yet.</div>';
