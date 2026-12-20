@@ -344,13 +344,18 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     console.warn('[FaceHUB] Optional Page reposts unavailable; preserving other Feed items:', pageRepostError?.message || pageRepostError);
   }
   const repostUserIds = [...new Set(personalReposts.map(row => row.user_id))];
-  const repostProfileById = await loadOptionalProfiles(repostUserIds, 'Page repost author');
-  const pageRepostCards = await Promise.all(personalReposts.map(async row => {
+  const pageRepostMediaPaths = personalReposts.map(row => row.source?.media_path).filter(Boolean);
+  // Page repost author metadata and source-media signing are independent.
+  const [repostProfileById, pageRepostMediaUrls] = await Promise.all([
+    loadOptionalProfiles(repostUserIds, 'Page repost author'),
+    signedSocialMediaBatch(pageRepostMediaPaths)
+  ]);
+  const pageRepostCards = personalReposts.map(row => {
     const source = row.source;
     if (!source) return null;
     const profile = repostProfileById.get(row.user_id);
     const media = source.media_path
-      ? { type: source.media_type, url: await signedSocialMediaForFeed(source.media_path), storagePath: source.media_path }
+      ? { type: source.media_type, url: pageRepostMediaUrls.get(source.media_path) || null, storagePath: source.media_path }
       : null;
     return {
       id: row.id, createdAt: row.created_at, author: profile?.display_name || 'FaceHUB member',
@@ -361,7 +366,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
       likes: 0, liked: false, shares: 0, reposts: 0, bookmarked: false,
       isOwn: row.user_id === currentUserId, comments: []
     };
-  }));
+  });
   return [...regularPosts, ...pagePosts, ...pageRepostCards.filter(Boolean), ...durablePostReposts].sort((a, b) => new Date(b.createdAt || b.time) - new Date(a.createdAt || a.time));
 }
 
