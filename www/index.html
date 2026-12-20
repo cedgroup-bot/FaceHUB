@@ -1002,8 +1002,14 @@
     // native controls, navigation, or an observer (not only by our own helper).
     // Media pause events are trusted even when pause() was called by script.
     // Record a recent user gesture on a Video Feed player before treating pause as manual.
-    document.addEventListener('pointerdown', fhRecordVideoPauseIntent, true);
-    document.addEventListener('keydown', fhRecordVideoPauseIntent, true);
+    document.addEventListener('pointerdown', event => {
+      fhRecordVideoPauseIntent(event);
+      fhRecordVideoPlayIntent(event);
+    }, true);
+    document.addEventListener('keydown', event => {
+      fhRecordVideoPauseIntent(event);
+      fhRecordVideoPlayIntent(event);
+    }, true);
     document.addEventListener('pause', event => {
       fhMarkManualVideoPause(event);
       if (event.target === fhActiveVideo) fhActiveVideo = null;
@@ -1729,10 +1735,20 @@
     // A native-controls pause is a user decision; visibility callbacks must not undo it.
     const manuallyPausedVideos = new WeakSet();
     const videoPauseIntents = new WeakMap();
+    const videoPlayIntents = new WeakMap();
+    function fhIsVideoFeedPlayer(player) {
+      return player?.tagName === 'VIDEO' && !!player.closest('#video-feed-container');
+    }
     function fhRecordVideoPauseIntent(event) {
       const player = event.target;
-      if (event.isTrusted && player?.tagName === 'VIDEO' && player.closest('#video-feed-container')) {
+      if (event.isTrusted && fhIsVideoFeedPlayer(player)) {
         videoPauseIntents.set(player, Date.now());
+      }
+    }
+    function fhRecordVideoPlayIntent(event) {
+      const player = event.target;
+      if (event.isTrusted && fhIsVideoFeedPlayer(player)) {
+        videoPlayIntents.set(player, Date.now());
       }
     }
     function fhMarkManualVideoPause(event) {
@@ -1740,13 +1756,16 @@
       const intentAt = player && videoPauseIntents.get(player);
       videoPauseIntents.delete(player);
       if (event.isTrusted && intentAt && Date.now() - intentAt < 1500 &&
-          player?.tagName === 'VIDEO' && player.closest('#video-feed-container')) {
+          fhIsVideoFeedPlayer(player)) {
         manuallyPausedVideos.add(player);
       }
     }
     function fhClearManualVideoPause(event) {
       const player = event.target;
-      if (event.isTrusted && player?.tagName === 'VIDEO' && player.closest('#video-feed-container')) {
+      const intentAt = player && videoPlayIntents.get(player);
+      videoPlayIntents.delete(player);
+      if (event.isTrusted && intentAt && Date.now() - intentAt < 1500 &&
+          fhIsVideoFeedPlayer(player)) {
         manuallyPausedVideos.delete(player);
       }
     }
