@@ -58,6 +58,7 @@ test('manual pause state is isolated per Video Feed player', () => {
   const ctx = loadProductionPlaybackFunctions();
   const paused = fakePlayer();
   const other = fakePlayer();
+  ctx.fhRecordVideoPauseIntent({ isTrusted: true, target: paused });
   ctx.fhMarkManualVideoPause({ isTrusted: true, target: paused });
   assert.equal(ctx.fhShouldAutoPlayVideo(paused), false);
   assert.equal(ctx.fhShouldAutoPlayVideo(other), true);
