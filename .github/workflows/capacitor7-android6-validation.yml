@@ -1,0 +1,72 @@
+name: Capacitor 7 Android 6 Compatibility Validation
+
+on:
+  push:
+    branches:
+      - compat/capacitor-7-android-6-updater
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: capacitor7-android6-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-capacitor7:
+    name: Build Capacitor 7 for Android API 23+
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out migration branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install JavaScript dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run application and updater regression checks
+        run: |
+          npm run build
+          npm run test:updates
+          npm run check:android-updater
+
+      - name: Generate Capacitor 7 Android project
+        run: npx cap add android
+
+      - name: Synchronize native plugins
+        run: npx cap sync android
+
+      - name: Verify generated Android minimum SDK
+        run: |
+          grep -R -E 'minSdkVersion[[:space:]]*=[[:space:]]*23|minSdkVersion[[:space:]]+23' android/variables.gradle android/app/build.gradle android/app/build.gradle.kts
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Upload non-release validation APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: capacitor7-api23-validation-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 3
