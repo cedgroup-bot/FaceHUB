@@ -685,10 +685,10 @@ export async function loadStoryFriends() {
   const followers = new Set((incoming.data || []).map(row => row.follower_id));
   const mutualIds = [...new Set((outgoing.data || []).map(row => row.following_id).filter(id => followers.has(id)))];
   if (!mutualIds.length) return [];
-  const { data, error } = await supabase.from('profiles').select('id, display_name, avatar_url')
-    .in('id', mutualIds).order('display_name', { ascending: true });
-  if (error) throw error;
-  return data || [];
+  const byId = await loadOptionalProfiles(mutualIds, 'Story friend');
+  return mutualIds.map(id => byId.get(id) || {
+    id, display_name: 'FaceHUB member', avatar_url: ''
+  }).sort((a, b) => String(a.display_name).localeCompare(String(b.display_name)));
 }
 
 export async function loadStories() {
@@ -1730,16 +1730,14 @@ async function loadPageRepostCards(pageId) {
   if (!reposts?.length) return [];
   const sourceIds = [...new Set(reposts.map(row => row.source_post_id))];
   const userIds = [...new Set(reposts.map(row => row.user_id))];
-  const [{ data: sources, error: sourcesError }, { data: profiles, error: profilesError }] = await Promise.all([
+  const [{ data: sources, error: sourcesError }, profileById] = await Promise.all([
     supabase.from('page_posts')
       .select('id, body, media_path, media_type, page:pages!inner(id, name)')
       .in('id', sourceIds),
-    supabase.from('profiles').select('id, display_name, avatar_url').in('id', userIds)
+    loadOptionalProfiles(userIds, 'Page repost author')
   ]);
   if (sourcesError) throw sourcesError;
-  if (profilesError) throw profilesError;
   const sourceById = new Map((sources || []).map(row => [row.id, row]));
-  const profileById = new Map((profiles || []).map(row => [row.id, row]));
   return await Promise.all(reposts.map(async row => {
     const source = sourceById.get(row.source_post_id);
     if (!source) return null;
@@ -1749,7 +1747,7 @@ async function loadPageRepostCards(pageId) {
       text: row.caption || '', originalPageName: source.page.name,
       originalText: source.body || '', time: new Date(row.created_at).toLocaleString(),
       media: source.media_path
-        ? { type: source.media_type, url: await signedSocialMedia(source.media_path), storagePath: source.media_path }
+        ? { type: source.media_type, url: await signedSocialMediaForFeed(source.media_path), storagePath: source.media_path }
         : null,
       reposts: 0, bookmarked: false, isOwn: row.user_id === currentUser.id
     };
@@ -1787,11 +1785,8 @@ export async function loadPageDashboard(pageId = null) {
   if (pageMembersError) throw pageMembersError;
   if (!membership) throw new Error('You are not an admin of this Page.');
   const memberIds = [...new Set((pageMembers || []).map(row => row.user_id))];
-  const { data: memberProfiles, error: memberProfilesError } = memberIds.length
-    ? await supabase.from('profiles').select('id, display_name').in('id', memberIds)
-    : { data: [], error: null };
-  if (memberProfilesError) throw memberProfilesError;
-  const profileById = new Map((memberProfiles || []).map(profile => [profile.id, profile.display_name]));
+  const memberProfileById = await loadOptionalProfiles(memberIds, 'Page member');
+  const profileById = new Map([...memberProfileById].map(([id, profile]) => [id, profile.display_name]));
   const postIds = (posts || []).map(post => post.id);
   const { data: engagementRows, error: engagementError } = postIds.length
     ? await supabase.rpc('get_page_post_engagement_summary', { p_post_ids: postIds })
@@ -1806,13 +1801,13 @@ export async function loadPageDashboard(pageId = null) {
     commentCount: Number(engagementByPostId.get(post.id)?.comment_count || 0),
     time: new Date(post.created_at).toLocaleString(), reposts: repostCounts.get(post.id) || 0, bookmarked: false,
     media: post.media_path ? {
-      type: post.media_type, url: await signedSocialMedia(post.media_path), storagePath: post.media_path
+      type: post.media_type, url: await signedSocialMediaForFeed(post.media_path), storagePath: post.media_path
     } : null
   })));
   const targetPageReposts = await loadPageRepostCards(page.id);
   return {
     id: page.id, createdBy: page.created_by, ownedPages: ownedPages || [], name: page.name, bio: page.description, category: page.category || 'Community', ctaType: page.cta_type || 'Follow', ctaLabel: page.cta_label || '', ctaUrl: page.cta_url || '', themeColor: page.theme_color,
-    avatar: page.avatar_path ? await signedSocialMedia(page.avatar_path) : '', cover: page.cover_path ? await signedSocialMedia(page.cover_path) : '',
+    avatar: page.avatar_path ? await signedSocialMediaForFeed(page.avatar_path) : '', cover: page.cover_path ? await signedSocialMediaForFeed(page.cover_path) : '',
     followers: page.follower_count || 0, reach: [0,0,0,0,0,0,0],
     role: membership.role,
     roles: (pageMembers || []).map(member => ({
@@ -2250,11 +2245,8 @@ export async function loadChannelDashboard(channelId = null) {
     activeRole = 'subscriber';
   }
   const authorIds = [...new Set((messages || []).map(message => message.author_id))];
-  const { data: authorProfiles, error: authorProfilesError } = authorIds.length
-    ? await supabase.from('profiles').select('id, display_name').in('id', authorIds)
-    : { data: [], error: null };
-  if (authorProfilesError) throw authorProfilesError;
-  const authorById = new Map((authorProfiles || []).map(profile => [profile.id, profile.display_name]));
+  const authorProfileById = await loadOptionalProfiles(authorIds, 'Channel message author');
+  const authorById = new Map([...authorProfileById].map(([id, profile]) => [id, profile.display_name]));
   const messageIds = (messages || []).filter(message => message.message_type === 'poll').map(message => message.id);
   const { data: votes, error: votesError } = messageIds.length
     ? await supabase.from('channel_poll_votes').select('message_id, option_index').eq('user_id', user.id).in('message_id', messageIds)
@@ -2268,7 +2260,7 @@ export async function loadChannelDashboard(channelId = null) {
     votedIndex: voteByMessage.has(message.id) ? voteByMessage.get(message.id) : null,
     pinned: message.pinned, silent: message.silent, views: 0,
     media: message.media_path ? {
-      type: message.media_type, url: await signedSocialMedia(message.media_path), storagePath: message.media_path
+      type: message.media_type, url: await signedSocialMediaForFeed(message.media_path), storagePath: message.media_path
     } : null
   })));
   return {
@@ -2426,11 +2418,7 @@ export async function loadPagePostEngagement(postId) {
   if (commentsError) throw commentsError;
   const summary = (summaryRows || []).find(row => row.post_id === postId);
   const authorIds = [...new Set((comments || []).map(comment => comment.author_id))];
-  const { data: profiles, error: profileError } = authorIds.length
-    ? await supabase.from('profiles').select('id, display_name, avatar_url').in('id', authorIds)
-    : { data: [], error: null };
-  if (profileError) throw profileError;
-  const profileById = new Map((profiles || []).map(profile => [profile.id, profile]));
+  const profileById = await loadOptionalProfiles(authorIds, 'Page comment author');
   return {
     reactionCount: Number(summary?.reaction_count || 0),
     myReaction: summary?.my_reaction || null,
@@ -2820,12 +2808,13 @@ export async function getProfileViewHistory() {
   if (error) throw error;
   const ids = [...new Set((data || []).map(row => row.viewer_id))];
   if (!ids.length) return [];
-  const { data: profiles, error: profilesError } = await supabase.from('profiles')
-    .select('id, display_name, avatar_url').in('id', ids);
-  if (profilesError) throw profilesError;
-  const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
-  return (data || []).map(row => ({ ...row, profile: byId.get(row.viewer_id) }))
-    .filter(row => !!row.profile);
+  const byId = await loadOptionalProfiles(ids, 'Profile view history');
+  return (data || []).map(row => ({
+    ...row,
+    profile: byId.get(row.viewer_id) || {
+      id: row.viewer_id, display_name: 'FaceHUB member', avatar_url: ''
+    }
+  }));
 }
 
 export async function clearProfileViewHistory() {
@@ -2868,11 +2857,7 @@ export async function loadAffinity() {
     ...(slotsResult.data || []).map(row => row.friend_id),
     ...(requestsResult.data || []).flatMap(row => [row.sender_id, row.recipient_id]).filter(id => id !== userId)
   ])];
-  const { data: profiles, error: profilesError } = ids.length
-    ? await supabase.from('profiles').select('id, display_name, username, avatar_url').in('id', ids)
-    : { data: [], error: null };
-  if (profilesError) throw profilesError;
-  const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
+  const byId = await loadOptionalProfiles(ids, 'Affinity member');
   const familiarity = (familiarityResult.data || []).map(row => ({
     friendId: row.friend_id, points: row.points, profile: byId.get(row.friend_id) || null
   }));
