@@ -59,6 +59,7 @@ test('an explicit trusted play after a recent user gesture clears manual pause',
   const player = fakePlayer();
   ctx.fhRecordVideoPauseIntent({ isTrusted: true, target: player });
   ctx.fhMarkManualVideoPause({ isTrusted: true, target: player });
+  player.paused = true;
   ctx.fhRecordVideoPlayIntent({ isTrusted: true, target: player });
   ctx.fhClearManualVideoPause({ isTrusted: true, target: player });
   assert.equal(ctx.fhShouldAutoPlayVideo(player), true);
@@ -71,6 +72,7 @@ test('an expired play gesture cannot clear manual pause', () => {
   const player = fakePlayer();
   ctx.fhRecordVideoPauseIntent({ isTrusted: true, target: player });
   ctx.fhMarkManualVideoPause({ isTrusted: true, target: player });
+  player.paused = true;
   ctx.fhRecordVideoPlayIntent({ isTrusted: true, target: player });
   now = 2500;
   ctx.fhClearManualVideoPause({ isTrusted: true, target: player });
