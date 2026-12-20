@@ -11,9 +11,13 @@ insert into auth.users (
 on conflict (id) do nothing;
 
 insert into public.posts (id, author_id, body, visibility)
-values ('c3000000-0000-4000-8000-000000000093',
-        'a1000000-0000-4000-8000-000000000091',
-        'A note to share in Messenger', 'public')
+values
+  ('c3000000-0000-4000-8000-000000000093',
+   'a1000000-0000-4000-8000-000000000091',
+   'A note to share in Messenger', 'public'),
+  ('c3000000-0000-4000-8000-000000000095',
+   'a1000000-0000-4000-8000-000000000091',
+   'Private text that must never be copied into a shared preview', 'followers')
 on conflict (id) do nothing;
 
 insert into public.conversations (id, kind, created_by, created_at)
@@ -79,6 +83,43 @@ begin
   end;
 end;
 $$;
+
+
+-- A client must not smuggle followers-only post text into a conversation
+-- preview, because conversation membership is broader than post visibility.
+do $
+begin
+  begin
+    insert into public.messages (conversation_id, sender_id, body, shared_item)
+    values (
+      'd4000000-0000-4000-8000-000000000094',
+      auth.uid(),
+      'Shared a private post',
+      jsonb_build_object(
+        'type', 'note',
+        'id', 'c3000000-0000-4000-8000-000000000095',
+        'author', 'Account A',
+        'text', 'Private text that must never be copied into a shared preview'
+      )
+    );
+    raise exception 'A private post body was accepted in a Messenger preview';
+  exception when check_violation then null;
+  end;
+end;
+$;
+
+insert into public.messages (conversation_id, sender_id, body, shared_item)
+values (
+  'd4000000-0000-4000-8000-000000000094',
+  auth.uid(),
+  'Shared a private post',
+  jsonb_build_object(
+    'type', 'note',
+    'id', 'c3000000-0000-4000-8000-000000000095',
+    'author', 'Account A',
+    'text', 'A post was shared with you. Tap to open it in FaceHUB.'
+  )
+);
 
 -- Shared preview content is stored on the message and is visible only to
 -- members of the conversation through the existing messages RLS policies.
