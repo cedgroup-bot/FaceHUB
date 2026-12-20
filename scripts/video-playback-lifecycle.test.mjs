@@ -32,20 +32,23 @@ function fakePlayer(tagName = 'VIDEO') {
 test('a trusted native-controls pause blocks later observer autoplay', () => {
   const ctx = loadProductionPlaybackFunctions();
   const player = fakePlayer();
+  ctx.fhRecordVideoPauseIntent({ isTrusted: true, target: player });
   ctx.fhMarkManualVideoPause({ isTrusted: true, target: player });
   assert.equal(ctx.fhShouldAutoPlayVideo(player), false);
 });
 
-test('an untrusted programmatic pause does not become a manual pause', () => {
+test('a trusted programmatic pause without a user gesture does not become a manual pause', () => {
   const ctx = loadProductionPlaybackFunctions();
   const player = fakePlayer();
-  ctx.fhMarkManualVideoPause({ isTrusted: false, target: player });
+  // Browser-generated pause events are trusted even when caused by player.pause().
+  ctx.fhMarkManualVideoPause({ isTrusted: true, target: player });
   assert.equal(ctx.fhShouldAutoPlayVideo(player), true);
 });
 
 test('an explicit trusted play clears the manual-pause block', () => {
   const ctx = loadProductionPlaybackFunctions();
   const player = fakePlayer();
+  ctx.fhRecordVideoPauseIntent({ isTrusted: true, target: player });
   ctx.fhMarkManualVideoPause({ isTrusted: true, target: player });
   ctx.fhClearManualVideoPause({ isTrusted: true, target: player });
   assert.equal(ctx.fhShouldAutoPlayVideo(player), true);
