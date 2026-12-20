@@ -59,6 +59,27 @@ begin
 end;
 $$;
 
+-- Malformed previews must be rejected instead of passing a nullable CHECK.
+do $
+begin
+  begin
+    insert into public.messages (conversation_id, sender_id, body, shared_item)
+    values (
+      'd4000000-0000-4000-8000-000000000094',
+      auth.uid(),
+      'Invalid shared item',
+      jsonb_build_object(
+        'id', 'c3000000-0000-4000-8000-000000000093',
+        'author', 'Account B',
+        'text', 'Missing type must fail'
+      )
+    );
+    raise exception 'A shared item without a type was accepted';
+  exception when check_violation then null;
+  end;
+end;
+$;
+
 -- Shared preview content is stored on the message and is visible only to
 -- members of the conversation through the existing messages RLS policies.
 insert into public.messages (conversation_id, sender_id, body, shared_item)
