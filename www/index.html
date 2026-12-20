@@ -3917,33 +3917,54 @@
     }
 
     let faceHubFeedRefreshGeneration = 0;
+    let faceHubFeedRefreshPromise = null;
+    let faceHubFeedRefreshRequested = false;
     async function faceHubRefreshFeed() {
       const userId = window.FaceHUB.runtime.session?.user?.id;
       if (!userId) return;
-      const refreshGeneration = ++faceHubFeedRefreshGeneration;
-      const [posts, memories] = await Promise.all([
-        window.FaceHUB.api.loadFeed(),
-        typeof window.FaceHUB.api.loadMemories === 'function'
-          ? window.FaceHUB.api.loadMemories().catch(error => {
-              console.warn('[FaceHUB] Memories could not be loaded:', error.message || error);
-              return [];
-            })
-          : Promise.resolve([])
-      ]);
-      if (refreshGeneration !== faceHubFeedRefreshGeneration ||
-          window.FaceHUB.runtime.session?.user?.id !== userId) return;
-      state.posts = posts.map(post => ({ ...post, isOwn: post.authorId === userId }));
-      state.videos = state.posts.filter(post => !post.isPagePost && post.media?.type === 'video').map(post => ({
-        id: post.id, author: post.author, avatar: post.avatar, caption: post.text,
-        category: 'Lifestyle', url: post.media.url, authorId: post.authorId, likes: post.likes, liked: post.liked,
-        shares: post.shares, reposts: post.reposts, bookmarked: post.bookmarked,
-        followed: post.followed, comments: post.comments
-      }));
-      faceHubMemories = memories;
-      renderFeed();
-      renderStories();
-      renderVideos();
-      updateBadges();
+      // Realtime bursts and manual refreshes share one in-flight request. If
+      // another event arrives mid-load, perform one follow-up pass rather than
+      // launching overlapping queries that invalidate one another.
+      if (faceHubFeedRefreshPromise) {
+        faceHubFeedRefreshRequested = true;
+        return faceHubFeedRefreshPromise;
+      }
+      const refreshTask = (async () => {
+        do {
+          faceHubFeedRefreshRequested = false;
+          const refreshGeneration = ++faceHubFeedRefreshGeneration;
+          const [posts, memories] = await Promise.all([
+            window.FaceHUB.api.loadFeed(),
+            typeof window.FaceHUB.api.loadMemories === 'function'
+              ? window.FaceHUB.api.loadMemories().catch(error => {
+                  console.warn('[FaceHUB] Memories could not be loaded:', error.message || error);
+                  return [];
+                })
+              : Promise.resolve([])
+          ]);
+          if (refreshGeneration !== faceHubFeedRefreshGeneration ||
+              window.FaceHUB.runtime.session?.user?.id !== userId) return;
+          state.posts = posts.map(post => ({ ...post, isOwn: post.authorId === userId }));
+          state.videos = state.posts.filter(post => !post.isPagePost && post.media?.type === 'video').map(post => ({
+            id: post.id, author: post.author, avatar: post.avatar, caption: post.text,
+            category: 'Lifestyle', url: post.media.url, authorId: post.authorId, likes: post.likes, liked: post.liked,
+            shares: post.shares, reposts: post.reposts, bookmarked: post.bookmarked,
+            followed: post.followed, comments: post.comments
+          }));
+          faceHubMemories = memories;
+          renderFeed();
+          renderStories();
+          renderVideos();
+          updateBadges();
+        } while (faceHubFeedRefreshRequested &&
+                 window.FaceHUB.runtime.session?.user?.id === userId);
+      })();
+      faceHubFeedRefreshPromise = refreshTask;
+      try {
+        await refreshTask;
+      } finally {
+        if (faceHubFeedRefreshPromise === refreshTask) faceHubFeedRefreshPromise = null;
+      }
     }
 
     let faceHubActiveSessionId = undefined;
@@ -4024,16 +4045,9 @@
         if (!stillCurrent() || window.FaceHUB?.runtime?.session?.user?.id !== userId) return;
         await faceHubRefreshFeed();
       });
-      // The session passed here is already issued by Supabase Auth. The app
-      // module confirms restored sessions before calling this handler; login
-      // returns a fresh session directly. Do not perform a second getSession()
-      // read here: a transient storage/refresh failure must not turn a valid
-      // sign-in into a local logout.
-      try {
-        await window.FaceHUB.api.startMessengerPresence(userId);
-      } catch (presenceError) {
-        console.warn('[FaceHUB] Messenger presence is temporarily unavailable:', presenceError.message);
-      }
+      // The app module owns presence lifecycle synchronization for auth,
+      // foreground/background, and connectivity transitions. Do not start a
+      // second independent presence subscription from the UI session handler.
       const user = session.user;
 
       // A profile-table/RLS problem must not undo a valid Supabase login.
