@@ -1,4 +1,5 @@
 import { App } from '@capacitor/app';
+import { checkForUpdates, downloadAndInstallUpdate } from '../update-manager.js';
 import { showMessengerBubble, hideMessengerBubble } from './chat-bubbles.js';
 import { syncPushRegistration, unregisterCurrentPushDevice } from './push-notifications.js';
 import { watchIncomingCalls, stopWatchingIncomingCalls, startCall } from './calls.js';
@@ -35,6 +36,37 @@ window.FaceHUB = window.FaceHUB || {};
 window.FaceHUB.runtime = runtime;
 window.FaceHUB.api = { signUp, signIn, signOut: faceHubSignOut, confirmSession, watchFeedPosts, retryAuth: retryAuthBootstrap, sendPasswordReset, updatePassword, ensureProfile, getProfile, getUserFollowCounts, loadFeed, loadPostById, refreshMediaUrl, loadMemories, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadFriendsHubData, sendFriendRequest, respondFriendRequest, cancelFriendRequest, unfriendUser, blockFriendUser, unblockFriendUser, getFriendHubProfile, loadFriendProfilePosts, getProfileViewSettings, updateProfileViewSettings, getProfileViewHistory, clearProfileViewHistory, restoreFriendRequest, loadAffinity, addAffinityPoints, sendAffinityRequest, respondAffinityRequest, removeAffinitySlot, loadStories, loadStoryFriends, createStory, createTextStory, reactToStory, replyToStory, recordStoryView, archiveStory, loadStoryEngagement, loadStoryArchive, deleteStory, loadNotifications, watchNotifications, markNotificationsRead, createConversation, loadConversations, getConversation, getConversationCallTarget, markMessengerConversationRead, loadMessages, watchConversationMessages, loadCallHistory, watchConversationCalls, watchMessengerInbox, sendMessage, deleteMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, searchPublicPages, deletePage, deleteChannel, loadFollowedPages, loadPublicPageById, loadPagePostById, createPage, createPagePost, createPagePostRepost, deletePagePostRepost, createPostRepost, deletePostRepost, addPageAdmin, removePageAdmin, uploadPageBranding, updatePageSettings, setPagePostPinned, updatePagePost, deletePagePost, loadPagePostEngagement, setPagePostReaction, addPagePostComment, updatePagePostComment, deletePagePostComment, retryPageMediaCleanup, followPage, unfollowPage, loadChannelDashboard, listPublicChannels, joinPublicChannel, leaveChannel, createChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, updateChannelMessage, startMessengerPresence, stopMessengerPresence, supabase };
 window.FaceHUB.api.showMessengerBubble = showMessengerBubble;
+window.FaceHUB.api.checkForUpdates = checkForUpdates;
+window.FaceHUB.api.installUpdate = downloadAndInstallUpdate;
+
+let updatePromptOpen = false;
+window.addEventListener('facehub:update-available', async event => {
+  if (updatePromptOpen) return;
+  updatePromptOpen = true;
+  const release = event.detail?.release;
+  try {
+    if (!release) return;
+    const notes = release.releaseNotes.map(note => `• ${note}`).join('\\n');
+    const message = `${release.forceUpdate ? 'A required' : 'A new'} FaceHUB update is available (version ${release.versionName}).\\n\\n${notes}\\n\\nDownload and install now?`;
+    if (!window.confirm(message)) return;
+    const result = await downloadAndInstallUpdate(release);
+    if (result?.permissionRequired) {
+      window.alert('Allow FaceHUB to install unknown apps in Android settings, then check for updates again.');
+    }
+  } catch (error) {
+    console.error('[FaceHUB] Update installation failed:', error);
+    window.alert(`FaceHUB could not install this update: ${error.message || error}`);
+  } finally {
+    updatePromptOpen = false;
+  }
+});
+
+window.addEventListener('facehub:app-first-render', () => {
+  // The manifest verifier fails closed until the release public key is pinned.
+  checkForUpdates().catch(error => {
+    console.info('[FaceHUB] Update check unavailable:', error.message || error);
+  });
+}, { once: true });
 window.FaceHUB.api.hideMessengerBubble = hideMessengerBubble;
 
 
