@@ -115,6 +115,44 @@ export async function getProfile(userId) {
   return data;
 }
 
+// Realtime events are invalidation signals only. The Feed is reloaded through
+// loadFeed(), so the active user's RLS policies remain the authorization boundary.
+export function watchFeedPosts(userId, onChange) {
+  if (!userId || typeof onChange !== 'function') return () => {};
+  let active = true;
+  let timer = null;
+  const notify = () => {
+    if (!active) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(async () => {
+      timer = null;
+      if (!active) return;
+      try {
+        await onChange();
+      } catch (error) {
+        if (active) console.warn('[FaceHUB] Realtime Feed refresh failed:', error?.message || error);
+      }
+    }, 300);
+  };
+  const channel = supabase.channel('facehub:feed-posts:' + userId)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'posts' }, notify)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'post_media' }, notify)
+    .subscribe(status => {
+      if (status === 'SUBSCRIBED') notify();
+      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        console.warn('[FaceHUB] Feed Realtime channel status:', status);
+      }
+    });
+  return () => {
+    active = false;
+    if (timer) clearTimeout(timer);
+    timer = null;
+    supabase.removeChannel(channel).catch(error => {
+      console.warn('[FaceHUB] Could not close Feed Realtime channel:', error?.message || error);
+    });
+  };
+}
+
 export async function loadFeed({ limit = 30, before = null } = {}) {
   let query = supabase.from('posts')
     .select('id, author_id, body, visibility, created_at, post_media(id, storage_path, media_type, mime_type, position), post_reactions(user_id, reaction), bookmarks(user_id), comments(id)')
