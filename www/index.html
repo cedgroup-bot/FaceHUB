@@ -942,6 +942,9 @@
     }
     function pauseVideosWithin(container) {
       if (!container) return;
+      // pause() dispatches synchronously and the document listener clears
+      // fhActiveVideo, so preserve ownership before stopping any player.
+      const hadActivePlayer = !!fhActiveVideo && container.contains(fhActiveVideo);
       container.querySelectorAll('video, audio').forEach(player => {
         try {
           player.pause();
@@ -951,7 +954,17 @@
           player.load();
         } catch (error) { console.warn('[FaceHUB] Media cleanup failed:', error); }
       });
-      if (fhActiveVideo && container.contains(fhActiveVideo)) fhActiveVideo = null;
+      if (hadActivePlayer) {
+        fhActiveVideo = null;
+        videoMuted = true;
+        container.querySelectorAll('.fh-video-mute-icon').forEach(icon => {
+          icon.className = 'fh-video-mute-icon fa-solid fa-volume-xmark text-sm';
+        });
+        container.querySelectorAll('.fh-video-mute-btn').forEach(button => {
+          button.setAttribute('aria-label', 'Turn video sound on');
+          button.title = 'Turn sound on';
+        });
+      }
     }
 
     function pauseAllVideos() {
@@ -3644,6 +3657,7 @@
 
     // ---- CHANNEL VIEW (Telegram-style Admin) ----
     function renderChannelView() {
+      pauseVideosWithin(document.getElementById('menu-sub-channel'));
       const ch = state.channel;
       if (!ch.id) {
         document.getElementById('menu-sub-channel').innerHTML = `${subHeader('Channels')}<div class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-6 text-center space-y-3"><p class="font-bold text-sm">No Channels yet</p><p class="text-xs text-gray-500">Create your first Channel to broadcast updates and media.</p><button onclick="createAnotherChannel()" class="px-4 py-2 rounded-xl bg-fh-tg text-white text-xs font-bold">Create Channel</button></div>`;
