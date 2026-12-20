@@ -3560,9 +3560,13 @@
       }
     }
 
+    // Prevent an older, slower Realtime refresh from overwriting a newer
+    // Feed snapshot after bursts of post/media events or an account switch.
+    let faceHubFeedRefreshGeneration = 0;
     async function faceHubRefreshFeed() {
       const userId = window.FaceHUB.runtime.session?.user?.id;
       if (!userId) return;
+      const refreshGeneration = ++faceHubFeedRefreshGeneration;
       const [posts, memories] = await Promise.all([
         window.FaceHUB.api.loadFeed(),
         typeof window.FaceHUB.api.loadMemories === 'function'
@@ -3572,7 +3576,8 @@
             })
           : Promise.resolve([])
       ]);
-      if (window.FaceHUB.runtime.session?.user?.id !== userId) return;
+      if (refreshGeneration !== faceHubFeedRefreshGeneration ||
+          window.FaceHUB.runtime.session?.user?.id !== userId) return;
       state.posts = posts.map(post => ({ ...post, isOwn: post.authorId === userId }));
       state.videos = state.posts.filter(post => !post.isPagePost && post.media?.type === 'video').map(post => ({
         id: post.id, author: post.author, avatar: post.avatar, caption: post.text,
@@ -3618,6 +3623,8 @@
       // Invalidate any Page-post lookup started under the previous auth session.
       sharedPagePostRequest++;
       faceHubActiveSessionId = userId;
+      // Invalidate in-flight Feed reads from the account being replaced.
+      faceHubFeedRefreshGeneration++;
       const generation = ++faceHubSessionGeneration;
       Object.assign(state, createDefaultState());
       followedPages = [];
