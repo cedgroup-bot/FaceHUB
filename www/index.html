@@ -288,6 +288,17 @@
           <div class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm border border-gray-100 dark:border-fh-darkBorder space-y-2.5">
             <p class="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Storage &amp; App</p>
 
+            <div class="flex items-center gap-3 py-1">
+              <div class="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-900/30 text-fh-blue flex items-center justify-center shrink-0">
+                <i class="fa-solid fa-cloud-arrow-down"></i>
+              </div>
+              <div class="flex-1 min-w-0">
+                <p class="text-sm font-semibold">App updates</p>
+                <p id="facehub-update-status" class="text-[11px] text-gray-500 dark:text-gray-400">Check for the latest FaceHUB version</p>
+              </div>
+              <button id="facehub-update-check" onclick="checkFaceHubUpdatesFromMenu()" class="px-3 py-2 rounded-xl bg-blue-50 dark:bg-blue-900/20 text-fh-blue text-xs font-bold shrink-0">Check</button>
+            </div>
+
             <!-- Data Saver Toggle -->
             <div class="flex items-center justify-between py-1">
               <div class="flex items-center gap-2.5">
@@ -683,6 +694,31 @@
       btn.classList.toggle('dark:bg-gray-700', !dataSaverMode);
       knob.classList.toggle('translate-x-5', dataSaverMode);
       knob.classList.toggle('translate-x-0', !dataSaverMode);
+    }
+
+    async function checkFaceHubUpdatesFromMenu() {
+      const button = document.getElementById('facehub-update-check');
+      const status = document.getElementById('facehub-update-status');
+      if (!button || button.disabled) return;
+      button.disabled = true;
+      button.textContent = 'Checking…';
+      if (status) status.textContent = 'Checking the signed FaceHUB release manifest…';
+      try {
+        const api = window.FaceHUB?.api;
+        if (!api?.checkForUpdates) throw new Error('Update service is available only in the installed FaceHUB Android app.');
+        const result = await api.checkForUpdates();
+        if (!result.supported) throw new Error('Open this screen in the installed FaceHUB Android app to check for updates.');
+        if (status) status.textContent = result.updateAvailable
+          ? 'A verified update is available. Follow the installation prompt.'
+          : 'You are using the latest available version.';
+        showToast(result.updateAvailable ? 'FaceHUB update available' : 'FaceHUB is up to date');
+      } catch (error) {
+        if (status) status.textContent = error.message || 'Update check failed. Try again later.';
+        showToast(error.message || 'Could not check for updates');
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Check';
+      }
     }
 
     function toggleDataSaver() {
