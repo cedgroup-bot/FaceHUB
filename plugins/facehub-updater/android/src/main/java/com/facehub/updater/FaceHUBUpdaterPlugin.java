@@ -107,6 +107,23 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                 if (contentLength > 0 && contentLength != expectedSize) throw new Exception("APK size does not match release manifest");
                 File directory = new File(getContext().getCacheDir(), "facehub-updates");
                 if (!directory.exists() && !directory.mkdirs()) throw new Exception("Unable to create update cache");
+                File cached = new File(directory, "FaceHUB-" + versionCode + ".apk");
+                if (cached.isFile()) {
+                    try {
+                        verifyCachedApk(cached, versionCode, expectedSha256, expectedCertificate);
+                        verifiedApk = cached;
+                        JSObject cachedResult = new JSObject();
+                        cachedResult.put("verified", true);
+                        cachedResult.put("path", cached.getName());
+                        cachedResult.put("sizeBytes", cached.length());
+                        cachedResult.put("sha256", expectedSha256);
+                        cachedResult.put("versionCode", versionCode);
+                        call.resolve(cachedResult);
+                        return;
+                    } catch (Exception staleCache) {
+                        if (!cached.delete()) throw new Exception("Cached APK is invalid and could not be removed");
+                    }
+                }
                 temp = new File(directory, "FaceHUB-" + versionCode + ".apk.part");
                 MessageDigest digest = MessageDigest.getInstance("SHA-256");
                 long total = 0;
@@ -207,7 +224,9 @@ public class FaceHUBUpdaterPlugin extends Plugin {
             File apk = verifiedApk;
             if (apk != null && apk.exists()) apk.delete();
             verifiedApk = null;
-            call.resolve(new JSObject().put("installed", true));
+            JSObject result = new JSObject();
+            result.put("installed", true);
+            call.resolve(result);
         } else {
             // Keep the verified APK so the user can retry without downloading it again.
             call.reject("Installation was cancelled or did not complete. The verified APK has been kept for retry.");
