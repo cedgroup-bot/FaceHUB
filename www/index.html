@@ -2224,9 +2224,13 @@
     async function loadAndRenderStoryArchive(reset = false) {
       const target = document.getElementById('menu-sub-story-archive'), userId = window.FaceHUB?.runtime?.session?.user?.id;
       if (!userId) { storyArchiveRequest++; storyArchiveState = { userId:null,stories:[],cursor:null,hasMore:false,loading:false }; target.innerHTML = subHeader('Story Archive') + '<div class="p-5 text-center text-sm text-gray-500">Sign in to view your Story Archive.</div>'; return; }
-      if (storyArchiveState.loading) return;
-      if (reset || storyArchiveState.userId !== userId) storyArchiveState = { userId,stories:[],cursor:null,hasMore:false,loading:false };
-      else if (!storyArchiveState.hasMore) return;
+      if (reset || storyArchiveState.userId !== userId) {
+        // Invalidate an in-flight page before switching accounts or refreshing.
+        // Otherwise its stale completion can leave the new account stuck loading.
+        storyArchiveRequest++;
+        storyArchiveState = { userId,stories:[],cursor:null,hasMore:false,loading:false };
+      }
+      if (storyArchiveState.loading || (!storyArchiveState.hasMore && !reset && storyArchiveState.stories.length)) return;
       const request = ++storyArchiveRequest; storyArchiveState.loading = true;
       if (!storyArchiveState.stories.length) target.innerHTML = subHeader('Story Archive') + '<div class="p-5 text-center text-sm text-gray-500">Loading your archived Stories…</div>';
       else renderStoryArchiveCards();
