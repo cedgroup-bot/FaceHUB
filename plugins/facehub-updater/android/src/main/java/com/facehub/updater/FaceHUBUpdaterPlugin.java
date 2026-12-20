@@ -91,20 +91,6 @@ public class FaceHUBUpdaterPlugin extends Plugin {
             HttpURLConnection connection = null;
             File temp = null;
             try {
-                URL parsed = new URL(url);
-                connection = (HttpURLConnection) parsed.openConnection();
-                connection.setConnectTimeout(15000);
-                connection.setReadTimeout(30000);
-                connection.setInstanceFollowRedirects(false);
-                int status = connection.getResponseCode();
-                if (status != HttpURLConnection.HTTP_OK) throw new Exception("Download server returned HTTP " + status);
-                String contentType = connection.getContentType();
-                if (contentType != null && !contentType.toLowerCase().contains("application/vnd.android.package-archive") &&
-                    !contentType.toLowerCase().contains("application/octet-stream")) {
-                    throw new Exception("Unexpected APK content type");
-                }
-                long contentLength = connection.getContentLengthLong();
-                if (contentLength > 0 && contentLength != expectedSize) throw new Exception("APK size does not match release manifest");
                 File directory = new File(getContext().getCacheDir(), "facehub-updates");
                 if (!directory.exists() && !directory.mkdirs()) throw new Exception("Unable to create update cache");
                 File cached = new File(directory, "FaceHUB-" + versionCode + ".apk");
@@ -124,6 +110,20 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                         if (!cached.delete()) throw new Exception("Cached APK is invalid and could not be removed");
                     }
                 }
+                URL parsed = new URL(url);
+                connection = (HttpURLConnection) parsed.openConnection();
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(30000);
+                connection.setInstanceFollowRedirects(false);
+                int status = connection.getResponseCode();
+                if (status != HttpURLConnection.HTTP_OK) throw new Exception("Download server returned HTTP " + status);
+                String contentType = connection.getContentType();
+                if (contentType != null && !contentType.toLowerCase().contains("application/vnd.android.package-archive") &&
+                    !contentType.toLowerCase().contains("application/octet-stream")) {
+                    throw new Exception("Unexpected APK content type");
+                }
+                long contentLength = connection.getContentLengthLong();
+                if (contentLength > 0 && contentLength != expectedSize) throw new Exception("APK size does not match release manifest");
                 temp = new File(directory, "FaceHUB-" + versionCode + ".apk.part");
                 MessageDigest digest = MessageDigest.getInstance("SHA-256");
                 long total = 0;
