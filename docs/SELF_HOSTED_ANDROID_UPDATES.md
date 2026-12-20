@@ -77,12 +77,13 @@ Use a production-signed APK only. On the release machine, ensure Android SDK Bui
 - \`FACEHUB_SUPABASE_SERVICE_ROLE_KEY\` (keep private; never add to GitHub or the app)
 - \`FACEHUB_RELEASE_ADMIN_TOKEN\`
 - \`FACEHUB_RELEASE_PRIVATE_KEY_PKCS8_B64\` (load from your offline vault; do not paste into chat or CI)
+- \`FACEHUB_RELEASE_CERT_SHA256\` (the existing production APK certificate SHA-256 pin; fingerprint only)
 - \`FACEHUB_FORCE_UPDATE=true\` only when a genuinely mandatory security/compatibility update is needed.
 
 Then run:
 
 \`\`\`sh
-npm run publish:updates -- ./path/to/FaceHUB.apk 27 "Security fixes|Performance improvements"
+npm run publish:updates -- ./path/to/production-signed-FaceHUB.apk <last-supported-production-versionCode> "Security fixes|Performance improvements"
 \`\`\`
 
 The publisher reads package ID, version name/code, and signing-certificate digest from the APK itself; refuses to proceed unless the certificate matches `FACEHUB_RELEASE_CERT_SHA256`; calculates APK SHA-256 and size; uploads to a version-specific immutable Storage path; signs the manifest offline; then publishes the manifest through the token-protected Edge Function. If an immutable path already exists, it proceeds only when the existing object hashes to the exact same APK bytes.
