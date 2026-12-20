@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { createSignedMediaUrlMap, createRepostMedia } from './feed-media-signing.js';
+import { createSignedMediaUrlMap, createRepostMedia, resolveFeedMediaUrl } from './feed-media-signing.js';
 
 const config = window.FACEHUB_CONFIG || {};
 if (!config.supabaseUrl || !config.supabasePublishableKey) {
@@ -1409,13 +1409,11 @@ async function signedSocialMedia(path) {
 // Feed cards must remain renderable when a temporary URL cannot be minted.
 // Keep the Storage path on the card so the UI can retry under the current session.
 async function signedSocialMediaForFeed(path) {
-  if (!path) return null;
-  try {
-    return await signedSocialMedia(path);
-  } catch (error) {
-    console.warn('[FaceHUB] Feed media URL signing failed; preserving card for retry:', error.message || error);
-    return null;
-  }
+  return resolveFeedMediaUrl(
+    path,
+    signedSocialMedia,
+    error => console.warn('[FaceHUB] Feed media URL signing failed; preserving card for retry:', error.message || error)
+  );
 }
 
 // Re-mint short-lived URLs on demand; Storage RLS remains the access authority.
