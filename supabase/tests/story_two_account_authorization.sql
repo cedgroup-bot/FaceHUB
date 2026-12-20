@@ -69,7 +69,7 @@ declare
 begin
   insert into public.stories(id,user_id,media_path,media_type,visibility,text_content,background,created_at,expires_at,archived_at) values
     ('bbbb0000-0000-4000-8000-00000000000b','a1110000-0000-4000-8000-000000000001',null,'text','public','Pagination fixture','linear-gradient(135deg,#1877f2,#6d28d9)',page_cursor - interval '1 day',archive_cutoff + interval '1 day',now()),
-    ('ffff0000-0000-4000-8000-00000000000f','a1110000-0000-4000-8000-000000000001',null,'text','public','Pagination fixture','linear-gradient(135deg,#1877f2,#6d28d9)',page_cursor - interval '2 days',archive_cutoff - interval '1 second',null),
+    ('aaaa0000-0000-4000-8000-00000000000a','a1110000-0000-4000-8000-000000000001',null,'text','public','Pagination fixture','linear-gradient(135deg,#1877f2,#6d28d9)',page_cursor - interval '2 days',archive_cutoff - interval '1 second',null),
     ('dddd0000-0000-4000-8000-00000000000d','a1110000-0000-4000-8000-000000000001',null,'text','public','Pagination fixture','linear-gradient(135deg,#1877f2,#6d28d9)',page_cursor - interval '3 days',archive_cutoff + interval '1 day',null),
     ('eeee0000-0000-4000-8000-00000000000e','a1110000-0000-4000-8000-000000000001',null,'text','public','Pagination fixture','linear-gradient(135deg,#1877f2,#6d28d9)',page_cursor - interval '4 days',archive_cutoff + interval '1 day',now());
   select array_agg(id order by created_at desc,id desc) into found_ids
@@ -79,7 +79,7 @@ begin
     and (created_at < page_cursor or (created_at = page_cursor and id < cursor_id))
     and id in (
       'bbbb0000-0000-4000-8000-00000000000b',
-      'ffff0000-0000-4000-8000-00000000000f',
+      'aaaa0000-0000-4000-8000-00000000000a',
       'dddd0000-0000-4000-8000-00000000000d',
       'eeee0000-0000-4000-8000-00000000000e'
     );
