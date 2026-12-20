@@ -88,3 +88,16 @@ test('keeps repost card media recoverable when its signed URL is unavailable', a
   });
   assert.equal(createRepostMedia(null, signedUrls), null);
 });
+
+
+test('one repost media signing failure does not block other repost cards', async () => {
+  const { createRepostMedia } = await import('../www/src/feed-media-signing.js');
+  const failed = { media_type: 'image', storage_path: 'user-a/post-a/photo.jpg' };
+  const healthy = { media_type: 'video', storage_path: 'user-b/post-b/clip.mp4' };
+  const signedUrls = new Map([[failed.storage_path, null], [healthy.storage_path, 'signed-video']]);
+  const cards = [failed, healthy].map(item => createRepostMedia(item, signedUrls));
+  assert.deepEqual(cards, [
+    { type: 'image', url: null, storagePath: failed.storage_path },
+    { type: 'video', url: 'signed-video', storagePath: healthy.storage_path }
+  ]);
+});
