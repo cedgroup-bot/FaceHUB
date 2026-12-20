@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { createSignedMediaUrlMap } from './feed-media-signing.js';
 
 const config = window.FACEHUB_CONFIG || {};
 if (!config.supabaseUrl || !config.supabasePublishableKey) {
@@ -1394,18 +1395,12 @@ async function uploadSocialMedia(user, scope, parentId, file) {
 }
 
 async function signedSocialMediaBatch(paths) {
-  const uniquePaths = [...new Set((paths || []).filter(path => typeof path === 'string' && path.length > 0))];
-  if (!uniquePaths.length) return new Map();
-  const { data, error } = await supabase.storage.from('facehub-media').createSignedUrls(uniquePaths, 3600);
-  if (error) {
-    console.warn('[FaceHUB] Batched Feed media signing failed:', error.message || error);
-    return new Map(uniquePaths.map(path => [path, null]));
-  }
-  const urls = new Map();
-  for (const item of data || []) {
-    if (item?.path) urls.set(item.path, item.error ? null : (item.signedUrl || null));
-  }
-  return new Map(uniquePaths.map(path => [path, urls.get(path) || null]));
+  return createSignedMediaUrlMap(
+    paths,
+    (uniquePaths, expiresIn) =>
+      supabase.storage.from('facehub-media').createSignedUrls(uniquePaths, expiresIn),
+    error => console.warn('[FaceHUB] Batched Feed media signing failed:', error.message || error)
+  );
 }
 
 async function signedSocialMedia(path) {
