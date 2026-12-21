@@ -48,6 +48,15 @@ window.FaceHUB.updater = initializeFaceHUBUpdater();
 
 // Foreground Messenger events update the same native notification that the
 // Firebase service can create from data-only messages while the WebView sleeps.
+window.addEventListener('facehub:push-opened', event => {
+  const notification = event.detail || {};
+  const data = notification.data || {};
+  if (data.kind !== 'app_update') return;
+  window.FaceHUB.updater?.checkForUpdates({ force: true }).catch(error => {
+    console.warn('[FaceHUB] Could not open the available update:', error.message || error);
+  });
+});
+
 window.addEventListener('facehub:push-received', event => {
   const notification = event.detail || {};
   const data = notification.data || {};
