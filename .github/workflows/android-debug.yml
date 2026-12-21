@@ -2,17 +2,6 @@ name: FaceHUB Android APK
 
 on:
   workflow_dispatch:
-    inputs:
-      baseline_run_id:
-        description: 'Actions run containing the previous production-signed APK'
-        required: true
-        default: '50714280095'
-        type: string
-      baseline_artifact_name:
-        description: 'Previous production release artifact name'
-        required: true
-        default: 'FaceHUB-v1.0.30-release'
-        type: string
   push:
     branches: [main]
   pull_request:
@@ -537,10 +526,10 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true'
         uses: actions/download-artifact@v4
         with:
-          name: ${{ inputs.baseline_artifact_name }}
+          name: FaceHUB-v1.0.30-release
           path: ${{ runner.temp }}/facehub-baseline
           repository: ${{ github.repository }}
-          run-id: ${{ inputs.baseline_run_id }}
+          run-id: '50714280095'
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Install previous release and update in place on Android 8 (API 26)
         if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true'
