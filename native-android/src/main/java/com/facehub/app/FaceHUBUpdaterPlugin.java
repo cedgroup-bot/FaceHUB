@@ -176,8 +176,18 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                 if (candidateCode <= installedCode) {
                     throw new IllegalStateException("Downloaded APK is not newer than the installed FaceHUB version.");
                 }
-                if (target.exists() && !target.delete()) throw new IllegalStateException("Could not replace the previous update file.");
-                if (!temp.renameTo(target)) throw new IllegalStateException("Could not save the verified APK.");
+                File backup = new File(target.getParentFile(), APK_NAME + ".previous");
+                if (backup.exists() && !backup.delete()) {
+                    throw new IllegalStateException("Could not clear the previous update backup.");
+                }
+                if (target.exists() && !target.renameTo(backup)) {
+                    throw new IllegalStateException("Could not preserve the previous verified APK.");
+                }
+                if (!temp.renameTo(target)) {
+                    if (backup.exists()) backup.renameTo(target);
+                    throw new IllegalStateException("Could not save the newly verified APK; previous update was restored.");
+                }
+                if (backup.exists()) backup.delete();
                 JSObject out = new JSObject();
                 out.put("verified", true);
                 out.put("size", total);
