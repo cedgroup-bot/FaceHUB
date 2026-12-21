@@ -113,7 +113,10 @@ public class AdMobBannerPlugin extends Plugin {
                 if (nativeAdContainer != null) nativeAdContainer.setVisibility(View.GONE);
                 return;
             }
-            ensureNativeContainer();
+            if (!ensureNativeContainer()) {
+                Log.w(TAG, "Native feed ad skipped because the Capacitor WebView is unavailable.");
+                return;
+            }
             if (nativeAd != null) renderNativeAd();
             else if (initialized) loadNativeAd();
         });
@@ -133,13 +136,21 @@ public class AdMobBannerPlugin extends Plugin {
         call.resolve();
     }
 
-    private void ensureNativeContainer() {
-        if (nativeAdContainer != null) return;
-        FrameLayout root = getActivity().findViewById(android.R.id.content);
+    private boolean ensureNativeContainer() {
+        // Native Feed ads must work independently of whether the banner is shown.
+        // Refresh the WebView reference on every placement because banner cleanup
+        // and Activity recreation can invalidate the previous reference.
+        webView = getBridge() == null ? null : getBridge().getWebView();
+        if (webView == null) return false;
+        if (nativeAdContainer != null) return true;
+        View content = getActivity().findViewById(android.R.id.content);
+        if (!(content instanceof FrameLayout)) return false;
+        FrameLayout root = (FrameLayout) content;
         nativeAdContainer = new FrameLayout(getActivity());
         nativeAdContainer.setBackgroundColor(Color.WHITE);
         nativeAdContainer.setVisibility(View.INVISIBLE);
-        root.addView(nativeAdContainer);
+        root.addView(nativeAdContainer, new FrameLayout.LayoutParams(1, 1));
+        return true;
     }
 
     private void loadNativeAd() {
@@ -177,7 +188,7 @@ public class AdMobBannerPlugin extends Plugin {
     private void renderNativeAd() {
         if (nativeAd == null || nativeAdWidth <= 0 || nativeAdHeight <= 0) return;
         Activity activity = getActivity();
-        ensureNativeContainer();
+        if (!ensureNativeContainer()) return;
         // Scroll/resize callbacks can reposition the same placement many times.
         // Keep the registered view attached so GMA can track impressions/clicks
         // without repeatedly detaching and re-registering the same NativeAd.
@@ -328,11 +339,32 @@ public class AdMobBannerPlugin extends Plugin {
             adContainer = null;
         }
         reservedHeightPx = 0;
-        webView = null;
-        if (nativeAdContainer != null) { if (nativeAdContainer.getParent() instanceof ViewGroup) ((ViewGroup) nativeAdContainer.getParent()).removeView(nativeAdContainer); nativeAdContainer = null; }
-        if (nativeAd != null) { nativeAd.destroy(); nativeAd = null; }
+        // Banner visibility is independent from Feed/Video Feed native ads.
+        // Keep the WebView reference; native positioning refreshes it as needed.
+    }
+
+    private void destroyNativeFeedAd() {
+        nativeAdRequestGeneration++;
+        nativeAdLoading = false;
+        if (nativeAdContainer != null) {
+            if (nativeAdContainer.getParent() instanceof ViewGroup) {
+                ((ViewGroup) nativeAdContainer.getParent()).removeView(nativeAdContainer);
+            }
+            nativeAdContainer = null;
+        }
+        if (nativeAd != null) {
+            nativeAd.destroy();
+            nativeAd = null;
+        }
         renderedNativeAd = null;
         renderedNativeAdView = null;
         nativeAdWidth = nativeAdHeight = 0;
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        destroyBanner();
+        destroyNativeFeedAd();
+        super.handleOnDestroy();
     }
 }
