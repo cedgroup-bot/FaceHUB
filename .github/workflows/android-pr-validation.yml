@@ -159,14 +159,16 @@ jobs:
           // activity intent-filter Android can display the notification but
           // cannot reliably route its tap into the Capacitor activity.
           const updateAction = 'com.facehub.app.OPEN_APP_UPDATE';
-          if (!activity[0].includes('android:name="' + updateAction + '"')) {
+          const currentActivity = xml.match(/<activity\\b[^>]*android:name="[^"]*MainActivity"[^>]*>[\\s\\S]*?<\\/activity>/);
+          if (!currentActivity) throw new Error('MainActivity disappeared while adding the FCM update action.');
+          if (!currentActivity[0].includes('android:name="' + updateAction + '"')) {
             const updateFilter = [
               '            <intent-filter>',
               '                <action android:name="' + updateAction + '" />',
               '                <category android:name="android.intent.category.DEFAULT" />',
               '            </intent-filter>'
             ].join('\n');
-            xml = xml.replace(activity[0], activity[0].replace('</activity>', updateFilter + '\n        </activity>'));
+            xml = xml.replace(currentActivity[0], currentActivity[0].replace('</activity>', updateFilter + '\n        </activity>'));
             fs.writeFileSync(file, xml);
           }
           console.log('Verified FaceHUB deep links and FCM update-notification tap action.');
