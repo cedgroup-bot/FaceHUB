@@ -369,6 +369,41 @@ jobs:
           NODE
           echo "Installed and registered the native Messenger bubble bridge."
 
+      - name: Install native AdMob banner integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAVA_DIR="android/app/src/main/java/com/facehub/app"
+          mkdir -p "$JAVA_DIR"
+          cp native-android/src/main/java/com/facehub/app/AdMobBannerPlugin.java "$JAVA_DIR/AdMobBannerPlugin.java"
+          APP_GRADLE="android/app/build.gradle"
+          if ! grep -q "ads-mobile-sdk" "$APP_GRADLE"; then
+            cat >> "$APP_GRADLE" <<'GRADLE'
+
+          dependencies {
+              implementation 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0'
+          }
+          GRADLE
+          fi
+          node <<'NODE'
+          const fs = require('fs');
+          const manifest = 'android/app/src/main/AndroidManifest.xml';
+          let xml = fs.readFileSync(manifest, 'utf8');
+          if (!xml.includes('com.google.android.libraries.ads.mobile.sdk.APPLICATION_ID')) {
+            const meta = '        <meta-data android:name="com.google.android.libraries.ads.mobile.sdk.APPLICATION_ID" android:value="ca-app-pub-4497851143738030~3873215568" />';
+            xml = xml.replace('</application>', meta + '\n    </application>');
+          }
+          fs.writeFileSync(manifest, xml);
+          const main = 'android/app/src/main/java/com/facehub/app/MainActivity.java';
+          let source = fs.readFileSync(main, 'utf8');
+          if (!source.includes('registerPlugin(AdMobBannerPlugin.class)')) {
+            source = source.replace('registerPlugin(ChatBubblePlugin.class);',
+              'registerPlugin(ChatBubblePlugin.class);\n                  registerPlugin(AdMobBannerPlugin.class);');
+          }
+          fs.writeFileSync(main, source);
+          console.log('Installed GMA Next-Gen SDK, AdMob app ID, and native banner plugin.');
+          NODE
+
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace
