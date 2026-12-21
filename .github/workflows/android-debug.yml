@@ -385,6 +385,17 @@ jobs:
           }
           GRADLE
           fi
+
+          if ! grep -q "buildConfig true" "$APP_GRADLE"; then
+            cat >> "$APP_GRADLE" <<'GRADLE'
+
+          android {
+              buildFeatures {
+                  buildConfig true
+              }
+          }
+          GRADLE
+          fi
           node <<'NODE'
           const fs = require('fs');
           const main = 'android/app/src/main/java/com/facehub/app/MainActivity.java';
