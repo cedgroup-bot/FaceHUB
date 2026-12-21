@@ -119,7 +119,7 @@ for (const permission of [
     throw new Error('Android build workflow is missing required call permission: ' + permission);
   }
 }
-if (!/new MainActivity extends BridgeActivity/.test(androidWorkflow)) {
+if (!/class MainActivity extends BridgeActivity/.test(androidWorkflow)) {
   throw new Error('Generated Android host must retain Capacitor BridgeActivity permission handling');
 }
 
