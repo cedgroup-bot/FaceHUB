@@ -71,7 +71,8 @@ const realtimeLifecycle = [
   ['terminal statuses trigger channel recreation', /CHANNEL_ERROR[\s\S]*TIMED_OUT[\s\S]*CLOSED[\s\S]*scheduleRetry/],
   ['retry delay is bounded exponential backoff', /Math\.min\(30000,\s*1000\s*\*\s*\(2\s*\*\*\s*retryAttempt\)\)/],
   ['backoff resets only after a stable subscription', /stableTimer\s*=\s*setTimer\([\s\S]*?30000[\s\S]*?retryAttempt\s*=\s*0/],
-  ['teardown clears timers and removes the channel', /clearStableTimer\(\)[\s\S]*?removeChannel\(current\)/]
+  ['teardown clears timers and removes the channel', /clearStableTimer\(\)[\s\S]*?removeChannel\(current\)/],
+  ['call history uses the resilient channel controller', /export function watchConversationCalls\([\s\S]*?createResilientRealtimeChannel\(/]
 ];
 for (const [label, pattern] of realtimeLifecycle) {
   if (!pattern.test(realtime)) throw new Error('Missing Messenger Realtime lifecycle behavior: ' + label);
