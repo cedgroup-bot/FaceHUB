@@ -14,6 +14,10 @@ export const supabase = createClient(config.supabaseUrl, config.supabasePublisha
   auth: { storage: window.localStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
 
+// Never request the server-managed Firebase identity column from the client.
+// Column-level grants in the matching migration enforce this boundary in Postgres.
+const PROFILE_COLUMNS = 'id, display_name, username, bio, avatar_url, cover_url, location, website, work, education, hometown, relationship, status_note, created_at, updated_at';
+
 // Profile data decorates social records; it must not control whether durable
 // posts, Stories, comments, messages, or notifications are displayed.
 async function loadOptionalProfiles(ids, context, columns = 'id, display_name, avatar_url') {
@@ -120,14 +124,14 @@ export async function ensureProfile(user, fallbackName = '') {
   const displayName = fallbackName || user.user_metadata?.display_name || user.email?.split('@')[0] || 'FaceHUB member';
   const { data, error } = await supabase.from('profiles').insert({
     id: user.id, display_name: displayName
-  }).select().single();
+  }).select(PROFILE_COLUMNS).single();
   if (error) throw error;
   return data;
 }
 
 export async function getProfile(userId) {
   const { data, error } = await supabase.from('profiles')
-    .select('id, display_name, username, bio, avatar_url, cover_url, location, website, work, education, hometown, relationship, status_note, created_at')
+    .select(PROFILE_COLUMNS)
     .eq('id', userId).maybeSingle();
   if (error) throw error;
   return data;
@@ -1603,7 +1607,7 @@ export async function updateProfile(fields) {
   const allowed = ['display_name','username','bio','avatar_url','cover_url','location','website','work','education','hometown','relationship','status_note'];
   const patch = Object.fromEntries(Object.entries(fields).filter(([key]) => allowed.includes(key)));
   const { data, error } = await supabase.from('profiles').update(patch)
-    .eq('id', user.id).select().single();
+    .eq('id', user.id).select(PROFILE_COLUMNS).single();
   if (error) throw error;
   return data;
 }
