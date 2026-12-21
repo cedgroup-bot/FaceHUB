@@ -535,6 +535,9 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true'
         uses: reactivecircus/android-emulator-runner@v2
         env:
+          # Match the API 24/25 validation jobs: permit the emulator runner's TCG software-acceleration fallback.
+          ANDROID_I_WANT_MY_TCG: 'yes'
+        env:
           FACEHUB_BASELINE_APK: ${{ runner.temp }}/facehub-baseline/app-release.apk
           FACEHUB_UPDATE_APK: ${{ github.workspace }}/android/app/build/outputs/apk/release/app-release.apk
           FACEHUB_EXPECTED_VERSION: ${{ steps.app_version.outputs.name }}
