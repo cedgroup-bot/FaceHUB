@@ -66,6 +66,15 @@ async function installListeners() {
   }
 }
 
+// Install action listeners before authentication/session restoration. A user
+// tapping an update notification must not have to wait for Supabase to confirm
+// the account before the native action event has a JavaScript listener.
+export async function initializePushListeners() {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return false;
+  await installListeners();
+  return true;
+}
+
 export async function syncPushRegistration(userId) {
   if (!Capacitor.isNativePlatform()) return false;
   // This sender currently uses the FCM HTTP v1 API. The stock Capacitor iOS
