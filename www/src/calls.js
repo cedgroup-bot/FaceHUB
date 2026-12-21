@@ -235,28 +235,34 @@ async function attachSignalListener() {
         fail(error);
       });
     }),
-    onSubscribed: () => {
+    onSubscribed: async () => {
       // Replay durable signals after every reconnect; handledSignalIds prevents
       // duplicate SDP transitions when an event was also delivered live.
-      (async () => {
-        try {
+      try {
+        if (active?.id !== callId) return;
+        const { data: existing, error } = await supabase.from('call_signals')
+          .select('*').eq('call_id', callId).order('id', { ascending: true });
+        if (error) throw error;
+        for (const signal of existing || []) {
           if (active?.id !== callId) return;
-          const { data: existing, error } = await supabase.from('call_signals')
-            .select('*').eq('call_id', callId).order('id', { ascending: true });
-          if (error) throw error;
-          for (const signal of existing || []) {
-            if (active?.id !== callId) return;
-            await handleSignal(signal);
-          }
-          if (!firstSubscriptionSettled) {
-            firstSubscriptionSettled = true;
-            if (timeout) clearTimeout(timeout);
-            resolveFirst();
-          }
-        } catch (error) {
-          fail(error);
+          await handleSignal(signal);
         }
-      })();
+        if (!firstSubscriptionSettled) {
+          firstSubscriptionSettled = true;
+          if (timeout) clearTimeout(timeout);
+          resolveFirst();
+        }
+      } catch (error) {
+        // Initial setup must reject the call-start promise. On later reconnects,
+        // propagate the failure to the shared channel controller so it retries
+        // instead of terminating an otherwise active call.
+        if (!firstSubscriptionSettled) {
+          firstSubscriptionSettled = true;
+          if (timeout) clearTimeout(timeout);
+          rejectFirst(error);
+        }
+        throw error;
+      }
     },
     onStatusError: status => console.warn('[FaceHUB] Call signaling channel status:', status)
   });
