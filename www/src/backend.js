@@ -2473,57 +2473,59 @@ export async function deletePagePostComment(commentId) {
 let messengerPresenceChannel = null;
 let messengerPresenceUserId = null;
 let messengerPresenceGeneration = 0;
+let stopMessengerPresenceRealtime = null;
 
 export async function stopMessengerPresence() {
   messengerPresenceGeneration++;
-  const channel = messengerPresenceChannel;
+  const stop = stopMessengerPresenceRealtime;
+  stopMessengerPresenceRealtime = null;
   messengerPresenceChannel = null;
   messengerPresenceUserId = null;
   window.dispatchEvent(new CustomEvent('facehub:messenger-presence', { detail: [] }));
-  if (channel) await supabase.removeChannel(channel);
+  if (stop) stop();
 }
 
 export async function startMessengerPresence(userId) {
   if (!userId) return stopMessengerPresence();
-  if (messengerPresenceChannel && messengerPresenceUserId === userId) return;
+  if (stopMessengerPresenceRealtime && messengerPresenceUserId === userId) return;
 
-  // Claim the generation before awaiting channel cleanup. Concurrent lifecycle
-  // events can otherwise create duplicate Presence channels for one account.
+  // Invalidate older account/channel callbacks before awaiting their teardown.
   const generation = ++messengerPresenceGeneration;
-  const previousChannel = messengerPresenceChannel;
+  const previousStop = stopMessengerPresenceRealtime;
+  stopMessengerPresenceRealtime = null;
   messengerPresenceChannel = null;
   messengerPresenceUserId = null;
   window.dispatchEvent(new CustomEvent('facehub:messenger-presence', { detail: [] }));
-  if (previousChannel) await supabase.removeChannel(previousChannel);
+  if (previousStop) previousStop();
   if (generation !== messengerPresenceGeneration) return;
 
   messengerPresenceUserId = userId;
-  const channel = supabase.channel('facehub:messenger:presence', {
-    config: { private: true, presence: { key: userId } }
-  });
-  messengerPresenceChannel = channel;
   let snapshotGeneration = 0;
+  const isCurrent = channel => generation === messengerPresenceGeneration &&
+    messengerPresenceChannel === channel && messengerPresenceUserId === userId;
 
-  const publishOnlinePeople = async () => {
+  const publishOnlinePeople = async channel => {
     const snapshot = ++snapshotGeneration;
-    if (generation !== messengerPresenceGeneration || messengerPresenceChannel !== channel) return;
+    if (!isCurrent(channel)) return;
     const presence = channel.presenceState();
     const ids = [...new Set(Object.values(presence).flat()
-      .map(entry => entry?.user_id).filter(id => typeof id === 'string' && id !== userId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)))];
+      .map(entry => entry?.user_id).filter(id => typeof id === 'string' && id !== userId &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)))];
     if (!ids.length) {
-      if (generation !== messengerPresenceGeneration || messengerPresenceChannel !== channel || snapshot !== snapshotGeneration) return;
-      window.dispatchEvent(new CustomEvent('facehub:messenger-presence', { detail: [] }));
+      if (isCurrent(channel) && snapshot === snapshotGeneration) {
+        window.dispatchEvent(new CustomEvent('facehub:messenger-presence', { detail: [] }));
+      }
       return;
     }
     // Presence payloads are untrusted. Resolve identity, name and avatar from
-    // the profiles table rather than displaying client-supplied profile data.
+    // profiles rather than displaying client-supplied profile data.
     const { data, error } = await supabase.from('profiles')
       .select('id, display_name, avatar_url').in('id', ids).order('display_name', { ascending: true });
     if (error) {
       console.warn('[FaceHUB] Could not resolve online Messenger profiles:', error.message);
       return;
     }
-    if (generation !== messengerPresenceGeneration || messengerPresenceChannel !== channel || snapshot !== snapshotGeneration) return;
+    if (!isCurrent(channel) || snapshot !== snapshotGeneration) return;
     window.dispatchEvent(new CustomEvent('facehub:messenger-presence', {
       detail: (data || []).map(profile => ({
         id: profile.id, name: profile.display_name || 'FaceHUB member',
@@ -2532,21 +2534,32 @@ export async function startMessengerPresence(userId) {
     }));
   };
 
-  channel.on('presence', { event: 'sync' }, () => { publishOnlinePeople().catch(console.error); });
-  channel.on('presence', { event: 'join' }, () => { publishOnlinePeople().catch(console.error); });
-  channel.on('presence', { event: 'leave' }, () => { publishOnlinePeople().catch(console.error); });
-  channel.subscribe(async status => {
-    if (generation !== messengerPresenceGeneration || messengerPresenceChannel !== channel) return;
-    if (status === 'SUBSCRIBED') {
+  stopMessengerPresenceRealtime = createResilientRealtimeChannel({
+    supabase,
+    channelName: 'facehub:messenger:presence',
+    channelOptions: { config: { private: true, presence: { key: userId } } },
+    configure: channel => {
+      channel.on('presence', { event: 'sync' }, () => { publishOnlinePeople(channel).catch(console.error); });
+      channel.on('presence', { event: 'join' }, () => { publishOnlinePeople(channel).catch(console.error); });
+      channel.on('presence', { event: 'leave' }, () => { publishOnlinePeople(channel).catch(console.error); });
+    },
+    onChannel: channel => {
+      if (generation === messengerPresenceGeneration) messengerPresenceChannel = channel;
+    },
+    onSubscribed: async () => {
+      const channel = messengerPresenceChannel;
+      if (!channel || !isCurrent(channel)) return;
       const trackStatus = await channel.track({ user_id: userId, online_at: new Date().toISOString() });
-      if (trackStatus !== 'ok') console.warn('[FaceHUB] Messenger presence tracking returned:', trackStatus);
-      await publishOnlinePeople();
-    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+      if (!isCurrent(channel)) return;
+      if (trackStatus !== 'ok') {
+        console.warn('[FaceHUB] Messenger presence tracking returned:', trackStatus);
+      }
+      await publishOnlinePeople(channel);
+    },
+    onStatusError: status => {
+      if (generation !== messengerPresenceGeneration) return;
       console.warn('[FaceHUB] Messenger presence channel status:', status);
-      // Clear stale online indicators and release the failed channel.
-      stopMessengerPresence().catch(error => {
-        console.warn('[FaceHUB] Failed presence channel cleanup:', error.message || error);
-      });
+      window.dispatchEvent(new CustomEvent('facehub:messenger-presence', { detail: [] }));
     }
   });
 }
