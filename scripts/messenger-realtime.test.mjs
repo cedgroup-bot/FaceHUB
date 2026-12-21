@@ -84,3 +84,44 @@ test('resets backoff only after a stable subscription and ignores stale callback
   second.callback('SUBSCRIBED');
   assert.equal(h.channels.length, count);
 });
+
+
+test('coalesces repeated terminal statuses into one retry and removes failed channel once', async () => {
+  const h = harness();
+  const stop = createResilientRealtimeChannel({
+    supabase: h.supabase, channelName: 'messenger:coalesce',
+    configure: () => {}, setTimer: h.setTimer, clearTimer: h.clearTimer,
+    logger: { warn() {} }
+  });
+  const failed = h.channels[0];
+  failed.callback('CHANNEL_ERROR');
+  const retry = h.timers.at(-1);
+  failed.callback('TIMED_OUT');
+  failed.callback('CLOSED');
+  assert.equal(h.timers.filter(timer => !timer.cleared).length, 1);
+  await fire(retry);
+  assert.deepEqual(h.removed, [failed]);
+  assert.equal(h.channels.length, 2);
+  stop();
+});
+
+test('retries when channel configuration throws and teardown prevents another connection', async () => {
+  const h = harness();
+  let configureCalls = 0;
+  const stop = createResilientRealtimeChannel({
+    supabase: h.supabase, channelName: 'messenger:configure-error',
+    configure: () => {
+      configureCalls++;
+      if (configureCalls === 1) throw new Error('configuration failed');
+    },
+    setTimer: h.setTimer, clearTimer: h.clearTimer, logger: { warn() {} }
+  });
+  assert.equal(h.channels.length, 1);
+  const retry = h.timers.at(-1);
+  assert.equal(retry.delay, 1000);
+  stop();
+  await fire(retry);
+  assert.equal(configureCalls, 1);
+  assert.equal(h.channels.length, 1);
+  assert.deepEqual(h.removed, []);
+});
