@@ -70,7 +70,7 @@ for (const [label, pattern] of cloudRecovery) {
 const realtimeLifecycle = [
   ['terminal statuses trigger channel recreation', /CHANNEL_ERROR[\s\S]*TIMED_OUT[\s\S]*CLOSED[\s\S]*scheduleRetry/],
   ['retry delay is bounded exponential backoff', /Math\.min\(30000,\s*1000\s*\*\s*\(2\s*\*\*\s*retryAttempt\)\)/],
-  ['backoff resets only after a stable subscription', /stableTimer\s*=\s*setTimer\([\s\S]*?30000[\s\S]*?retryAttempt\s*=\s*0/],
+  ['backoff resets only after a stable subscription', /stableTimer\s*=\s*setTimer\([\s\S]*?retryAttempt\s*=\s*0[\s\S]*?30000/],
   ['teardown clears timers and removes the channel', /clearStableTimer\(\)[\s\S]*?removeChannel\(current\)/],
 ];
 for (const [label, pattern] of realtimeLifecycle) {
