@@ -20,6 +20,8 @@ function compareVersions(a, b) {
 let updatePanel;
 let updatePanelMessage;
 let updatePanelAction;
+let activeUpdateKey = null;
+let dismissedUpdateKey = null;
 let savedUpdateAvailable = false;
 
 function ensureUpdatePanel() {
@@ -54,17 +56,23 @@ function ensureUpdatePanel() {
     marginLeft: '8px', border: '0', background: 'transparent',
     color: '#354052', padding: '10px', fontSize: '14px'
   });
-  dismiss.addEventListener('click', () => { updatePanel.style.display = 'none'; });
+  dismiss.addEventListener('click', () => {
+    dismissedUpdateKey = activeUpdateKey;
+    updatePanel.style.display = 'none';
+  });
   updatePanel.append(heading, updatePanelMessage, updatePanelAction, dismiss);
   document.body.appendChild(updatePanel);
 }
 
-function showUpdatePanel(message, actionLabel, action) {
+function showUpdatePanel(message, actionLabel, action, key = 'update') {
+  activeUpdateKey = key;
+  if (dismissedUpdateKey === key) return;
   ensureUpdatePanel();
   if (!updatePanel) return;
   updatePanelMessage.textContent = message;
   updatePanelAction.textContent = actionLabel;
   updatePanelAction.onclick = async () => {
+    dismissedUpdateKey = null;
     updatePanelAction.disabled = true;
     try {
       await action();
@@ -119,10 +127,10 @@ export async function checkForUpdates({ force = false } = {}) {
     const result = { available, currentVersion, latestVersion: release.version,
       releaseUrl: release.releaseUrl, tag: release.tag };
     if (pendingIsCurrentOrNewer) {
-      showUpdatePanel(`FaceHUB ${installed.pendingVersionName} is already downloaded and verified. Retry installation without downloading again.`, 'Retry install', retryUpdateInstall);
+      showUpdatePanel(`FaceHUB ${installed.pendingVersionName} is already downloaded and verified. Retry installation without downloading again.`, 'Retry install', retryUpdateInstall, `pending:${installed.pendingVersionName}`);
     } else if (available) {
       window.dispatchEvent(new CustomEvent('facehub:update-available', { detail: result }));
-      showUpdatePanel(`A newer version (${release.version}) is available. Download and verify it before installation.`, 'Download update', downloadUpdate);
+      showUpdatePanel(`A newer version (${release.version}) is available. Download and verify it before installation.`, 'Download update', downloadUpdate, `release:${release.tag}`);
     } else if (force) {
       window.dispatchEvent(new CustomEvent('facehub:update-current', { detail: result }));
     }
@@ -138,7 +146,7 @@ export async function downloadUpdate() {
     throw new Error('No newer stable FaceHUB release is available.');
   }
   const result = await NativeUpdater.downloadAndVerify({ url: release.apkUrl, sha256: release.sha256 });
-  showUpdatePanel(`FaceHUB ${release.version} is downloaded and checksum-verified. Android will ask you to confirm installation.`, 'Install update', installDownloadedUpdate);
+  showUpdatePanel(`FaceHUB ${release.version} is downloaded and checksum-verified. Android will ask you to confirm installation.`, 'Install update', installDownloadedUpdate, `pending:${release.version}`);
   window.dispatchEvent(new CustomEvent('facehub:update-downloaded', {
     detail: { version: release.version, ...result }
   }));
@@ -150,8 +158,10 @@ export async function installDownloadedUpdate() {
   if (!status.downloaded) throw new Error('No verified update is saved. Download the update first.');
   const result = await NativeUpdater.install();
   if (result?.permissionRequired) {
-    showUpdatePanel('Allow FaceHUB to install unknown apps in Android settings, then return here and retry. The verified APK is kept.', 'Retry install', retryUpdateInstall);
+    showUpdatePanel('Allow FaceHUB to install unknown apps in Android settings, then return here and retry. The verified APK is kept.', 'Retry install', retryUpdateInstall, `pending:${status.pendingVersionName || 'saved'}`);
     window.dispatchEvent(new CustomEvent('facehub:update-install-permission-required'));
+  } else if (result?.installerLaunched) {
+    showUpdatePanel('Android installer opened. If you cancel or installation fails, return and retry. The verified APK is retained.', 'Retry install', retryUpdateInstall, `pending:${status.pendingVersionName || 'saved'}`);
   }
   return result;
 }
