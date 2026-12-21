@@ -3,11 +3,13 @@ import { SignJWT, importPKCS8 } from "npm:jose@5.9.6";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-facehub-hook-secret" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+const PAGE_SIZE = 500;
+const SEND_CONCURRENCY = 25;
+const REQUEST_TIMEOUT_MS = 15_000;
 
 Deno.serve(async req => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-
   try {
     const url = Deno.env.get("SUPABASE_URL");
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -15,11 +17,10 @@ Deno.serve(async req => {
     const service = createClient(url, serviceKey, { auth: { persistSession: false } });
     const expectedSecret = Deno.env.get("FACEHUB_PUSH_WEBHOOK_SECRET") || "";
     const providedSecret = req.headers.get("x-facehub-hook-secret") || "";
-    const expectedBytes = new TextEncoder().encode(expectedSecret);
-    const providedBytes = new TextEncoder().encode(providedSecret);
-    let mismatch = expectedBytes.length ^ providedBytes.length;
-    const compareLength = Math.max(expectedBytes.length, providedBytes.length);
-    for (let i = 0; i < compareLength; i++) mismatch |= (expectedBytes[i] || 0) ^ (providedBytes[i] || 0);
+    const a = new TextEncoder().encode(expectedSecret);
+    const b = new TextEncoder().encode(providedSecret);
+    let mismatch = a.length ^ b.length;
+    for (let i = 0; i < Math.max(a.length, b.length); i++) mismatch |= (a[i] || 0) ^ (b[i] || 0);
     if (!expectedSecret || mismatch !== 0) return json({ error: "Unauthorized webhook" }, 401);
 
     const payload = await req.json().catch(() => null);
@@ -29,49 +30,65 @@ Deno.serve(async req => {
       return json({ error: "A valid FaceHUB version and official release URL are required" }, 400);
     }
 
-    const { data: devices, error } = await service.from("push_devices").select("token").eq("platform", "android");
-    if (error) return json({ error: "Could not load registered Android devices" }, 500);
-    if (!devices?.length) return json({ sent: 0, failed: 0, reason: "No registered Android devices" });
+    const tokens: string[] = [];
+    for (let offset = 0; ; offset += PAGE_SIZE) {
+      const { data, error } = await service.from("push_devices").select("token").eq("platform", "android").range(offset, offset + PAGE_SIZE - 1);
+      if (error) return json({ error: "Could not load registered Android devices" }, 500);
+      for (const item of data || []) if (typeof item.token === "string" && item.token) tokens.push(item.token);
+      if (!data || data.length < PAGE_SIZE) break;
+    }
+    const uniqueTokens = [...new Set(tokens)];
+    if (!uniqueTokens.length) return json({ sent: 0, failed: 0, reason: "No registered Android devices" });
 
     const rawAccount = Deno.env.get("FCM_SERVICE_ACCOUNT_JSON");
     if (!rawAccount) return json({ error: "FCM service account is not configured" }, 503);
-    const account = JSON.parse(rawAccount);
+    let account: { project_id?: string; client_email?: string; private_key?: string };
+    try { account = JSON.parse(rawAccount); } catch { return json({ error: "FCM service account JSON is invalid" }, 503); }
     if (!account.project_id || !account.client_email || !account.private_key) return json({ error: "FCM service account is incomplete" }, 503);
-    const key = await importPKCS8(account.private_key, "RS256");
+    let key;
+    try { key = await importPKCS8(account.private_key, "RS256"); } catch { return json({ error: "FCM service account private key is invalid" }, 503); }
     const assertion = await new SignJWT({ scope: "https://www.googleapis.com/auth/firebase.messaging" })
       .setProtectedHeader({ alg: "RS256", typ: "JWT" }).setIssuer(account.client_email)
       .setAudience("https://oauth2.googleapis.com/token").setIssuedAt().setExpirationTime("1h").sign(key);
     const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion })
+      body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     });
     if (!tokenResponse.ok) return json({ error: "Could not authenticate with Firebase Cloud Messaging" }, 502);
     const { access_token: accessToken } = await tokenResponse.json();
     if (typeof accessToken !== "string" || !accessToken) return json({ error: "FCM access token was missing" }, 502);
 
-    const results = await Promise.all(devices.map(async device => {
-      try {
-        const response = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ message: {
-            token: device.token,
-            notification: { title: "FaceHUB update available", body: `FaceHUB ${version} is ready. Tap to view and install the update.` },
-            data: { kind: "app_update", version, release_url: releaseUrl },
-            android: { priority: "high", notification: { channel_id: "facehub_notifications", click_action: "com.facehub.app.OPEN_APP_UPDATE" } }
-          } })
-        });
-        const responseBody = await response.json().catch(() => ({}));
-        const unregistered = (responseBody?.error?.details || []).some((item: any) => item?.errorCode === "UNREGISTERED");
-        return { ok: response.ok, token: device.token, unregistered };
-      } catch {
-        return { ok: false, token: device.token, unregistered: false };
-      }
-    }));
-    const invalid = results.filter(item => item.unregistered).map(item => item.token);
-    if (invalid.length) await service.from("push_devices").delete().in("token", invalid);
-    const failed = results.filter(item => !item.ok).length;
-    return json({ sent: results.length - failed, failed });
+    let sent = 0, failed = 0;
+    const invalid: string[] = [];
+    for (let offset = 0; offset < uniqueTokens.length; offset += SEND_CONCURRENCY) {
+      const batch = uniqueTokens.slice(offset, offset + SEND_CONCURRENCY);
+      const results = await Promise.all(batch.map(async deviceToken => {
+        try {
+          const response = await fetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.project_id!)}/messages:send`, {
+            method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ message: {
+              token: deviceToken,
+              notification: { title: "FaceHUB update available", body: `FaceHUB ${version} is ready. Tap to view and install the update.` },
+              data: { kind: "app_update", version, release_url: releaseUrl },
+              android: { priority: "high", notification: { channel_id: "facehub_notifications", click_action: "com.facehub.app.OPEN_APP_UPDATE" } }
+            } }),
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+          });
+          const body = await response.json().catch(() => ({}));
+          const unregistered = (body?.error?.details || []).some((detail: any) => detail?.errorCode === "UNREGISTERED");
+          return { ok: response.ok, token: deviceToken, unregistered };
+        } catch { return { ok: false, token: deviceToken, unregistered: false }; }
+      }));
+      sent += results.filter(item => item.ok).length;
+      failed += results.filter(item => !item.ok).length;
+      invalid.push(...results.filter(item => item.unregistered).map(item => item.token));
+    }
+    for (let offset = 0; offset < invalid.length; offset += 100) {
+      const { error } = await service.from("push_devices").delete().in("token", invalid.slice(offset, offset + 100));
+      if (error) console.error("[send-app-update-notification] Invalid-token cleanup failed");
+    }
+    return json({ sent, failed, invalid_tokens_removed: invalid.length });
   } catch (error) {
     console.error("[send-app-update-notification] Delivery failed", error instanceof Error ? error.name : "unknown");
     return json({ error: "Update notification delivery failed" }, 500);
