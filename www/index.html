@@ -818,7 +818,7 @@
         const label = media.type === 'video' ? 'video' : 'photo', icon = media.type === 'video' ? 'fa-circle-play' : 'fa-image';
         return `<button type="button" onclick="revealSavedMedia('${id}')" class="w-full py-10 px-4 rounded-xl bg-gray-100 dark:bg-gray-800/80 border border-dashed border-gray-300 dark:border-gray-700 flex flex-col items-center justify-center gap-2 text-gray-600 dark:text-gray-300 hover:opacity-90 transition"><i class="fa-solid ${icon} text-2xl text-fh-blue"></i><span class="text-xs font-semibold">Tap to load ${label} (Data Saver)</span></button>`;
       }
-      if (media.type === 'video') return `<video src="${media.url}" data-storage-path="${path}" controls playsinline preload="none" onerror="retrySavedMedia(this,this.dataset.storagePath)" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="${classes || 'w-full rounded-xl bg-black max-h-80'}"></video>`;
+      if (media.type === 'video') return `<video src="${media.url}" crossorigin="anonymous" src="${media.url}" data-storage-path="${path}" controls playsinline preload="metadata" onerror="retrySavedMedia(this,this.dataset.storagePath)" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="${classes || 'w-full rounded-xl bg-black max-h-80'}"></video>`;
       return `<img src="${media.url}" data-storage-path="${path}" loading="lazy" decoding="async" fetchpriority="low" onclick="openLightbox(this.src)" onerror="retrySavedMedia(this,this.dataset.storagePath)" class="${classes || 'w-full rounded-xl object-cover max-h-96 cursor-pointer'}" />`;
     }
 
@@ -1736,7 +1736,7 @@
       }
       cont.innerHTML = filtered.map(v => `
         <div class="snap-item relative w-full h-full bg-black flex items-center justify-center overflow-hidden">
-          <video data-vid="${v.id}" src="${v.url}" ${videoMuted ? 'muted' : ''} loop playsinline controls preload="none" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="w-full h-full object-cover"></video>
+          <video crossorigin="anonymous" data-vid="${v.id}" src="${v.url}" ${videoMuted ? 'muted' : ''} loop playsinline controls preload="metadata" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="w-full h-full object-cover"></video>
           <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30"></div>
           <!-- Bottom Info -->
           <div class="absolute bottom-16 left-3 right-16 text-white space-y-1.5 z-10">
