@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
 import android.util.Log;
 
 import androidx.core.content.FileProvider;
@@ -102,10 +103,16 @@ public class ReleaseUpdatePlugin extends Plugin {
                 install.putExtra(Intent.EXTRA_RETURN_RESULT, true);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                     !getContext().getPackageManager().canRequestPackageInstalls()) {
-                    JSObject result = new JSObject();
-                    result.put("needsUnknownSourcesPermission", true);
-                    result.put("settingsIntent", "android.settings.MANAGE_UNKNOWN_APP_SOURCES");
-                    getActivity().runOnUiThread(() -> call.resolve(result));
+                    Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getContext().getPackageName()));
+                    settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    getActivity().runOnUiThread(() -> {
+                        getContext().startActivity(settings);
+                        JSObject result = new JSObject();
+                        result.put("needsUnknownSourcesPermission", true);
+                        result.put("settingsOpened", true);
+                        call.resolve(result);
+                    });
                     return;
                 }
                 getContext().startActivity(install);
