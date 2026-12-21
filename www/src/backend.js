@@ -1121,8 +1121,13 @@ export async function loadConversations() {
     const summary = summaryById.get(conversation.id) || {};
     return {
       ...conversation,
+      // Membership IDs are authoritative. A missing/deleted profile row must
+      // not erase a participant from the chat model (or disable direct-chat
+      // actions such as opening the peer profile or starting a call).
       members: (memberships || []).filter(row => row.conversation_id === conversation.id)
-        .map(row => byId.get(row.user_id)).filter(Boolean),
+        .map(row => byId.get(row.user_id) || {
+          id: row.user_id, display_name: 'FaceHUB member', avatar_url: null
+        }),
       unread_count: Number(summary.unread_count || 0),
       last_message: summary.last_message_at ? {
         body: summary.last_message_body || '',
