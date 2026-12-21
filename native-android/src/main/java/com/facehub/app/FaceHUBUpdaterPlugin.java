@@ -2,6 +2,9 @@ package com.facehub.app;
 
 import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -18,6 +21,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
 import java.util.Locale;
+import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -57,6 +61,40 @@ public class FaceHUBUpdaterPlugin extends Plugin {
         } catch (Exception error) {
             call.reject("Could not inspect the installed FaceHUB version: " + error.getMessage());
         }
+    }
+
+    private boolean hasSameSigningIdentity(PackageInfo candidate, PackageInfo installed) throws Exception {
+        Signature[] candidateSigners;
+        Signature[] installedSigners;
+        if (Build.VERSION.SDK_INT >= 28) {
+            SigningInfo candidateInfo = candidate.signingInfo;
+            SigningInfo installedInfo = installed.signingInfo;
+            if (candidateInfo == null || installedInfo == null ||
+                    candidateInfo.hasMultipleSigners() != installedInfo.hasMultipleSigners()) return false;
+            candidateSigners = candidateInfo.getApkContentsSigners();
+            installedSigners = installedInfo.getApkContentsSigners();
+        } else {
+            candidateSigners = candidate.signatures;
+            installedSigners = installed.signatures;
+        }
+        if (candidateSigners == null || installedSigners == null ||
+                candidateSigners.length != installedSigners.length) return false;
+        String[] candidateDigests = new String[candidateSigners.length];
+        String[] installedDigests = new String[installedSigners.length];
+        for (int i = 0; i < candidateSigners.length; i++) {
+            candidateDigests[i] = signatureDigest(candidateSigners[i]);
+            installedDigests[i] = signatureDigest(installedSigners[i]);
+        }
+        Arrays.sort(candidateDigests);
+        Arrays.sort(installedDigests);
+        return Arrays.equals(candidateDigests, installedDigests);
+    }
+
+    private String signatureDigest(Signature signature) throws Exception {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(signature.toByteArray());
+        StringBuilder result = new StringBuilder();
+        for (byte value : digest) result.append(String.format(Locale.ROOT, "%02x", value & 0xff));
+        return result.toString();
     }
 
     private long versionCode(PackageInfo info) {
@@ -122,13 +160,17 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                     throw new SecurityException("Downloaded APK SHA-256 does not match the release checksum.");
                 }
                 if (total == 0) throw new IllegalStateException("Downloaded APK is empty.");
+                int signatureFlags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
                 PackageInfo candidate = getContext().getPackageManager()
-                        .getPackageArchiveInfo(temp.getAbsolutePath(), 0);
+                        .getPackageArchiveInfo(temp.getAbsolutePath(), signatureFlags);
                 if (candidate == null || !getContext().getPackageName().equals(candidate.packageName)) {
                     throw new SecurityException("Downloaded file is not a FaceHUB APK.");
                 }
                 PackageInfo installed = getContext().getPackageManager()
-                        .getPackageInfo(getContext().getPackageName(), 0);
+                        .getPackageInfo(getContext().getPackageName(), signatureFlags);
+                if (!hasSameSigningIdentity(candidate, installed)) {
+                    throw new SecurityException("Downloaded APK is not signed with the installed FaceHUB production certificate.");
+                }
                 long candidateCode = versionCode(candidate);
                 long installedCode = versionCode(installed);
                 if (candidateCode <= installedCode) {
@@ -160,10 +202,11 @@ public class FaceHUBUpdaterPlugin extends Plugin {
             return;
         }
         try {
-            PackageInfo candidate = getContext().getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), 0);
-            PackageInfo installed = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+            int signatureFlags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+            PackageInfo candidate = getContext().getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), signatureFlags);
+            PackageInfo installed = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), signatureFlags);
             if (candidate == null || !getContext().getPackageName().equals(candidate.packageName) ||
-                    versionCode(candidate) <= versionCode(installed)) {
+                    !hasSameSigningIdentity(candidate, installed) || versionCode(candidate) <= versionCode(installed)) {
                 call.reject("The saved APK is not a newer FaceHUB update.");
                 return;
             }
