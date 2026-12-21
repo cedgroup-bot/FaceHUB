@@ -135,3 +135,38 @@ test('retries configuration failures and teardown blocks a later reconnect', asy
   assert.equal(configureCalls, 2);
   assert.equal(h.channels.length, 2);
 });
+
+
+test('preserves private channel options and awaits presence restoration after reconnect', async () => {
+  const h = harness();
+  const channelOptions = { config: { private: true, presence: { key: 'member-a' } } };
+  const receivedOptions = [];
+  const originalChannel = h.supabase.channel.bind(h.supabase);
+  h.supabase.channel = (name, options) => {
+    receivedOptions.push(options);
+    return originalChannel(name);
+  };
+  const observedChannels = [];
+  const trackedChannels = [];
+  const stop = createResilientRealtimeChannel({
+    supabase: h.supabase, channelName: 'facehub:messenger:presence', channelOptions,
+    configure: channel => channel.on('presence', { event: 'sync' }, () => {}),
+    onChannel: channel => observedChannels.push(channel),
+    onSubscribed: async () => { trackedChannels.push(observedChannels.at(-1)); },
+    setTimer: h.setTimer, clearTimer: h.clearTimer, logger: { warn() {} }
+  });
+
+  h.channels[0].callback('SUBSCRIBED');
+  await Promise.resolve();
+  assert.deepEqual(trackedChannels, [h.channels[0]]);
+  h.channels[0].callback('CHANNEL_ERROR');
+  await fire(h.timers.find(timer => timer.delay === 1000));
+  assert.equal(h.channels.length, 2);
+  assert.equal(observedChannels[1], h.channels[1]);
+  assert.deepEqual(receivedOptions, [channelOptions, channelOptions]);
+
+  h.channels[1].callback('SUBSCRIBED');
+  await Promise.resolve();
+  assert.deepEqual(trackedChannels, [h.channels[0], h.channels[1]]);
+  stop();
+});
