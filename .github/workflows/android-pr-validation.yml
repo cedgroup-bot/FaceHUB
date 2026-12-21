@@ -342,6 +342,8 @@ jobs:
 
       - name: Install and cold-start on Android 7 (API 24)
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
         with:
           api-level: 24
           # The API 24 Google APIs image is unnecessary for install/cold-start validation
