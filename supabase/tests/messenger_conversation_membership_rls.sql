@@ -105,6 +105,30 @@ $test$;
 
 -- A non-creator member cannot invite a third account or delete the conversation.
 select set_config('request.jwt.claim.sub', 'b6700000-0000-4000-8000-000000000067', true);
+-- Inbox summaries and read cursors are scoped to the authenticated member.
+do $test$
+declare summary_count integer; unread bigint;
+begin
+  select count(*), coalesce(max(s.unread_count), 0)
+  into summary_count, unread
+  from public.get_messenger_inbox_summary() s
+  where s.conversation_id = 'd6700000-0000-4000-8000-000000000067';
+  if summary_count <> 1 or unread <> 1 then
+    raise exception 'Member inbox summary did not return its conversation and unread message count (rows %, unread %)', summary_count, unread;
+  end if;
+
+  perform public.mark_messenger_conversation_read('d6700000-0000-4000-8000-000000000067');
+
+  select coalesce(max(s.unread_count), 0)
+  into unread
+  from public.get_messenger_inbox_summary() s
+  where s.conversation_id = 'd6700000-0000-4000-8000-000000000067';
+  if unread <> 0 then
+    raise exception 'Marking a conversation read did not clear this member unread count';
+  end if;
+end;
+$test$;
+
 do $test$
 declare denied boolean := false; affected integer;
 begin
@@ -159,6 +183,28 @@ $test$;
 
 -- An unrelated account must not read, message, or delete another account's conversation.
 select set_config('request.jwt.claim.sub', 'c6700000-0000-4000-8000-000000000067', true);
+-- An unrelated account receives no inbox summary and cannot advance another member's read cursor.
+do $test$
+declare summary_count integer; denied boolean := false;
+begin
+  select count(*) into summary_count
+  from public.get_messenger_inbox_summary()
+  where conversation_id = 'd6700000-0000-4000-8000-000000000067';
+  if summary_count <> 0 then
+    raise exception 'Unrelated account received another member inbox summary';
+  end if;
+
+  begin
+    perform public.mark_messenger_conversation_read('d6700000-0000-4000-8000-000000000067');
+  exception when others then
+    denied := true;
+  end;
+  if not denied then
+    raise exception 'Unrelated account advanced another member read receipt';
+  end if;
+end;
+$test$;
+
 do $test$
 declare denied boolean := false; affected integer;
 begin
