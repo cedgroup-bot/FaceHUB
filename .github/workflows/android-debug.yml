@@ -709,3 +709,26 @@ jobs:
           else
             gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber
           fi
+
+  notify-release:
+    needs: publish-release
+    if: github.event_name == 'workflow_dispatch' && needs.publish-release.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify Android users about the new FaceHUB release
+        if: ${{ secrets.FACEHUB_SUPABASE_URL != '' && secrets.FACEHUB_PUSH_WEBHOOK_SECRET != '' }}
+        env:
+          SUPABASE_URL: ${{ secrets.FACEHUB_SUPABASE_URL }}
+          FACEHUB_PUSH_WEBHOOK_SECRET: ${{ secrets.FACEHUB_PUSH_WEBHOOK_SECRET }}
+          VERSION: ${{ needs.build.outputs.app_version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail-with-body --silent --show-error --max-time 45 \
+            -X POST "${SUPABASE_URL%/}/functions/v1/send-app-update-notification" \
+            -H "Content-Type: application/json" \
+            -H "x-facehub-hook-secret: ${FACEHUB_PUSH_WEBHOOK_SECRET}" \
+            --data "{\"version\":\"${VERSION}\",\"release_url\":\"https://github.com/cedgroup-bot/FaceHUB/releases/tag/v${VERSION}\"}"
+      - name: Report notification setup requirement
+        if: ${{ secrets.FACEHUB_SUPABASE_URL == '' || secrets.FACEHUB_PUSH_WEBHOOK_SECRET == '' }}
+        run: echo "::warning::Release published, but update push was skipped. Configure FACEHUB_SUPABASE_URL and FACEHUB_PUSH_WEBHOOK_SECRET in GitHub Actions secrets after deploying send-app-update-notification."
