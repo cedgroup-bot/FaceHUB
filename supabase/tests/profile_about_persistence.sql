@@ -53,9 +53,14 @@ where id = auth.uid();
 
 do $test$
 declare
-  own_profile public.profiles%rowtype;
+  own_profile record;
 begin
-  select * into own_profile from public.profiles where id = auth.uid();
+  -- Select only browser-readable About columns. The firebase_uid column is
+  -- intentionally inaccessible to authenticated clients.
+  select work, hometown, status_note
+    into own_profile
+    from public.profiles
+   where id = auth.uid();
   if own_profile.work <> 'Designer'
      or own_profile.hometown <> 'Cebu'
      or own_profile.status_note <> 'Account B status' then
