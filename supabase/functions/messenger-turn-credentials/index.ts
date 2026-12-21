@@ -1,23 +1,19 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.120.1";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { createRemoteJWKSet, jwtVerify } from "https://deno.land/x/jose@v5.9.6/index.ts";
 import { createTurnCredential, fetchMeteredIceServers, parseIceUrls } from "./turn-credentials.ts";
 
+const FIREBASE_PROJECT_ID = "peoplehub-bdc03";
+const FIREBASE_ISSUER = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
+const FIREBASE_JWKS = createRemoteJWKSet(
+  new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"),
+);
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-/** Validate the Supabase access token supplied by supabase.functions.invoke.
- * The request body is never trusted for the caller's identity. */
-export async function verifyFaceHubAccessToken(admin: any, token: string) {
-  const { data, error } = await admin.auth.getUser(token);
-  if (error || !data?.user || data.user.is_anonymous || typeof data.user.id !== "string") {
-    throw new Error("A valid signed-in FaceHUB account is required.");
-  }
-  return { userId: data.user.id };
-}
-
-/** Accept both deployed/client payload spellings without allowing ambiguity. */
+/** Accept both client and deployed payload spellings without ambiguity. */
 export function readCallId(body: unknown): string | null {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
   const input = body as Record<string, unknown>;
@@ -38,105 +34,148 @@ function jsonResponse(body: Record<string, unknown>, status = 200) {
   });
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Uses the exact Firebase project, issuer, audience, algorithm and verified-email
+ * requirements enforced by firebase-profile. Never accepts a Supabase access token. */
+export async function verifyFaceHubFirebaseToken(token: string) {
+  const verified = await jwtVerify(token, FIREBASE_JWKS, {
+    algorithms: ["RS256"],
+    issuer: FIREBASE_ISSUER,
+    audience: FIREBASE_PROJECT_ID,
+  });
+  const uid = typeof verified.payload.sub === "string" ? verified.payload.sub : "";
+  if (!uid || verified.payload.email_verified !== true) {
+    throw new Error("A verified Firebase account is required.");
+  }
+  return { uid, claims: verified.payload };
+}
+
+/** TURN credentials are issued only to a linked FaceHUB identity that belongs
+ * to an active call session and one of its two participants. */
+export async function authorizeDirectCall(admin: any, uid: string, callId: string) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(callId)) {
+    return { ok: false as const, status: 400, error: "A valid call_id is required." };
+  }
+
+  const { data: profile, error: profileError } = await admin.from("profiles")
+    .select("id").eq("firebase_uid", uid).maybeSingle();
+  if (profileError) throw new Error("Could not resolve the linked FaceHUB identity.");
+  if (!profile || typeof profile.id !== "string") return { ok: false as const, status: 403, error: "This Firebase account is not linked to a FaceHUB profile." };
+
+  const profileId = profile.id;
+  const { data: call, error: callError } = await admin.from("call_sessions")
+    .select("id,conversation_id,caller_id,callee_id,status").eq("id", callId).maybeSingle();
+  if (callError) throw new Error("Could not verify the call session.");
+  if (!call || (call.caller_id !== profileId && call.callee_id !== profileId)) {
+    return { ok: false as const, status: 404, error: "An eligible call session was not found." };
+  }
+  if (call.status !== "ringing" && call.status !== "accepted") {
+    return { ok: false as const, status: 409, error: "This call is no longer eligible for TURN credentials." };
+  }
+
+  const otherId = call.caller_id === profileId ? call.callee_id : call.caller_id;
+  const { data: conversation, error: conversationError } = await admin.from("conversations")
+    .select("id,kind").eq("id", call.conversation_id).maybeSingle();
+  if (conversationError) throw new Error("Could not verify the direct conversation.");
+  if (!conversation || conversation.kind !== "direct") {
+    return { ok: false as const, status: 403, error: "The call is no longer attached to a direct conversation." };
+  }
+  const { data: members, error: membersError } = await admin.from("conversation_members")
+    .select("user_id").eq("conversation_id", call.conversation_id);
+  if (membersError) throw new Error("Could not verify current conversation membership.");
+  const currentMembers = new Set((members ?? []).map((member: { user_id: string }) => member.user_id));
+  if (currentMembers.size !== 2 || !currentMembers.has(profileId) || !currentMembers.has(otherId)) {
+    return { ok: false as const, status: 403, error: "The call participants are no longer both members of this conversation." };
+  }
+
+  return { ok: true as const, profileId, otherId, callId: call.id };
+}
+
 export async function handleRequest(request: Request): Promise<Response> {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
 
   const authorization = request.headers.get("Authorization") || "";
   const bearer = /^Bearer\s+(\S+)$/i.exec(authorization);
-  if (!bearer) return jsonResponse({ error: "Authentication required" }, 401);
+  if (!bearer) return jsonResponse({ error: "Firebase sign-in is required." }, 401);
+
+  let identity: Awaited<ReturnType<typeof verifyFaceHubFirebaseToken>>;
+  try {
+    identity = await verifyFaceHubFirebaseToken(bearer[1]);
+  } catch {
+    return jsonResponse({ error: "The Firebase session is invalid, expired, or unverified." }, 401);
+  }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!supabaseUrl || !serviceRoleKey) {
-    return jsonResponse({ error: "Authentication service is not configured" }, 503);
-  }
+  if (!supabaseUrl || !serviceRoleKey) return jsonResponse({ error: "TURN service is not configured." }, 503);
 
   const admin = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  let identity: Awaited<ReturnType<typeof verifyFaceHubAccessToken>>;
+
+  let input: Record<string, unknown>;
   try {
-    identity = await verifyFaceHubAccessToken(admin, bearer[1]);
+    const raw = await request.text();
+    if (raw.length > 8192) return jsonResponse({ error: "Request is too large." }, 413);
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    if (!isRecord(parsed)) return jsonResponse({ error: "A JSON object is required." }, 400);
+    input = parsed;
   } catch {
-    return jsonResponse({ error: "The FaceHUB session is invalid or expired" }, 401);
+    return jsonResponse({ error: "Request body must be valid JSON." }, 400);
   }
 
-  let body: unknown;
+  const callId = readCallId(input);
+  if (!callId) return jsonResponse({ error: "A valid call ID is required." }, 400);
   try {
-    body = await request.json();
-  } catch {
-    return jsonResponse({ error: "A valid call ID is required" }, 400);
-  }
-  const callId = readCallId(body);
-  if (!callId) {
-    return jsonResponse({ error: "A valid call ID is required" }, 400);
-  }
+    const authorizationResult = await authorizeDirectCall(admin, identity.uid, callId);
+    if (!authorizationResult.ok) return jsonResponse({ error: authorizationResult.error }, authorizationResult.status);
 
-  // Authentication is not enough: only a participant in a live call may
-  // obtain relay credentials. Use the service role only for this scoped lookup.
-  const { data: call, error: callLookupError } = await admin
-    .from("call_sessions")
-    .select("id")
-    .eq("id", callId)
-    .or(`caller_id.eq.${identity.userId},callee_id.eq.${identity.userId}`)
-    .in("status", ["ringing", "accepted"])
-    .maybeSingle();
-  if (callLookupError) {
-    console.error("[messenger-turn-credentials] Call authorization lookup failed:", callLookupError);
-    return jsonResponse({ error: "Call authorization is temporarily unavailable" }, 503);
-  }
-  if (!call) return jsonResponse({ error: "An active call for this account was not found" }, 403);
-
-  // Metered is preferred when its two server-side secrets are configured.
-  // Its credential API key is scoped to one pre-created TURN credential.
-  const meteredDomain = Deno.env.get("METERED_DOMAIN") || "";
-  const meteredCredentialApiKey = Deno.env.get("METERED_CREDENTIAL_API_KEY") || "";
-  if (meteredDomain || meteredCredentialApiKey) {
-    if (!meteredDomain || !meteredCredentialApiKey) {
-      return jsonResponse({ error: "Metered TURN is only partially configured" }, 503);
+    const meteredDomain = Deno.env.get("METERED_DOMAIN") || "";
+    const meteredCredentialApiKey = Deno.env.get("METERED_CREDENTIAL_API_KEY") || "";
+    if (meteredDomain || meteredCredentialApiKey) {
+      if (!meteredDomain || !meteredCredentialApiKey) return jsonResponse({ error: "Metered TURN is only partially configured." }, 503);
+      try {
+        const iceServers = await fetchMeteredIceServers(meteredDomain, meteredCredentialApiKey);
+        return jsonResponse({ provider: "metered", expiresAt: null, iceServers });
+      } catch (error) {
+        console.error("[messenger-turn-credentials] Metered request failed:", error);
+        return jsonResponse({ error: "TURN credentials are temporarily unavailable." }, 502);
+      }
     }
+
+    const turnSecret = Deno.env.get("TURN_SHARED_SECRET");
+    const turnUrlsRaw = Deno.env.get("TURN_URLS") || "";
+    const stunUrlsRaw = Deno.env.get("STUN_URLS") || "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302";
+    if (!turnSecret || !turnUrlsRaw.trim()) return jsonResponse({ error: "TURN relay service is not configured." }, 503);
+    if (turnSecret.length < 32) return jsonResponse({ error: "TURN shared secret must contain at least 32 characters." }, 500);
+
+    let turnUrls: string[];
+    let stunUrls: string[];
     try {
-      const iceServers = await fetchMeteredIceServers(meteredDomain, meteredCredentialApiKey);
-      // Metered's Get Credential endpoint returns ICE servers but no expiry timestamp.
-      // Do not invent an expiry; the client must not schedule an unsafe renewal time.
-      return jsonResponse({ provider: "metered", expiresAt: null, iceServers });
-    } catch (error) {
-      console.error("[messenger-turn-credentials] Metered request failed:", error);
-      return jsonResponse({ error: "Metered TURN credentials are temporarily unavailable" }, 502);
+      turnUrls = parseIceUrls(turnUrlsRaw, "TURN_URLS");
+      stunUrls = parseIceUrls(stunUrlsRaw, "STUN_URLS");
+    } catch {
+      return jsonResponse({ error: "TURN relay URL configuration is invalid." }, 500);
     }
-  }
 
-  // Coturn REST remains available as an alternative provider.
-  const turnSecret = Deno.env.get("TURN_SHARED_SECRET");
-  const turnUrlsRaw = Deno.env.get("TURN_URLS") || "";
-  const stunUrlsRaw = Deno.env.get("STUN_URLS") || "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302";
-  if (!turnSecret || !turnUrlsRaw.trim()) {
-    return jsonResponse({ error: "TURN relay service is not configured" }, 503);
+    const expiresAt = Math.floor(Date.now() / 1000) + 10 * 60;
+    const credential = await createTurnCredential(authorizationResult.profileId, turnSecret, expiresAt);
+    return jsonResponse({
+      provider: "coturn",
+      expiresAt,
+      iceServers: [
+        ...stunUrls.map(urls => ({ urls })),
+        { urls: turnUrls, username: credential.username, credential: credential.credential },
+      ],
+    });
+  } catch (error) {
+    console.error("[messenger-turn-credentials] Authorization failed:", error);
+    return jsonResponse({ error: "Could not authorize TURN credentials." }, 500);
   }
-  if (turnSecret.length < 32) {
-    return jsonResponse({ error: "TURN shared secret must contain at least 32 characters" }, 500);
-  }
-
-  let turnUrls: string[];
-  let stunUrls: string[];
-  try {
-    turnUrls = parseIceUrls(turnUrlsRaw, "TURN_URLS");
-    stunUrls = parseIceUrls(stunUrlsRaw, "STUN_URLS");
-  } catch {
-    return jsonResponse({ error: "TURN relay URL configuration is invalid" }, 500);
-  }
-
-  const expiresAt = Math.floor(Date.now() / 1000) + 10 * 60;
-  const credential = await createTurnCredential(identity.userId, turnSecret, expiresAt);
-  return jsonResponse({
-    provider: "coturn",
-    expiresAt,
-    iceServers: [
-      ...stunUrls.map(urls => ({ urls })),
-      { urls: turnUrls, username: credential.username, credential: credential.credential },
-    ],
-  });
 }
 
 if (import.meta.main) Deno.serve(handleRequest);
