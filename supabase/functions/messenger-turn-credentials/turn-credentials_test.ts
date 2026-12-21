@@ -1,6 +1,10 @@
 import { assertEquals, assertRejects, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { createTurnCredential, fetchMeteredIceServers, hmacSha1Base64, parseIceUrls } from "./turn-credentials.ts";
-import { authorizeDirectCall, readCallId, verifyFaceHUBIdentity } from "./index.ts";
+import { authorizeDirectCall, FIREBASE_PROJECT_ID, readCallId, verifyFaceHUBIdentity } from "./index.ts";
+
+Deno.test("TURN Firebase verifier is bound to the FaceHUB Android Firebase project", () => {
+  assertEquals(FIREBASE_PROJECT_ID, "facehub-f81c3");
+});
 
 Deno.test("HMAC-SHA1 matches RFC 2202 test case 1", async () => {
   const secret = String.fromCharCode(...Array(20).fill(0x0b));
