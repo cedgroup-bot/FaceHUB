@@ -6,6 +6,7 @@ let stopSignalChannel = null;
 let stopIncomingChannel = null;
 let localStream = null;
 let remoteStream = null;
+let remotePlaybackAbortController = null;
 let pendingIce = [];
 let turnRefreshTimer = null;
 let connectionTimer = null;
@@ -360,6 +361,9 @@ async function createPeerConnection() {
   active.pc = pc;
   remoteStream = new MediaStream();
   const remoteVideo = byId('fh-call-remote');
+  remotePlaybackAbortController?.abort();
+  remotePlaybackAbortController = new AbortController();
+  const playbackSignal = remotePlaybackAbortController.signal;
   remoteVideo.autoplay = true;
   remoteVideo.playsInline = true;
   remoteVideo.muted = false;
@@ -376,13 +380,13 @@ async function createPeerConnection() {
             console.warn('[FaceHUB] Remote video playback could not start:', playError);
           });
         };
-        document.addEventListener('pointerdown', resume, { once: true });
-        document.addEventListener('touchstart', resume, { once: true });
+        document.addEventListener('pointerdown', resume, { once: true, signal: playbackSignal });
+        document.addEventListener('touchstart', resume, { once: true, signal: playbackSignal });
       });
     }
   };
-  remoteVideo.addEventListener('loadedmetadata', playRemoteVideo);
-  remoteVideo.addEventListener('canplay', playRemoteVideo);
+  remoteVideo.addEventListener('loadedmetadata', playRemoteVideo, { signal: playbackSignal });
+  remoteVideo.addEventListener('canplay', playRemoteVideo, { signal: playbackSignal });
   pc.ontrack = event => {
     if (active?.id !== callId || active.pc !== pc || !event.track) return;
     const incomingTrack = event.track;
@@ -467,6 +471,18 @@ async function cleanup() {
   turnRefreshTimer = null;
   if (stopSignalChannel) stopSignalChannel();
   stopSignalChannel = null;
+  remotePlaybackAbortController?.abort();
+  remotePlaybackAbortController = null;
+  const remoteVideo = byId('fh-call-remote');
+  if (remoteVideo) {
+    remoteVideo.pause();
+    remoteVideo.srcObject = null;
+  }
+  const localVideo = byId('fh-call-local');
+  if (localVideo) {
+    localVideo.pause();
+    localVideo.srcObject = null;
+  }
   if (active?.pc) active.pc.close();
   localStream?.getTracks().forEach(track => track.stop());
   localStream = null; remoteStream = null; pendingIce = [];
