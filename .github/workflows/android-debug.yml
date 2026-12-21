@@ -523,7 +523,7 @@ jobs:
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "sdkVersion:'24'"
           echo "Verified production APK package and pinned signing certificate SHA-256: $ACTUAL"
       - name: Download previous production APK for update test
-        if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true'
+        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request') && steps.release_signing.outputs.available == 'true'
         uses: actions/download-artifact@v4
         with:
           name: FaceHUB-v1.0.30-release
@@ -532,9 +532,11 @@ jobs:
           run-id: '50714280095'
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Install previous release and update in place on Android 8 (API 26)
-        if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true'
+        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request') && steps.release_signing.outputs.available == 'true'
         uses: reactivecircus/android-emulator-runner@v2
         env:
+          # Enable software TCG acceleration on hosted Android emulator runners.
+          ANDROID_I_WANT_MY_TCG: 'yes'
           FACEHUB_BASELINE_APK: ${{ runner.temp }}/facehub-baseline/app-release.apk
           FACEHUB_UPDATE_APK: ${{ github.workspace }}/android/app/build/outputs/apk/release/app-release.apk
           FACEHUB_EXPECTED_VERSION: ${{ steps.app_version.outputs.name }}
