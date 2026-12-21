@@ -88,4 +88,22 @@ const packageJson = JSON.parse(readFileSync('package.json', 'utf8'));
 if (packageJson.version !== '1.0.30' || packageJson.androidVersionCode !== 852) {
   throw new Error('Messenger debug work must preserve FaceHUB v1.0.30 / versionCode 852');
 }
+
+const membershipPolicy = readFileSync(
+  'supabase/migrations/20261221100000_require_membership_for_message_mutations.sql',
+  'utf8'
+);
+for (const policy of ['messages_update_sender', 'messages_delete_sender']) {
+  const drop = new RegExp('drop\\s+policy\\s+if\\s+exists\\s+' + policy + '\\s+on\\s+public\\.messages', 'i');
+  if (!drop.test(membershipPolicy)) {
+    throw new Error('Membership hardening must replace permissive policy: ' + policy);
+  }
+}
+if (!/create\\s+policy\\s+messages_update_sender[\\s\\S]*?using\\s*\\([\\s\\S]*?sender_id\\s*=\\s*\\(select\\s+auth\\.uid\\(\\)\\)[\\s\\S]*?private\\.is_conversation_member\\(conversation_id\\)/i.test(membershipPolicy)) {
+  throw new Error('Message edits must require sender identity and current conversation membership');
+}
+if (!/create\\s+policy\\s+messages_delete_sender[\\s\\S]*?using\\s*\\([\\s\\S]*?sender_id\\s*=\\s*\\(select\\s+auth\\.uid\\(\\)\\)[\\s\\S]*?private\\.is_conversation_member\\(conversation_id\\)/i.test(membershipPolicy)) {
+  throw new Error('Message deletes must require sender identity and current conversation membership');
+}
+
 console.log('Messenger API audit passed: ' + required.join(', '));
