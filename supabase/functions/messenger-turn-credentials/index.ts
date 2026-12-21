@@ -17,6 +17,20 @@ export async function verifyFaceHubAccessToken(admin: any, token: string) {
   return { userId: data.user.id };
 }
 
+/** Accept both deployed/client payload spellings without allowing ambiguity. */
+export function readCallId(body: unknown): string | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const input = body as Record<string, unknown>;
+  const camel = input.callId;
+  const snake = input.call_id;
+  if (camel !== undefined && snake !== undefined && camel !== snake) return null;
+  const value = camel ?? snake;
+  return typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+    ? value
+    : null;
+}
+
 function jsonResponse(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -54,19 +68,8 @@ export async function handleRequest(request: Request): Promise<Response> {
   } catch {
     return jsonResponse({ error: "A valid call ID is required" }, 400);
   }
-  const requestBody = body && typeof body === "object" && !Array.isArray(body)
-    ? body as Record<string, unknown>
-    : null;
-  // Accept both the current camelCase client contract and the snake_case
-  // server/API convention during rollout. If both are supplied they must agree.
-  const camelCallId = requestBody?.callId;
-  const snakeCallId = requestBody?.call_id;
-  if (camelCallId !== undefined && snakeCallId !== undefined && camelCallId !== snakeCallId) {
-    return jsonResponse({ error: "Conflicting call IDs were supplied" }, 400);
-  }
-  const callId = camelCallId ?? snakeCallId ?? null;
-  if (typeof callId !== "string" ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(callId)) {
+  const callId = readCallId(body);
+  if (!callId) {
     return jsonResponse({ error: "A valid call ID is required" }, 400);
   }
 
