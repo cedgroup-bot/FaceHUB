@@ -22,7 +22,6 @@ let updatePanelMessage;
 let updatePanelAction;
 let activeUpdateKey = null;
 let dismissedUpdateKey = null;
-let savedUpdateAvailable = false;
 
 function ensureUpdatePanel() {
   if (updatePanel || !document.body) return;
