@@ -258,8 +258,11 @@ public class AdMobBannerPlugin extends Plugin {
         adContainer = new FrameLayout(activity);
         adContainer.setBackgroundColor(android.graphics.Color.WHITE);
         adContainer.setVisibility(View.GONE);
+        // Keep the persistent WebView bottom navigation fully visible and clickable.
+        // The navigation row is 64dp tall; the extra 8dp covers its top spacing.
         FrameLayout.LayoutParams containerParams = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, reservedHeightPx, Gravity.BOTTOM);
+        containerParams.bottomMargin = dp(72);
         root.addView(adContainer, containerParams);
 
         webView.setPadding(webView.getPaddingLeft(), webView.getPaddingTop(),
