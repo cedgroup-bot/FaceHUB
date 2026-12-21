@@ -359,10 +359,50 @@ async function createPeerConnection() {
   scheduleTurnRefresh(config.expiresAt);
   active.pc = pc;
   remoteStream = new MediaStream();
-  byId('fh-call-remote').srcObject = remoteStream;
+  const remoteVideo = byId('fh-call-remote');
+  remoteVideo.autoplay = true;
+  remoteVideo.playsInline = true;
+  remoteVideo.muted = false;
+  remoteVideo.srcObject = remoteStream;
+  const playRemoteVideo = () => {
+    if (active?.id !== callId || active.pc !== pc || !remoteVideo.srcObject) return;
+    const playback = remoteVideo.play();
+    if (playback && typeof playback.catch === 'function') {
+      playback.catch(error => {
+        console.warn('[FaceHUB] Remote video autoplay was blocked; waiting for user interaction:', error);
+        const resume = () => {
+          if (active?.id !== callId || active.pc !== pc) return;
+          remoteVideo.play().catch(playError => {
+            console.warn('[FaceHUB] Remote video playback could not start:', playError);
+          });
+        };
+        document.addEventListener('pointerdown', resume, { once: true });
+        document.addEventListener('touchstart', resume, { once: true });
+      });
+    }
+  };
+  remoteVideo.addEventListener('loadedmetadata', playRemoteVideo);
+  remoteVideo.addEventListener('canplay', playRemoteVideo);
   pc.ontrack = event => {
-    if (active?.id !== callId || active.pc !== pc) return;
-    event.streams[0]?.getTracks().forEach(track => remoteStream.addTrack(track));
+    if (active?.id !== callId || active.pc !== pc || !event.track) return;
+    const incomingTrack = event.track;
+    // Some WebRTC implementations deliver streamless tracks. Always attach the
+    // track itself; copy any associated stream tracks as well without duplicates.
+    const incomingTracks = event.streams?.flatMap(stream => stream.getTracks()) || [];
+    if (!incomingTracks.some(track => track.id === incomingTrack.id)) {
+      incomingTracks.push(incomingTrack);
+    }
+    for (const track of incomingTracks) {
+      if (!remoteStream.getTracks().some(existing => existing.id === track.id)) {
+        remoteStream.addTrack(track);
+      }
+    }
+    if (incomingTrack.kind === 'video') {
+      incomingTrack.onunmute = playRemoteVideo;
+      if (incomingTrack.readyState === 'live' && !incomingTrack.muted) playRemoteVideo();
+      console.info('[FaceHUB] Remote video track received:', incomingTrack.id, incomingTrack.readyState);
+    }
+    playRemoteVideo();
   };
   pc.onicecandidate = event => {
     if (event.candidate && active?.id === callId && active.pc === pc) {
