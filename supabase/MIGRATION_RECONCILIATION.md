@@ -86,7 +86,7 @@ The branch currently has 125 SQL files in `supabase/migrations/`:
   - `20261221090000_protect_profile_firebase_identity.sql`
   - `20261221091000_restore_missing_page_channel_messenger_guards.sql`
 
-The 63 legacy/local files are **not** production-applied migrations according to the ledger. Their SQL may overlap with, precede, or contain changes not represented by the exact production set. Do not run `supabase db push` while they remain in the migration directory: Supabase CLI may treat them as pending. Do not delete, rename, archive, or mark them applied until each has been compared with the 60 exact production sources and current schema, and a clean local reset plan is reviewed.
+The 63 legacy/local files have version prefixes absent from the production ledger; that does **not** prove their SQL is absent from the live schema. For example, production currently has the profile About columns `work`, `education`, `hometown`, `relationship`, and `status_note`, although the related local migration versions are not in the ledger. This indicates schema changes may have been applied out-of-band or recorded under different sources. Their SQL may overlap with, precede, or contain changes not represented by the exact production set. Do not run `supabase db push` while they remain in the migration directory: Supabase CLI may treat them as pending. Do not delete, rename, archive, or mark them applied until each has been compared with the 60 exact production sources and current schema, and a clean local reset plan is reviewed.
 
 ## Deployment stop conditions
 
