@@ -274,7 +274,8 @@ input,textarea,select { font-size:16px; }
   width:100%;
   height:auto !important;
   max-height:min(58vh, 340px) !important;
-  object-fit:contain;
+  aspect-ratio:auto !important;
+  object-fit:contain !important;
   object-position:center;
   background:#e9edf3;
 }
