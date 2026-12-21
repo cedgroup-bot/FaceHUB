@@ -1,6 +1,6 @@
 import { assertEquals, assertRejects, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { createTurnCredential, fetchMeteredIceServers, hmacSha1Base64, parseIceUrls } from "./turn-credentials.ts";
-import { readCallId } from "./index.ts";
+import { readCallId, verifyFaceHUBIdentity } from "./index.ts";
 
 Deno.test("HMAC-SHA1 matches RFC 2202 test case 1", async () => {
   const secret = String.fromCharCode(...Array(20).fill(0x0b));
@@ -79,4 +79,28 @@ Deno.test("TURN endpoint rejects conflicting or malformed call IDs", () => {
   assertEquals(readCallId({ callId: "not-a-uuid" }), null);
   assertEquals(readCallId([]), null);
   assertEquals(readCallId(null), null);
+});
+
+Deno.test("TURN endpoint accepts the active Supabase Auth access token used by FaceHUB", async () => {
+  let receivedToken = "";
+  const admin = {
+    auth: {
+      getUser: async (token: string) => {
+        receivedToken = token;
+        return { data: { user: { id: "facehub-user-123" } }, error: null };
+      },
+    },
+  };
+  const identity = await verifyFaceHUBIdentity(admin, "supabase-access-token");
+  assertEquals(receivedToken, "supabase-access-token");
+  assertEquals(identity, { uid: "facehub-user-123", provider: "supabase" });
+});
+
+Deno.test("TURN endpoint rejects invalid Supabase and Firebase bearer tokens", async () => {
+  const admin = {
+    auth: {
+      getUser: async () => ({ data: { user: null }, error: new Error("Invalid token") }),
+    },
+  };
+  await assertRejects(() => verifyFaceHUBIdentity(admin, "not-a-valid-token"));
 });
