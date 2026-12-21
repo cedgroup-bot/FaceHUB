@@ -392,14 +392,14 @@ jobs:
             adb shell monkey -p "$PACKAGE" 1 || fail "Could not launch FaceHUB."
             APP_PID=""
             for attempt in $(seq 1 30); do
-              APP_PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\\r' | awk '{print $1}')"
+              APP_PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' | awk '{print $1}')"
               if [ -n "$APP_PID" ]; then break; fi
               sleep 2
             done
             [ -n "$APP_PID" ] || fail "FaceHUB did not create an app process after launch."
             echo "FaceHUB started with PID $APP_PID; checking startup stability."
             sleep 15
-            CURRENT_PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\\r' | awk '{print $1}')"
+            CURRENT_PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' | awk '{print $1}')"
             [ "$CURRENT_PID" = "$APP_PID" ] || fail "FaceHUB process did not remain alive for 15 seconds after cold start."
             echo "PASS: FaceHUB installed, launched, and remained alive on Android 7/API 24 (PID $CURRENT_PID)."
 
