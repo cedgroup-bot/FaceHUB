@@ -65,8 +65,13 @@ insert into public.conversation_members (conversation_id, user_id, role)
 values ('d6700000-0000-4000-8000-000000000067', 'a6700000-0000-4000-8000-000000000067', 'owner');
 
 -- Only the creator can invite another member.
-insert into public.conversation_members (conversation_id, user_id, role)
-values ('d6700000-0000-4000-8000-000000000067', 'b6700000-0000-4000-8000-000000000067', 'member');
+insert into public.conversation_members (conversation_id, user_id, role, last_read_at)
+values (
+  'd6700000-0000-4000-8000-000000000067',
+  'b6700000-0000-4000-8000-000000000067',
+  'member',
+  now() - interval '1 minute'
+);
 
 insert into public.messages (conversation_id, sender_id, body, media_path, media_type)
 values ('d6700000-0000-4000-8000-000000000067', 'a6700000-0000-4000-8000-000000000067', 'Messenger RLS regression test', 'test/video.mp4', 'video');
