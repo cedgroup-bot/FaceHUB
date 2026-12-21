@@ -266,45 +266,15 @@ input,textarea,select { font-size:16px; }
 @keyframes fh-social-enter { from { opacity:.65; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
 
 
-/* Compact Facebook-style media sizing for Home Feed and Profile posts.
-   Keep the full asset available from its viewer; constrain only inline previews. */
-#feed-list img,
-#feed-list video,
-#tab-profile img,
-#tab-profile video,
-#profile-posts img,
-#profile-posts video,
-#profile-feed img,
-#profile-feed video {
+/* Compact inline media only. Scope to actual Feed/Profile media nodes, not avatars.
+   Preserve each asset's intrinsic ratio and show the complete frame without cropping. */
+#feed-list [data-storage-path]:is(img, video),
+#menu-sub-profile > .space-y-2\\.5.mt-2\\.5 [data-storage-path]:is(img, video) {
   display:block;
   width:100%;
-  max-height: min(58vh, 340px);
-  object-fit: cover;
-  object-position: center;
+  height:auto !important;
+  max-height:min(58vh, 340px) !important;
+  object-fit:contain;
+  object-position:center;
   background:#e9edf3;
 }
-#feed-list img[style*="height"],
-#feed-list video[style*="height"],
-#tab-profile img[style*="height"],
-#tab-profile video[style*="height"],
-#profile-posts img[style*="height"],
-#profile-posts video[style*="height"],
-#profile-feed img[style*="height"],
-#profile-feed video[style*="height"] {
-  max-height: min(58vh, 340px) !important;
-}
-#feed-list .post-media,
-#tab-profile .post-media,
-#profile-posts .post-media,
-#profile-feed .post-media {
-  max-height: min(58vh, 340px);
-  overflow:hidden;
-}
-#feed-list img,
-#tab-profile img,
-#profile-posts img,
-#profile-feed img { height:auto; aspect-ratio:auto; }
-#feed-list video,
-#tab-profile video,
-#profile-posts video,
-#profile-feed video { height:auto; }
