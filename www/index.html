@@ -2386,8 +2386,10 @@
 
     function renderProfileView() {
       const p = state.profile;
+      const profileOwnerId = window.FaceHUB.runtime?.session?.user?.id;
       const myPosts = state.posts.filter(x => x.isOwn && !x.repostOf);
-      const myReposts = state.posts.filter(x => x.repostOf);
+      // Public Feed contains everybody's reposts; a profile's Reposts tab is owner-scoped.
+      const myReposts = window.FaceHUB.api.selectProfileReposts(state.posts, profileOwnerId);
       const saved = [
         ...state.posts.filter(x => x.bookmarked).map(x => ({ kind: 'Feed', text: x.text || '(Media post)', author: x.author })),
         ...state.videos.filter(x => x.bookmarked).map(x => ({ kind: 'Video', text: x.caption, author: x.author })),
