@@ -7,6 +7,11 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Button;
+import android.graphics.Color;
+import android.graphics.Typeface;
 import android.webkit.WebView;
 
 import androidx.annotation.NonNull;
@@ -23,6 +28,12 @@ import com.google.android.libraries.ads.mobile.sdk.banner.BannerAd;
 import com.google.android.libraries.ads.mobile.sdk.banner.BannerAdRequest;
 import com.google.android.libraries.ads.mobile.sdk.common.AdLoadCallback;
 import com.google.android.libraries.ads.mobile.sdk.common.LoadAdError;
+import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAd;
+import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdLoader;
+import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdLoaderCallback;
+import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdRequest;
+import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdView;
+import com.google.android.libraries.ads.mobile.sdk.nativead.MediaView;
 
 @CapacitorPlugin(name = "AdMobBanner")
 public class AdMobBannerPlugin extends Plugin {
@@ -32,6 +43,8 @@ public class AdMobBannerPlugin extends Plugin {
     // Google requires test ads during development. Switch to LIVE_BANNER_ID only for a reviewed production build.
     private static final boolean USE_TEST_ADS = true;
     private static final String TEST_BANNER_ID = "ca-app-pub-3940256099942544/9214589741";
+    private static final String LIVE_NATIVE_ID = "ca-app-pub-4497851143738030/5431683128";
+    private static final String TEST_NATIVE_ID = "ca-app-pub-3940256099942544/2247696110";
 
     private volatile boolean initialized = false;
     private boolean bannerRequested = false;
@@ -40,6 +53,10 @@ public class AdMobBannerPlugin extends Plugin {
     private WebView webView;
     private int originalPaddingBottom;
     private int reservedHeightPx;
+    private NativeAd nativeAd;
+    private FrameLayout nativeAdContainer;
+    private boolean nativeAdLoading = false;
+    private int nativeAdX, nativeAdY, nativeAdWidth, nativeAdHeight;
 
     @Override
     public void load() {
@@ -52,6 +69,7 @@ public class AdMobBannerPlugin extends Plugin {
                         initialized = true;
                         activity.runOnUiThread(() -> {
                             if (bannerRequested) loadBannerOnUiThread();
+                            if (nativeAdWidth > 0 && nativeAdHeight > 0) loadNativeAd();
                         });
                     });
             } catch (Exception error) {
@@ -74,6 +92,140 @@ public class AdMobBannerPlugin extends Plugin {
         bannerRequested = false;
         getActivity().runOnUiThread(this::destroyBanner);
         call.resolve();
+    }
+
+
+    @PluginMethod
+    public void positionNativeFeedAd(PluginCall call) {
+        nativeAdX = call.getInt("x", 0);
+        nativeAdY = call.getInt("y", -10000);
+        nativeAdWidth = call.getInt("width", 0);
+        nativeAdHeight = call.getInt("height", 0);
+        getActivity().runOnUiThread(() -> {
+            if (nativeAdWidth <= 0 || nativeAdHeight <= 0 ||
+                nativeAdY + nativeAdHeight < 0 ||
+                nativeAdY > getActivity().getResources().getDisplayMetrics().heightPixels /
+                    getActivity().getResources().getDisplayMetrics().density) {
+                if (nativeAdContainer != null) nativeAdContainer.setVisibility(View.GONE);
+                return;
+            }
+            ensureNativeContainer();
+            if (nativeAd != null) renderNativeAd();
+            else if (initialized) loadNativeAd();
+        });
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void hideNativeFeedAd(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            if (nativeAdContainer != null) nativeAdContainer.setVisibility(View.GONE);
+        });
+        call.resolve();
+    }
+
+    private void ensureNativeContainer() {
+        if (nativeAdContainer != null) return;
+        FrameLayout root = getActivity().findViewById(android.R.id.content);
+        nativeAdContainer = new FrameLayout(getActivity());
+        nativeAdContainer.setBackgroundColor(Color.WHITE);
+        nativeAdContainer.setVisibility(View.INVISIBLE);
+        root.addView(nativeAdContainer);
+    }
+
+    private void loadNativeAd() {
+        if (nativeAdLoading || nativeAd != null || !initialized) return;
+        nativeAdLoading = true;
+        NativeAdRequest request = new NativeAdRequest.Builder(
+            TEST_NATIVE_ID, java.util.Collections.singletonList(NativeAd.NativeAdType.NATIVE)).build();
+        NativeAdLoader.load(request, new NativeAdLoaderCallback() {
+            @Override public void onNativeAdLoaded(@NonNull NativeAd loadedAd) {
+                Activity activity = getActivity();
+                if (activity == null || activity.isFinishing()) {
+                    loadedAd.destroy();
+                    return;
+                }
+                activity.runOnUiThread(() -> {
+                    nativeAdLoading = false;
+                    if (nativeAd != null) nativeAd.destroy();
+                    nativeAd = loadedAd;
+                    renderNativeAd();
+                });
+            }
+            @Override public void onAdFailedToLoad(@NonNull LoadAdError error) {
+                nativeAdLoading = false;
+                Log.w(TAG, "Native feed ad failed to load: " + error);
+            }
+        });
+    }
+
+    private void renderNativeAd() {
+        if (nativeAd == null || nativeAdWidth <= 0 || nativeAdHeight <= 0) return;
+        Activity activity = getActivity();
+        ensureNativeContainer();
+        NativeAdView adView = new NativeAdView(activity);
+        adView.setBackgroundColor(Color.WHITE);
+        adView.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout layout = new LinearLayout(activity);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        TextView sponsored = new TextView(activity);
+        sponsored.setText("Sponsored");
+        sponsored.setTextSize(11);
+        sponsored.setTextColor(Color.GRAY);
+        sponsored.setTypeface(null, Typeface.BOLD);
+        TextView headline = new TextView(activity);
+        headline.setText(nativeAd.getHeadline());
+        headline.setTextSize(15);
+        headline.setTextColor(Color.rgb(24, 25, 26));
+        headline.setTypeface(null, Typeface.BOLD);
+        TextView advertiser = new TextView(activity);
+        advertiser.setText(nativeAd.getAdvertiser() == null ? "" : nativeAd.getAdvertiser());
+        advertiser.setTextSize(11);
+        advertiser.setTextColor(Color.DKGRAY);
+        TextView body = new TextView(activity);
+        body.setText(nativeAd.getBody() == null ? "" : nativeAd.getBody());
+        body.setTextSize(13);
+        body.setTextColor(Color.DKGRAY);
+        MediaView media = new MediaView(activity);
+        LinearLayout.LayoutParams mediaParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(150));
+        mediaParams.topMargin = dp(8);
+        Button cta = new Button(activity);
+        cta.setText(nativeAd.getCallToAction() == null ? "Learn more" : nativeAd.getCallToAction());
+        layout.addView(sponsored);
+        layout.addView(headline);
+        layout.addView(advertiser);
+        layout.addView(body);
+        layout.addView(media, mediaParams);
+        layout.addView(cta);
+        adView.addView(layout, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        adView.setHeadlineView(headline);
+        adView.setAdvertiserView(advertiser);
+        adView.setBodyView(body);
+        adView.setCallToActionView(cta);
+        adView.registerNativeAd(nativeAd, media);
+        nativeAdContainer.removeAllViews();
+        nativeAdContainer.addView(adView);
+        updateNativeAdPosition();
+        nativeAdContainer.setVisibility(View.VISIBLE);
+    }
+
+    private void updateNativeAdPosition() {
+        if (nativeAdContainer == null || webView == null) return;
+        int[] web = new int[2], root = new int[2];
+        webView.getLocationOnScreen(web);
+        getActivity().findViewById(android.R.id.content).getLocationOnScreen(root);
+        float density = getActivity().getResources().getDisplayMetrics().density;
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+            Math.round(nativeAdWidth * density), Math.round(nativeAdHeight * density));
+        lp.leftMargin = Math.round(nativeAdX * density) + web[0] - root[0];
+        lp.topMargin = Math.round(nativeAdY * density) + web[1] - root[1];
+        nativeAdContainer.setLayoutParams(lp);
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getActivity().getResources().getDisplayMetrics().density);
     }
 
     private void loadBannerOnUiThread() {
@@ -141,5 +293,8 @@ public class AdMobBannerPlugin extends Plugin {
         }
         reservedHeightPx = 0;
         webView = null;
+        if (nativeAdContainer != null) { if (nativeAdContainer.getParent() instanceof ViewGroup) ((ViewGroup) nativeAdContainer.getParent()).removeView(nativeAdContainer); nativeAdContainer = null; }
+        if (nativeAd != null) { nativeAd.destroy(); nativeAd = null; }
+        nativeAdWidth = nativeAdHeight = 0;
     }
 }
