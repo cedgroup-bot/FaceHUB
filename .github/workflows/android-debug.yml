@@ -684,7 +684,9 @@ jobs:
           sparse-checkout: package.json
       - id: app_version
         shell: bash
-        run: echo "name=$(node -p \"require('./package.json').version\")" >> "$GITHUB_OUTPUT"
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          echo "name=$VERSION" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           name: FaceHUB-v${{ steps.app_version.outputs.name }}-release
