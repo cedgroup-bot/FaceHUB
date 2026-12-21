@@ -4,7 +4,15 @@ import { createTurnCredential, fetchMeteredIceServers, parseIceUrls } from "./tu
 
 // Match the Firebase project validated from FaceHUB_GOOGLE_SERVICES_JSON in CI.
 // An explicit Edge Function setting supports a future project rotation without code changes.
-export const FIREBASE_PROJECT_ID = Deno.env.get("FACEHUB_FIREBASE_PROJECT_ID") || "facehub-f81c3";
+function configuredFirebaseProjectId(): string {
+  try {
+    return Deno.env.get("FACEHUB_FIREBASE_PROJECT_ID") || "facehub-f81c3";
+  } catch {
+    // Unit tests run without env permission; production Edge Functions can read secrets.
+    return "facehub-f81c3";
+  }
+}
+export const FIREBASE_PROJECT_ID = configuredFirebaseProjectId();
 const FIREBASE_ISSUER = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
 const FIREBASE_JWKS = createRemoteJWKSet(
   new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"),
