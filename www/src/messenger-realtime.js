@@ -63,6 +63,8 @@ export function createResilientRealtimeChannel({
             });
           } catch (error) {
             logger.warn('[FaceHUB] Messenger Realtime subscribe handler failed:', error);
+            // Treat synchronous restoration failures the same as rejected promises.
+            if (active && channel === nextChannel) scheduleRetry(nextChannel, 'CHANNEL_ERROR');
           }
           return;
         }
