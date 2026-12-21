@@ -26,14 +26,14 @@ export async function createSignedMediaUrlMap(paths, createSignedUrls, onError =
   return new Map(uniquePaths.map(path => [path, urls.get(path) || null]));
 }
 
-export function createRepostMedia(firstMedia, signedUrls) {
+export function createRepostMedia(firstMedia, signedUrls, thumbnailPath = null) {
   if (!firstMedia) return null;
   return {
     type: firstMedia.media_type,
     url: signedUrls?.get(firstMedia.storage_path) || null,
     storagePath: firstMedia.storage_path,
-    ...(firstMedia.media_type === 'video'
-      ? { thumbnailUrl: signedUrls?.get(firstMedia.storage_path + '.thumbnail.jpg') || null }
+    ...(firstMedia.media_type === 'video' && thumbnailPath
+      ? { thumbnailUrl: signedUrls?.get(thumbnailPath) || null }
       : {})
   };
 }
