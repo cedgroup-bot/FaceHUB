@@ -901,6 +901,7 @@
       }
       if (tab !== 'menu') closeFriendsOverlays();
       if (tab !== activeTab) pauseAllVideos();
+      if (tab !== 'feed') window.FaceHUB?.api?.hideNativeFeedAd?.().catch(() => {});
       activeTab = tab;
       document.querySelectorAll('.tab-view').forEach(s => s.classList.add('hidden'));
       document.getElementById(`tab-${tab}`).classList.remove('hidden');
@@ -1331,7 +1332,7 @@
       const cards = filtered.map((post, index) => {
         const card = renderPostCardHTML(post, 'feed');
         const insertAfter = Math.min(2, filtered.length - 1);
-        return card + (index === insertAfter ? '<div id="facehub-native-ad-slot" class="bg-white dark:bg-fh-darkCard rounded-2xl shadow-sm overflow-hidden" style="height:280px;min-height:280px" aria-label="Sponsored content"></div>' : '');
+        return card + (index === insertAfter ? '<div id="facehub-native-ad-slot" class="bg-white dark:bg-fh-darkCard rounded-2xl shadow-sm overflow-hidden" style="height:320px;min-height:320px" aria-label="Sponsored content"></div>' : '');
       });
       list.innerHTML = memorySection + cards.join('');
       requestAnimationFrame(positionFaceHubNativeFeedAd);
