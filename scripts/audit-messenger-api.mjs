@@ -139,10 +139,10 @@ for (const policy of ['messages_update_sender', 'messages_delete_sender']) {
     throw new Error('Membership hardening must replace permissive policy: ' + policy);
   }
 }
-if (!/create\\s+policy\\s+messages_update_sender[\\s\\S]*?using\\s*\\([\\s\\S]*?sender_id\\s*=\\s*\\(select\\s+auth\\.uid\\(\\)\\)[\\s\\S]*?private\\.is_conversation_member\\(conversation_id\\)/i.test(membershipPolicy)) {
+if (!/create\s+policy\s+messages_update_sender[\s\S]*?using\s*\([\s\S]*?sender_id\s*=\s*\(select\s+auth\.uid\(\)\)[\s\S]*?private\.is_conversation_member\(conversation_id\)/i.test(membershipPolicy)) {
   throw new Error('Message edits must require sender identity and current conversation membership');
 }
-if (!/create\\s+policy\\s+messages_delete_sender[\\s\\S]*?using\\s*\\([\\s\\S]*?sender_id\\s*=\\s*\\(select\\s+auth\\.uid\\(\\)\\)[\\s\\S]*?private\\.is_conversation_member\\(conversation_id\\)/i.test(membershipPolicy)) {
+if (!/create\s+policy\s+messages_delete_sender[\s\S]*?using\s*\([\s\S]*?sender_id\s*=\s*\(select\s+auth\.uid\(\)\)[\s\S]*?private\.is_conversation_member\(conversation_id\)/i.test(membershipPolicy)) {
   throw new Error('Message deletes must require sender identity and current conversation membership');
 }
 
