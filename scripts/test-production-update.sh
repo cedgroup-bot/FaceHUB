@@ -46,6 +46,8 @@ UPDATE_CERT="$(cert_sha "$UPDATE_APK")"
 [ -n "$BASELINE_CERT" ] && [ "$BASELINE_CERT" = "$UPDATE_CERT" ] || { echo "Production signing certificate mismatch." | tee -a "$RESULTS"; exit 1; }
 
 adb wait-for-device
+API_LEVEL="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+[ "$API_LEVEL" = "26" ] || { echo "Production update validation must run on Android 8/API 26." | tee -a "$RESULTS"; exit 1; }
 adb shell getprop sys.boot_completed | grep -q "1"
 adb install "$BASELINE_APK" | tee -a "$RESULTS"
 adb shell am force-stop "$PACKAGE"
