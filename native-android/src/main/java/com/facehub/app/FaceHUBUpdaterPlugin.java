@@ -12,7 +12,6 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -30,15 +29,38 @@ public class FaceHUBUpdaterPlugin extends Plugin {
 
     @PluginMethod
     public void status(PluginCall call) {
-        File apk = savedApk();
-        JSObject out = new JSObject();
-        out.put("downloaded", apk.isFile() && apk.length() > 0);
-        out.put("size", apk.isFile() ? apk.length() : 0);
-        out.put("canInstallPackages", Build.VERSION.SDK_INT < 26 ||
-                getContext().getPackageManager().canRequestPackageInstalls());
-        out.put("installPermissionRequired", Build.VERSION.SDK_INT >= 26 &&
-                !getContext().getPackageManager().canRequestPackageInstalls());
-        call.resolve(out);
+        try {
+            PackageInfo installed = getContext().getPackageManager()
+                    .getPackageInfo(getContext().getPackageName(), 0);
+            long installedCode = versionCode(installed);
+            File apk = savedApk();
+            PackageInfo pending = apk.isFile() ? getContext().getPackageManager()
+                    .getPackageArchiveInfo(apk.getAbsolutePath(), 0) : null;
+            boolean downloaded = pending != null &&
+                    getContext().getPackageName().equals(pending.packageName) &&
+                    versionCode(pending) > installedCode;
+            // After a successful in-place update, the retained APK is no longer newer.
+            // Remove it so resume never offers an already-installed package again.
+            if (apk.exists() && !downloaded) apk.delete();
+            JSObject out = new JSObject();
+            out.put("downloaded", downloaded);
+            out.put("size", downloaded ? apk.length() : 0);
+            out.put("currentVersionName", installed.versionName);
+            out.put("currentVersionCode", installedCode);
+            out.put("pendingVersionName", downloaded ? pending.versionName : "");
+            out.put("pendingVersionCode", downloaded ? versionCode(pending) : 0);
+            out.put("canInstallPackages", Build.VERSION.SDK_INT < 26 ||
+                    getContext().getPackageManager().canRequestPackageInstalls());
+            out.put("installPermissionRequired", Build.VERSION.SDK_INT >= 26 &&
+                    !getContext().getPackageManager().canRequestPackageInstalls());
+            call.resolve(out);
+        } catch (Exception error) {
+            call.reject("Could not inspect the installed FaceHUB version: " + error.getMessage());
+        }
+    }
+
+    private long versionCode(PackageInfo info) {
+        return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
     }
 
     @PluginMethod
@@ -107,8 +129,8 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                 }
                 PackageInfo installed = getContext().getPackageManager()
                         .getPackageInfo(getContext().getPackageName(), 0);
-                long candidateCode = Build.VERSION.SDK_INT >= 28 ? candidate.getLongVersionCode() : candidate.versionCode;
-                long installedCode = Build.VERSION.SDK_INT >= 28 ? installed.getLongVersionCode() : installed.versionCode;
+                long candidateCode = versionCode(candidate);
+                long installedCode = versionCode(installed);
                 if (candidateCode <= installedCode) {
                     throw new IllegalStateException("Downloaded APK is not newer than the installed FaceHUB version.");
                 }
@@ -135,6 +157,18 @@ public class FaceHUBUpdaterPlugin extends Plugin {
         File apk = savedApk();
         if (!apk.isFile() || apk.length() == 0) {
             call.reject("No verified update APK is saved. Download the update first.");
+            return;
+        }
+        try {
+            PackageInfo candidate = getContext().getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), 0);
+            PackageInfo installed = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+            if (candidate == null || !getContext().getPackageName().equals(candidate.packageName) ||
+                    versionCode(candidate) <= versionCode(installed)) {
+                call.reject("The saved APK is not a newer FaceHUB update.");
+                return;
+            }
+        } catch (Exception error) {
+            call.reject("Could not validate the saved APK before installation.");
             return;
         }
         try {
