@@ -121,3 +121,16 @@ test('Feed media URL signing success returns the signed URL', async () => {
   );
   assert.equal(url, 'signed:page-owner/posts/post-1/photo.jpg');
 });
+
+test('attaches a separately signed private poster URL to video repost media', async () => {
+  const { createRepostMedia } = await import('../www/src/feed-media-signing.js');
+  const media = { media_type: 'video', storage_path: 'owner/posts/post/clip.mp4' };
+  const urls = new Map([
+    [media.storage_path, 'signed-video'],
+    [media.storage_path + '.thumbnail.jpg', 'signed-poster']
+  ]);
+  assert.deepEqual(createRepostMedia(media, urls), {
+    type: 'video', url: 'signed-video', storagePath: media.storage_path,
+    thumbnailUrl: 'signed-poster'
+  });
+});
