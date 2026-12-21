@@ -2,6 +2,7 @@ import { App } from '@capacitor/app';
 import { registerPlugin } from '@capacitor/core';
 
 const AdMobBanner = registerPlugin('AdMobBanner');
+const ReleaseUpdate = registerPlugin('ReleaseUpdate');
 import { showMessengerBubble, hideMessengerBubble } from './chat-bubbles.js';
 import { syncPushRegistration, unregisterCurrentPushDevice } from './push-notifications.js';
 import { watchIncomingCalls, stopWatchingIncomingCalls, startCall } from './calls.js';
@@ -42,6 +43,37 @@ window.FaceHUB.api.hideMessengerBubble = hideMessengerBubble;
 window.FaceHUB.api.positionNativeFeedAd = options => AdMobBanner.positionNativeFeedAd(options);
 window.FaceHUB.api.hideNativeFeedAd = () => AdMobBanner.hideNativeFeedAd();
 
+let faceHubUpdateCheckInFlight = false;
+let faceHubUpdatePromptedTag = null;
+
+async function checkFaceHubForUpdates(force = false) {
+  if (faceHubUpdateCheckInFlight) return;
+  faceHubUpdateCheckInFlight = true;
+  try {
+    const status = await ReleaseUpdate.checkForUpdate();
+    if (!status?.updateAvailable) return status;
+    if (!force && faceHubUpdatePromptedTag === status.tag) return status;
+    faceHubUpdatePromptedTag = status.tag;
+    const accepted = window.confirm(
+      'A new FaceHUB update is available (' + status.tag +
+      '). Install it now? Your account and app data will remain on this device.'
+    );
+    if (!accepted) return status;
+    const result = await ReleaseUpdate.downloadAndInstall();
+    if (result?.needsUnknownSourcesPermission) {
+      window.alert('Allow FaceHUB to install updates on the next screen, then return to FaceHUB and choose Check for updates again.');
+    }
+    return result;
+  } catch (error) {
+    console.warn('[FaceHUB] Update check/install deferred:', error?.message || error);
+    return null;
+  } finally {
+    faceHubUpdateCheckInFlight = false;
+  }
+}
+
+window.FaceHUB.api.checkForUpdate = () => checkFaceHubForUpdates(true);
+
 
 
 // Foreground Messenger events update the same native notification that the
@@ -70,6 +102,7 @@ function dispatchFaceHubUrl(url) {
 }
 App.addListener('appUrlOpen', event => dispatchFaceHubUrl(event.url));
 App.addListener('appStateChange', ({ isActive }) => {
+  if (isActive) checkFaceHubForUpdates();
   const userId = runtime.session?.user?.id;
   syncMessengerPresence(userId, isActive);
   if (isActive && runtime.session?.user) {
@@ -105,6 +138,8 @@ window.addEventListener('online', () => {
   });
   syncMessengerPresence(userId);
 });
+checkFaceHubForUpdates();
+
 App.getLaunchUrl().then(result => dispatchFaceHubUrl(result?.url)).catch(error => {
   console.warn('[FaceHUB] Could not read launch URL:', error);
 });
