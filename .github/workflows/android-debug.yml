@@ -364,9 +364,9 @@ jobs:
               '                <action android:name="' + updateAction + '" />',
               '                <category android:name="android.intent.category.DEFAULT" />',
               '            </intent-filter>'
-            ].join('\\n');
+            ].join('\n');
             const mainEnd = xml.indexOf('</activity>', activityStart);
-            xml = xml.slice(0, mainEnd) + actionFilter + '\\n        ' + xml.slice(mainEnd);
+            xml = xml.slice(0, mainEnd) + actionFilter + '\n        ' + xml.slice(mainEnd);
           }
           if (!xml.includes('com.facehub.app.FaceHubMessagingService')) {
             const serviceConfig = [
