@@ -84,7 +84,7 @@ test('keeps repost card media recoverable when its signed URL is unavailable', a
   const signedUrls = new Map([[firstMedia.storage_path, null]]);
   const { createRepostMedia } = await import('../www/src/feed-media-signing.js');
   assert.deepEqual(createRepostMedia(firstMedia, signedUrls), {
-    type: 'video', url: null, storagePath: 'account/posts/post/video.mp4', thumbnailUrl: null
+    type: 'video', url: null, storagePath: 'account/posts/post/video.mp4'
   });
   assert.equal(createRepostMedia(null, signedUrls), null);
 });
@@ -98,7 +98,7 @@ test('one repost media signing failure does not block other repost cards', async
   const cards = [failed, healthy].map(item => createRepostMedia(item, signedUrls));
   assert.deepEqual(cards, [
     { type: 'image', url: null, storagePath: failed.storage_path },
-    { type: 'video', url: 'signed-video', storagePath: healthy.storage_path, thumbnailUrl: null }
+    { type: 'video', url: 'signed-video', storagePath: healthy.storage_path }
   ]);
 });
 
@@ -129,7 +129,7 @@ test('attaches a separately signed private poster URL to video repost media', as
     [media.storage_path, 'signed-video'],
     [media.storage_path + '.thumbnail.jpg', 'signed-poster']
   ]);
-  assert.deepEqual(createRepostMedia(media, urls), {
+  assert.deepEqual(createRepostMedia(media, urls, media.storage_path + '.thumbnail.jpg'), {
     type: 'video', url: 'signed-video', storagePath: media.storage_path,
     thumbnailUrl: 'signed-poster'
   });
