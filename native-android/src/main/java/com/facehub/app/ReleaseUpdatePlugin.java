@@ -132,7 +132,8 @@ public class ReleaseUpdatePlugin extends Plugin {
             } catch (Exception error) {
                 Log.e(TAG, "Update download/install failed", error);
                 getActivity().runOnUiThread(() -> call.reject(
-                    "Update could not be installed. The verified download is retained when possible; retry from Check for updates.", error));
+                    "Update could not be installed. The verified download is retained when possible; retry from Check for updates. " +
+                    error.getMessage()));
             }
         });
     }
