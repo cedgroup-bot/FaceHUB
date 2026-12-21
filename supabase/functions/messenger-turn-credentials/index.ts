@@ -2,7 +2,9 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { createRemoteJWKSet, jwtVerify } from "https://deno.land/x/jose@v5.9.6/index.ts";
 import { createTurnCredential, fetchMeteredIceServers, parseIceUrls } from "./turn-credentials.ts";
 
-const FIREBASE_PROJECT_ID = "peoplehub-bdc03";
+// Match the Firebase project validated from FaceHUB_GOOGLE_SERVICES_JSON in CI.
+// An explicit Edge Function setting supports a future project rotation without code changes.
+export const FIREBASE_PROJECT_ID = Deno.env.get("FACEHUB_FIREBASE_PROJECT_ID") || "facehub-f81c3";
 const FIREBASE_ISSUER = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
 const FIREBASE_JWKS = createRemoteJWKSet(
   new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"),
