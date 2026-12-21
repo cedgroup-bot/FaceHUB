@@ -85,6 +85,7 @@ for (const [label, pattern] of realtimeBackendLifecycle) {
   if (!pattern.test(backend)) throw new Error('Missing Messenger backend lifecycle behavior: ' + label);
 }
 const calls = readFileSync('www/src/calls.js', 'utf8');
+const remoteMedia = readFileSync('www/src/remote-media.mjs', 'utf8');
 const callRecovery = [
   ['call signaling reconnects through the shared resilient channel', /createResilientRealtimeChannel\([\s\S]*?channelName:\s*'fh-call-signals-'[\s\S]*?onSubscribed:/],
   ['call signaling replays durable signals after reconnect', /onSubscribed:\s*async\s*\(\)\s*=>\s*\{[\s\S]*?from\('call_signals'\)[\s\S]*?handleSignal\(signal\)/],
@@ -160,8 +161,8 @@ if (!/create\s+policy\s+messages_delete_sender[\s\S]*?using\s*\([\s\S]*?sender_i
 }
 
 const remoteVideoRecovery = [
-  ['remote WebRTC handler accepts streamless tracks', /pc\.ontrack\s*=\s*event\s*=>[\s\S]*?event\.track[\s\S]*?incomingTracks\.push\(incomingTrack\)/],
-  ['remote video copies associated stream tracks without duplicates', /event\.streams\?\.flatMap\([\s\S]*?remoteStream\.getTracks\(\)\.some\(existing\s*=>\s*existing\.id\s*===\s*track\.id\)/],
+  ['remote WebRTC handler accepts streamless tracks', /pc\.ontrack\s*=\s*event\s*=>[\s\S]*?event\.track[\s\S]*?addRemoteTracks\(remoteStream,\s*event\)/],
+  ['remote video copies associated stream tracks without duplicates', /event\.streams\?\.flatMap\([\s\S]*?existingIds\s*=\s*new Set\(remoteStream\.getTracks\(\)\.map\(track\s*=>\s*track\.id\)\)[\s\S]*?existingIds\.has\(track\.id\)[\s\S]*?remoteStream\.addTrack\(track\)/],
   ['remote video attempts playback when media is ready', /loadedmetadata',[\s\S]*?playRemoteVideo[\s\S]*?canplay',[\s\S]*?playRemoteVideo/],
   ['remote video retries playback after a user gesture', /const resume = \(\) => \{[\s\S]*?remoteVideo\.play\(\)[\s\S]*?document\.addEventListener\('pointerdown', resume/],
 ];
