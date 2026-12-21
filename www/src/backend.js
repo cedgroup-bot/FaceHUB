@@ -471,18 +471,21 @@ export async function createPost({ body = '', visibility = 'public', files = [] 
 
       uploadedPaths.push(path);
 
-      // Store a reusable private poster beside the source video. The suffix is
-      // deterministic, so no schema migration or public bucket is required.
+      // Store a reusable private poster beside the source video. Its own
+      // post_media row makes the existing per-post Storage read policy authorize
+      // the poster for the same viewers as the original video.
+      let thumbnailPath = null;
       if (mediaType === 'video') {
         const thumbnail = await createVideoThumbnailBlob(file);
         if (thumbnail) {
-          const thumbnailPath = path + '.thumbnail.jpg';
-          const thumbnailUpload = await supabase.storage.from('facehub-media').upload(thumbnailPath, thumbnail, {
+          const candidatePath = path + '.thumbnail.jpg';
+          const thumbnailUpload = await supabase.storage.from('facehub-media').upload(candidatePath, thumbnail, {
             contentType: 'image/jpeg', upsert: false
           });
           if (thumbnailUpload.error) {
             console.warn('[FaceHUB] Video thumbnail upload skipped:', thumbnailUpload.error.message);
           } else {
+            thumbnailPath = candidatePath;
             uploadedPaths.push(thumbnailPath);
           }
         }
@@ -493,6 +496,20 @@ export async function createPost({ body = '', visibility = 'public', files = [] 
         media_type: mediaType, mime_type: mimeType, byte_size: file.size, position
       });
       if (mediaInsert.error) throw new Error(`Post media could not be saved: ${mediaInsert.error.message}`);
+
+      if (thumbnailPath) {
+        const posterRow = await supabase.from('post_media').insert({
+          post_id: post.id, owner_id: user.id, storage_path: thumbnailPath,
+          media_type: 'image', mime_type: 'image/jpeg', byte_size: 0, position: 1000 + position
+        });
+        if (posterRow.error) {
+          console.warn('[FaceHUB] Video thumbnail metadata could not be saved; poster will be omitted:', posterRow.error.message);
+          const cleanup = await supabase.storage.from('facehub-media').remove([thumbnailPath]);
+          if (cleanup.error) console.warn('[FaceHUB] Orphan poster cleanup failed:', cleanup.error.message);
+          uploadedPaths.splice(uploadedPaths.indexOf(thumbnailPath), 1);
+          thumbnailPath = null;
+        }
+      }
     }
   } catch (publishError) {
     const rollback = await supabase.from('posts').delete()
