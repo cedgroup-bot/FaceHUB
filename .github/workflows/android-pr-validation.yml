@@ -362,10 +362,21 @@ jobs:
             adb install -r "/home/runner/work/FaceHUB/FaceHUB/android/app/build/outputs/apk/debug/app-debug.apk"
             adb shell am force-stop com.facehub.app
             adb shell monkey -p com.facehub.app 1
-            for attempt in $(seq 1 30); do if adb shell ps | grep -q '[c]om.facehub.app'; then echo "FaceHUB process detected successfully on Android API 24."; exit 0; fi; sleep 2; done
-            adb logcat -d -t 500
-            echo "::error::FaceHUB did not remain running after launch on Android API 24."
-            exit 1
+            RUNNING=0
+            for attempt in $(seq 1 30); do
+              if adb shell pidof com.facehub.app >/dev/null 2>&1; then
+                RUNNING=1
+                echo "FaceHUB process detected successfully on Android API 24 (attempt $attempt)."
+                break
+              fi
+              sleep 2
+            done
+            if [ "$RUNNING" -ne 1 ]; then
+              echo "::error::FaceHUB did not remain running after launch on Android API 24."
+              adb logcat -d -t 500
+              exit 1
+            fi
+            echo "Android API 24 install and cold-start smoke test passed."
 
       - name: Audit Android API compatibility
         shell: bash
