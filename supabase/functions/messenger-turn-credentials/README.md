@@ -52,6 +52,8 @@ supabase functions deploy messenger-turn-credentials
 deno test --allow-net supabase/functions/messenger-turn-credentials/turn-credentials_test.ts
 ```
 
+The Firebase compatibility verifier uses the FaceHUB Android Firebase project validated by CI (`facehub-f81c3`). If the Firebase project is intentionally rotated, set the Edge Function secret `FACEHUB_FIREBASE_PROJECT_ID` to the exact `project_info.project_id` from the same `google-services.json` used to build the app. Do not point the Android app and TURN verifier at different Firebase projects.
+
 The function first verifies the Supabase access token through Supabase Auth, matching the current FaceHUB web client session, and resolves its user ID to `profiles.id`. For compatibility, it also accepts a valid Firebase ID token from the configured Firebase project (with verified email) and resolves that UID through `profiles.firebase_uid`. Both paths then require active call participation and current membership of exactly the two direct-conversation participants. The service-role key remains server-side.
 Responses use `Cache-Control: no-store`. STUN-only fallback in the client may fail on
 restrictive networks. Production acceptance still requires two-account real-device
