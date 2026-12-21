@@ -534,6 +534,24 @@ jobs:
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
+      # Publish only from an explicitly dispatched, production-signed build.
+      # The publisher independently checks APK package/version/certificate and Ed25519 key pairing.
+      - name: Publish signed update to Supabase
+        if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true'
+        shell: bash
+        env:
+          FACEHUB_SUPABASE_URL: ${{ secrets.FACEHUB_SUPABASE_URL }}
+          FACEHUB_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.FACEHUB_SUPABASE_SERVICE_ROLE_KEY }}
+          FACEHUB_RELEASE_ADMIN_TOKEN: ${{ secrets.FACEHUB_RELEASE_ADMIN_TOKEN }}
+          FACEHUB_RELEASE_PRIVATE_KEY_PKCS8_B64: ${{ secrets.FACEHUB_RELEASE_PRIVATE_KEY_PKCS8_B64 }}
+          FACEHUB_RELEASE_CERT_SHA256: ${{ secrets.FACEHUB_RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          test -s "$APK"
+          export PATH="$BUILD_TOOLS:$PATH"
+          npm run publish:updates -- "$APK" 850 "FaceHUB v1.0.29: improvements, stability, and updater test."
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
