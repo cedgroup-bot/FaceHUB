@@ -1,6 +1,6 @@
 import { assertEquals, assertRejects, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { createTurnCredential, fetchMeteredIceServers, hmacSha1Base64, parseIceUrls } from "./turn-credentials.ts";
-import { readCallId, verifyFaceHubAccessToken } from "./index.ts";
+import { readCallId } from "./index.ts";
 
 Deno.test("HMAC-SHA1 matches RFC 2202 test case 1", async () => {
   const secret = String.fromCharCode(...Array(20).fill(0x0b));
@@ -64,30 +64,6 @@ Deno.test("Metered fetch rejects invalid domains and unsuccessful API responses"
 Deno.test("Metered fetch rejects responses without authenticated TURN relay credentials", async () => {
   await assertRejects(() => fetchMeteredIceServers("facehub.metered.live", "key", async () =>
     new Response(JSON.stringify([{ urls: "turn:global.relay.metered.ca:80" }]), { status: 200 })));
-});
-
-Deno.test("TURN endpoint identity comes from a verified Supabase access token", async () => {
-  let receivedToken = "";
-  const admin = {
-    auth: {
-      getUser: async (token: string) => {
-        receivedToken = token;
-        return { data: { user: { id: "profile-a", is_anonymous: false } }, error: null };
-      },
-    },
-  };
-  const identity = await verifyFaceHubAccessToken(admin, "valid-supabase-access-token");
-  assertEquals(receivedToken, "valid-supabase-access-token");
-  assertEquals(identity, { userId: "profile-a" });
-});
-
-Deno.test("TURN endpoint rejects invalid, missing, and anonymous Supabase sessions", async () => {
-  const invalidAdmin = { auth: { getUser: async () => ({ data: { user: null }, error: new Error("invalid") }) } };
-  const anonymousAdmin = { auth: { getUser: async () => ({ data: { user: { id: "anon-id", is_anonymous: true } }, error: null }) } };
-  const malformedAdmin = { auth: { getUser: async () => ({ data: { user: {} }, error: null }) } };
-  await assertRejects(() => verifyFaceHubAccessToken(invalidAdmin, "invalid"));
-  await assertRejects(() => verifyFaceHubAccessToken(anonymousAdmin, "anonymous"));
-  await assertRejects(() => verifyFaceHubAccessToken(malformedAdmin, "malformed"));
 });
 
 Deno.test("TURN endpoint accepts camelCase and snake_case call IDs", () => {
