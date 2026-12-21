@@ -372,6 +372,20 @@ jobs:
           disable-animations: true
           script: bash "$GITHUB_WORKSPACE/.github/scripts/android-api24-smoke.sh"
 
+      - name: Install and cold-start on Android 7.1 (API 25)
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
+        with:
+          api-level: 25
+          target: default
+          arch: x86_64
+          profile: Nexus 5
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/android-api24-smoke.sh"
+
       - name: Upload validation APK
         if: success()
         uses: actions/upload-artifact@v4
