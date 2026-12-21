@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -587,6 +587,23 @@ jobs:
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Publish verified production APK as a GitHub Release
+        if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FACEHUB_VERSION: ${{ steps.app_version.outputs.name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          SHA_FILE="$RUNNER_TEMP/FaceHUB.apk.sha256"
+          sha256sum "$APK" | awk '{print $1 "  FaceHUB.apk"}' > "$SHA_FILE"
+          TAG="v${FACEHUB_VERSION}-build.${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" "$APK#FaceHUB.apk" "$SHA_FILE#FaceHUB.apk.sha256" \
+            --title "FaceHUB v${FACEHUB_VERSION} build ${GITHUB_RUN_NUMBER}" \
+            --notes "Production-signed FaceHUB APK. Package: com.facehub.app. Version name: ${FACEHUB_VERSION}. The signing certificate was verified against FACEHUB_RELEASE_CERT_SHA256 before publication. SHA-256 is included as FaceHUB.apk.sha256."
+          echo "Published verified APK release: $TAG"
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
