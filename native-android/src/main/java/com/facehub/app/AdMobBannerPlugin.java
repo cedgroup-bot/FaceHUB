@@ -268,16 +268,23 @@ public class AdMobBannerPlugin extends Plugin {
                 Log.w(TAG, "Banner ad failed to load: " + error);
                 activity.runOnUiThread(() -> {
                     if (adContainer != null) adContainer.setVisibility(View.GONE);
+                    // Do not leave an empty banner-sized gap when the request fails.
+                    restoreWebViewBottomPadding();
                 });
             }
         });
     }
 
-    private void destroyBanner() {
+    private void restoreWebViewBottomPadding() {
         if (webView != null && reservedHeightPx > 0) {
             webView.setPadding(webView.getPaddingLeft(), webView.getPaddingTop(),
                 webView.getPaddingRight(), originalPaddingBottom);
+            reservedHeightPx = 0;
         }
+    }
+
+    private void destroyBanner() {
+        restoreWebViewBottomPadding();
         if (adView != null) {
             if (adView.getParent() instanceof ViewGroup) {
                 ((ViewGroup) adView.getParent()).removeView(adView);
