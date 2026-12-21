@@ -31,7 +31,10 @@ export function createRepostMedia(firstMedia, signedUrls) {
   return {
     type: firstMedia.media_type,
     url: signedUrls?.get(firstMedia.storage_path) || null,
-    storagePath: firstMedia.storage_path
+    storagePath: firstMedia.storage_path,
+    ...(firstMedia.media_type === 'video'
+      ? { thumbnailUrl: signedUrls?.get(firstMedia.storage_path + '.thumbnail.jpg') || null }
+      : {})
   };
 }
 
