@@ -155,6 +155,7 @@ async function latestRelease() {
 
 export async function checkForUpdates({ force = false } = {}) {
   if (inFlightCheck) return inFlightCheck;
+  if (force) dismissedUpdateKey = null;
   inFlightCheck = (async () => {
     const release = await latestRelease();
     const installed = await NativeUpdater.status();
