@@ -9,6 +9,7 @@ let remoteStream = null;
 let pendingIce = [];
 let turnRefreshTimer = null;
 let connectionTimer = null;
+let iceRestartTimer = null;
 const handledIncomingCalls = new Set();
 const handledSignalIds = new Set();
 let ringtoneContext = null;
@@ -368,12 +369,17 @@ async function createPeerConnection() {
     if (active?.id !== callId || active.pc !== pc) return;
     if (pc.connectionState === 'connected') {
       if (connectionTimer) clearTimeout(connectionTimer);
+      if (iceRestartTimer) clearTimeout(iceRestartTimer);
       connectionTimer = null;
+      iceRestartTimer = null;
+      active.iceRestartAttempts = 0;
       stopCallTone();
       showCall('Connected');
     } else if (pc.connectionState === 'failed') {
-      showCall('Call connection failed');
-      finishCall('failed').catch(error => console.error('[FaceHUB] Failed to close disconnected call:', error));
+      attemptIceRestart(callId, pc).catch(error => {
+        console.error('[FaceHUB] Could not recover failed ICE connection:', error);
+        finishCall('failed').catch(console.error);
+      });
     } else if (pc.connectionState === 'disconnected' || pc.connectionState === 'connecting') {
       showCall('Connecting…');
     }
@@ -409,7 +415,9 @@ async function cleanup() {
   stopCallTone();
   if (turnRefreshTimer) clearTimeout(turnRefreshTimer);
   if (connectionTimer) clearTimeout(connectionTimer);
+  if (iceRestartTimer) clearTimeout(iceRestartTimer);
   connectionTimer = null;
+  iceRestartTimer = null;
   turnRefreshTimer = null;
   if (stopSignalChannel) stopSignalChannel();
   stopSignalChannel = null;
@@ -487,6 +495,48 @@ export async function finishCall(status = 'ended') {
   if (updateError) throw updateError;
   if (signalError) console.warn('[FaceHUB] Call state ended, but the end signal could not be delivered:', signalError);
 }
+async function attemptIceRestart(callId, pc) {
+  if (active?.id !== callId || active.pc !== pc) return;
+  if (pc.signalingState !== 'stable') {
+    if (iceRestartTimer) clearTimeout(iceRestartTimer);
+    iceRestartTimer = setTimeout(() => attemptIceRestart(callId, pc), 3000);
+    return;
+  }
+  active.iceRestartAttempts = (active.iceRestartAttempts || 0) + 1;
+  if (active.iceRestartAttempts > 2) {
+    notify('The call could not recover its network connection.');
+    await finishCall('failed');
+    return;
+  }
+  showCall('Reconnecting…');
+  try {
+    const config = await loadRtcConfiguration();
+    if (active?.id !== callId || active.pc !== pc) return;
+    pc.setConfiguration({ ...pc.getConfiguration(), iceServers: config.iceServers });
+    const offer = await pc.createOffer({ iceRestart: true });
+    await pc.setLocalDescription(offer);
+    await publish('offer', offer, callId);
+    if (iceRestartTimer) clearTimeout(iceRestartTimer);
+    iceRestartTimer = setTimeout(() => {
+      if (active?.id === callId && active.pc === pc && pc.connectionState !== 'connected') {
+        attemptIceRestart(callId, pc).catch(error => {
+          console.error('[FaceHUB] ICE restart retry failed:', error);
+          finishCall('failed').catch(console.error);
+        });
+      }
+    }, 12000);
+  } catch (error) {
+    console.error('[FaceHUB] ICE restart failed:', error);
+    if (active?.id !== callId || active.pc !== pc) return;
+    if (active.iceRestartAttempts >= 2) {
+      await finishCall('failed');
+      return;
+    }
+    if (iceRestartTimer) clearTimeout(iceRestartTimer);
+    iceRestartTimer = setTimeout(() => attemptIceRestart(callId, pc), 3000);
+  }
+}
+
 function requestIncomingCallAnswer(callId, caller, type) {
   return new Promise(resolve => {
     const existing = byId('fh-incoming-call');
