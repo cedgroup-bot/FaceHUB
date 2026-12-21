@@ -56,6 +56,8 @@ public class AdMobBannerPlugin extends Plugin {
     private NativeAd nativeAd;
     private FrameLayout nativeAdContainer;
     private boolean nativeAdLoading = false;
+    // Invalidates callbacks from requests that outlive a hide/cleanup operation.
+    private int nativeAdRequestGeneration = 0;
     private int nativeAdX, nativeAdY, nativeAdWidth, nativeAdHeight;
 
     @Override
@@ -136,6 +138,7 @@ public class AdMobBannerPlugin extends Plugin {
     private void loadNativeAd() {
         if (nativeAdLoading || nativeAd != null || !initialized) return;
         nativeAdLoading = true;
+        final int requestGeneration = ++nativeAdRequestGeneration;
         NativeAdRequest request = new NativeAdRequest.Builder(
             (BuildConfig.DEBUG ? TEST_NATIVE_ID : LIVE_NATIVE_ID), java.util.Collections.singletonList(NativeAd.NativeAdType.NATIVE)).build();
         NativeAdLoader.load(request, new NativeAdLoaderCallback() {
@@ -143,9 +146,14 @@ public class AdMobBannerPlugin extends Plugin {
                 Activity activity = getActivity();
                 if (activity == null || activity.isFinishing()) {
                     loadedAd.destroy();
+                    if (requestGeneration == nativeAdRequestGeneration) nativeAdLoading = false;
                     return;
                 }
                 activity.runOnUiThread(() -> {
+                    if (requestGeneration != nativeAdRequestGeneration) {
+                        loadedAd.destroy();
+                        return;
+                    }
                     nativeAdLoading = false;
                     if (nativeAd != null) nativeAd.destroy();
                     nativeAd = loadedAd;
@@ -153,7 +161,7 @@ public class AdMobBannerPlugin extends Plugin {
                 });
             }
             @Override public void onAdFailedToLoad(@NonNull LoadAdError error) {
-                nativeAdLoading = false;
+                if (requestGeneration == nativeAdRequestGeneration) nativeAdLoading = false;
                 Log.w(TAG, "Native feed ad failed to load: " + error);
             }
         });
@@ -284,6 +292,9 @@ public class AdMobBannerPlugin extends Plugin {
     }
 
     private void destroyBanner() {
+        // A late native-ad callback must not recreate views after this cleanup.
+        nativeAdRequestGeneration++;
+        nativeAdLoading = false;
         restoreWebViewBottomPadding();
         if (adView != null) {
             if (adView.getParent() instanceof ViewGroup) {
