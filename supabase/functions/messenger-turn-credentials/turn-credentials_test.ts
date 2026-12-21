@@ -1,6 +1,6 @@
 import { assertEquals, assertRejects, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { createTurnCredential, fetchMeteredIceServers, hmacSha1Base64, parseIceUrls } from "./turn-credentials.ts";
-import { readCallId, verifyFaceHUBIdentity } from "./index.ts";
+import { authorizeDirectCall, readCallId, verifyFaceHUBIdentity } from "./index.ts";
 
 Deno.test("HMAC-SHA1 matches RFC 2202 test case 1", async () => {
   const secret = String.fromCharCode(...Array(20).fill(0x0b));
@@ -103,4 +103,100 @@ Deno.test("TURN endpoint rejects invalid Supabase and Firebase bearer tokens", a
     },
   };
   await assertRejects(() => verifyFaceHUBIdentity(admin, "not-a-valid-token"));
+});
+
+
+function turnAuthorizationAdmin(rows: Record<string, unknown>) {
+  return {
+    from(table: string) {
+      let selected = "";
+      let filters: Record<string, unknown> = {};
+      const query = {
+        select(columns: string) { selected = columns; return query; },
+        eq(column: string, value: unknown) { filters[column] = value; return query; },
+        async maybeSingle() {
+          const key = table === "profiles"
+            ? (filters.firebase_uid ? "firebaseProfile" : "supabaseProfile")
+            : table === "call_sessions" ? "call" : "conversation";
+          return { data: rows[key] ?? null, error: null };
+        },
+        then(resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) {
+          const value = Promise.resolve({
+            data: rows.members ?? [],
+            error: null,
+          });
+          return value.then(resolve, reject);
+        },
+      };
+      return query;
+    },
+  };
+}
+
+Deno.test("TURN authorization maps Supabase and Firebase identities to the same FaceHUB profile", async () => {
+  const callId = "123e4567-e89b-42d3-a456-426614174000";
+  const rows = {
+    supabaseProfile: { id: "profile-a" },
+    firebaseProfile: { id: "profile-a" },
+    call: {
+      id: callId, conversation_id: "conversation-a",
+      caller_id: "profile-a", callee_id: "profile-b", status: "accepted",
+    },
+    conversation: { id: "conversation-a", kind: "direct" },
+    members: [{ user_id: "profile-a" }, { user_id: "profile-b" }],
+  };
+  const admin = turnAuthorizationAdmin(rows);
+  const supabaseResult = await authorizeDirectCall(admin, "profile-a", callId, "supabase");
+  const firebaseResult = await authorizeDirectCall(admin, "firebase-uid-a", callId, "firebase");
+  assertEquals(supabaseResult.ok, true);
+  assertEquals(firebaseResult.ok, true);
+  if (supabaseResult.ok && firebaseResult.ok) {
+    assertEquals(supabaseResult.profileId, firebaseResult.profileId);
+    assertEquals(supabaseResult.otherId, "profile-b");
+  }
+});
+
+Deno.test("TURN authorization rejects nonparticipants and changed direct membership", async () => {
+  const callId = "123e4567-e89b-42d3-a456-426614174000";
+  const base = {
+    supabaseProfile: { id: "profile-outsider" },
+    call: {
+      id: callId, conversation_id: "conversation-a",
+      caller_id: "profile-a", callee_id: "profile-b", status: "accepted",
+    },
+    conversation: { id: "conversation-a", kind: "direct" },
+    members: [{ user_id: "profile-a" }, { user_id: "profile-b" }],
+  };
+  const outsider = await authorizeDirectCall(turnAuthorizationAdmin(base), "profile-outsider", callId, "supabase");
+  assertEquals(outsider.ok, false);
+
+  const extraMember = await authorizeDirectCall(turnAuthorizationAdmin({
+    ...base,
+    supabaseProfile: { id: "profile-a" },
+    members: [
+      { user_id: "profile-a" }, { user_id: "profile-b" }, { user_id: "profile-c" },
+    ],
+  }), "profile-a", callId, "supabase");
+  assertEquals(extraMember.ok, false);
+});
+
+Deno.test("TURN authorization rejects ended calls and non-direct conversations", async () => {
+  const callId = "123e4567-e89b-42d3-a456-426614174000";
+  const base = {
+    supabaseProfile: { id: "profile-a" },
+    call: {
+      id: callId, conversation_id: "conversation-a",
+      caller_id: "profile-a", callee_id: "profile-b", status: "ended",
+    },
+    conversation: { id: "conversation-a", kind: "direct" },
+    members: [{ user_id: "profile-a" }, { user_id: "profile-b" }],
+  };
+  const ended = await authorizeDirectCall(turnAuthorizationAdmin(base), "profile-a", callId, "supabase");
+  assertEquals(ended.ok, false);
+  const group = await authorizeDirectCall(turnAuthorizationAdmin({
+    ...base,
+    call: { ...base.call, status: "accepted" },
+    conversation: { id: "conversation-a", kind: "group" },
+  }), "profile-a", callId, "supabase");
+  assertEquals(group.ok, false);
 });
