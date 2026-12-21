@@ -122,7 +122,7 @@ export async function handleRequest(request: Request): Promise<Response> {
   if (request.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
 
   const authorization = request.headers.get("Authorization") || "";
-  const bearer = /^Bearer\\s+(\\S+)$/i.exec(authorization);
+  const bearer = /^Bearer\s+(\S+)$/i.exec(authorization);
   if (!bearer) return jsonResponse({ error: "A valid FaceHUB session is required." }, 401);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
