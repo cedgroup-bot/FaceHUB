@@ -8,7 +8,7 @@
     "android:add": "cap add android",
     "android:sync": "cap sync android",
     "android:open": "cap open android",
-    "build": "node --test scripts/story-media-normalization.test.mjs scripts/feed-media-signing.test.mjs scripts/messenger-history.test.mjs scripts/messenger-personalization.test.mjs scripts/messenger-realtime.test.mjs && node scripts/audit-messenger-api.mjs && node --check www/friends-system.js && node --check www/friends-search.js && node --check www/messenger-personalization.js && esbuild www/src/main.js --bundle --format=esm --outfile=www/assets/facehub-app.js",
+    "build": "node --test scripts/story-media-normalization.test.mjs scripts/feed-media-signing.test.mjs scripts/video-thumbnail.test.mjs scripts/messenger-history.test.mjs scripts/messenger-personalization.test.mjs scripts/messenger-realtime.test.mjs && node scripts/audit-messenger-api.mjs && node --check www/friends-system.js && node --check www/friends-search.js && node --check www/messenger-personalization.js && esbuild www/src/main.js --bundle --format=esm --outfile=www/assets/facehub-app.js",
     "check:friends": "node --check www/friends-system.js && node --check www/friends-search.js",
     "test:updates": "node --test scripts/facehub-update-manifest.test.mjs",
     "publish:updates": "node scripts/publish-facehub-release.mjs",
