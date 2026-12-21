@@ -71,6 +71,27 @@ values ('d6700000-0000-4000-8000-000000000067', 'b6700000-0000-4000-8000-0000000
 insert into public.messages (conversation_id, sender_id, body, media_path, media_type)
 values ('d6700000-0000-4000-8000-000000000067', 'a6700000-0000-4000-8000-000000000067', 'Messenger RLS regression test', 'test/video.mp4', 'video');
 
+-- A sender who is still a member can edit their own message.
+update public.messages
+set body = 'Messenger RLS regression test (edited by sender)'
+where conversation_id = 'd6700000-0000-4000-8000-000000000067'
+  and sender_id = 'a6700000-0000-4000-8000-000000000067';
+do $test$
+begin
+  if not exists (
+    select 1 from public.messages
+    where conversation_id = 'd6700000-0000-4000-8000-000000000067'
+      and sender_id = 'a6700000-0000-4000-8000-000000000067'
+      and body = 'Messenger RLS regression test (edited by sender)'
+  ) then
+    raise exception 'A current member could not edit their own message';
+  end if;
+end;
+$test$;
+
+insert into public.messages (conversation_id, sender_id, body)
+values ('d6700000-0000-4000-8000-000000000067', 'a6700000-0000-4000-8000-000000000067', 'Sender-delete positive control');
+
 do $test$
 begin
   if not exists (
@@ -110,8 +131,18 @@ begin
     raise exception 'Invited member could not read conversation messages';
   end if;
 
+  update public.messages
+  set body = 'unauthorized member edit'
+  where conversation_id = 'd6700000-0000-4000-8000-000000000067'
+    and sender_id = 'a6700000-0000-4000-8000-000000000067';
+  get diagnostics affected = row_count;
+  if affected <> 0 then
+    raise exception 'A member edited a message sent by another account';
+  end if;
+
   delete from public.messages
-  where conversation_id = 'd6700000-0000-4000-8000-000000000067';
+  where conversation_id = 'd6700000-0000-4000-8000-000000000067'
+    and sender_id = 'a6700000-0000-4000-8000-000000000067';
   get diagnostics affected = row_count;
   if affected <> 0 then
     raise exception 'A member deleted a message sent by another account';
@@ -142,6 +173,21 @@ begin
     where conversation_id = 'd6700000-0000-4000-8000-000000000067'
   ) then
     raise exception 'An unrelated account can read another conversation messages';
+  end if;
+
+  update public.messages
+  set body = 'unauthorized outsider edit'
+  where conversation_id = 'd6700000-0000-4000-8000-000000000067';
+  get diagnostics affected = row_count;
+  if affected <> 0 then
+    raise exception 'An unrelated account edited another conversation message';
+  end if;
+
+  delete from public.messages
+  where conversation_id = 'd6700000-0000-4000-8000-000000000067';
+  get diagnostics affected = row_count;
+  if affected <> 0 then
+    raise exception 'An unrelated account deleted another conversation message';
   end if;
 
   begin
@@ -277,6 +323,21 @@ begin
   end;
   if not denied then
     raise exception 'Conversation RPC allowed messaging a blocked account';
+  end if;
+end;
+$test$;
+
+-- The original sender retains delete permission for their own message while still a member.
+select set_config('request.jwt.claim.sub', 'a6700000-0000-4000-8000-000000000067', true);
+do $test$
+declare affected integer;
+begin
+  delete from public.messages
+  where conversation_id = 'd6700000-0000-4000-8000-000000000067'
+    and body = 'Sender-delete positive control';
+  get diagnostics affected = row_count;
+  if affected <> 1 then
+    raise exception 'A current member could not delete their own message';
   end if;
 end;
 $test$;
