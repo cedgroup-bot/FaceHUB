@@ -5,7 +5,7 @@ on:
   push:
     branches: [main, feat/facehub-self-hosted-updates, feat/messenger-chat-personalization]
   pull_request:
-    branches: [main, feat/facehub-self-hosted-updates, feat/messenger-chat-personalization, feat/background-push-notifications, fix/android-firebase-fcm-ci, integration/pr88-pr89-social, fix/pr90-social-publishing-hardening]
+    branches: [main, feat/facehub-self-hosted-updates, feat/messenger-chat-personalization, feat/background-push-notifications, fix/android-firebase-fcm-ci, integration/pr88-pr89-social, fix/pr90-social-publishing-hardening, fix/v1.0.30-messenger-realtime]
 
 concurrency:
   group: android-debug-${{ github.ref }}
