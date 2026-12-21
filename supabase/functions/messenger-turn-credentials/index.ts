@@ -54,9 +54,17 @@ export async function handleRequest(request: Request): Promise<Response> {
   } catch {
     return jsonResponse({ error: "A valid call ID is required" }, 400);
   }
-  const callId = body && typeof body === "object"
-    ? (body as Record<string, unknown>).callId
+  const requestBody = body && typeof body === "object" && !Array.isArray(body)
+    ? body as Record<string, unknown>
     : null;
+  // Accept both the current camelCase client contract and the snake_case
+  // server/API convention during rollout. If both are supplied they must agree.
+  const camelCallId = requestBody?.callId;
+  const snakeCallId = requestBody?.call_id;
+  if (camelCallId !== undefined && snakeCallId !== undefined && camelCallId !== snakeCallId) {
+    return jsonResponse({ error: "Conflicting call IDs were supplied" }, 400);
+  }
+  const callId = camelCallId ?? snakeCallId ?? null;
   if (typeof callId !== "string" ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(callId)) {
     return jsonResponse({ error: "A valid call ID is required" }, 400);
