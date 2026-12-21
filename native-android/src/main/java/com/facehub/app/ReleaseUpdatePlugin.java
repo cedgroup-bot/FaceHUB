@@ -84,11 +84,20 @@ public class ReleaseUpdatePlugin extends Plugin {
 
                 File apk = new File(getContext().getCacheDir(), "FaceHUB-update.apk");
                 File checksum = new File(getContext().getCacheDir(), "FaceHUB-update.sha256");
-                download(apkUrl, apk);
                 download(checksumUrl, checksum);
                 String expected = readText(checksum).trim().split("\\s+")[0].toLowerCase(Locale.ROOT);
+                if (!expected.matches("[0-9a-f]{64}")) {
+                    checksum.delete();
+                    throw new SecurityException("Release checksum file is invalid.");
+                }
+                // Reuse a previously verified download after installer cancellation or
+                // an unknown-sources permission round trip; never prompt repeatedly.
+                if (!apk.isFile() || !expected.equals(sha256(apk))) {
+                    apk.delete();
+                    download(apkUrl, apk);
+                }
                 String actual = sha256(apk);
-                if (!expected.matches("[0-9a-f]{64}") || !expected.equals(actual)) {
+                if (!expected.equals(actual)) {
                     apk.delete();
                     checksum.delete();
                     throw new SecurityException("Downloaded APK checksum verification failed.");
