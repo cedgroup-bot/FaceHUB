@@ -11,10 +11,10 @@ const corsHeaders = {
  * The request body is never trusted for the caller's identity. */
 export async function verifyFaceHubAccessToken(admin: any, token: string) {
   const { data, error } = await admin.auth.getUser(token);
-  if (error || !data?.user || data.user.is_anonymous || typeof identity.userId !== "string") {
+  if (error || !data?.user || data.user.is_anonymous || typeof data.user.id !== "string") {
     throw new Error("A valid signed-in FaceHUB account is required.");
   }
-  return { userId: identity.userId };
+  return { userId: data.user.id };
 }
 
 function jsonResponse(body: Record<string, unknown>, status = 200) {
