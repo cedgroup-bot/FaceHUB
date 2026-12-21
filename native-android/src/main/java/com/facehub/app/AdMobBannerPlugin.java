@@ -258,12 +258,13 @@ public class AdMobBannerPlugin extends Plugin {
         adContainer = new FrameLayout(activity);
         adContainer.setBackgroundColor(android.graphics.Color.WHITE);
         adContainer.setVisibility(View.GONE);
-        // Keep the persistent WebView bottom navigation fully visible and clickable.
-        // The navigation row is 64dp tall; the extra 8dp covers its top spacing.
+        // Position the banner above the actual rendered navigation, including its
+        // safe-area inset. A fixed dp offset breaks on devices with different insets.
         FrameLayout.LayoutParams containerParams = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, reservedHeightPx, Gravity.BOTTOM);
-        containerParams.bottomMargin = dp(72);
+        containerParams.bottomMargin = dp(72); // Safe fallback until the WebView reports its nav height.
         root.addView(adContainer, containerParams);
+        positionBannerAboveBottomNavigation(containerParams);
 
         webView.setPadding(webView.getPaddingLeft(), webView.getPaddingTop(),
             webView.getPaddingRight(), originalPaddingBottom + reservedHeightPx);
@@ -289,6 +290,24 @@ public class AdMobBannerPlugin extends Plugin {
                 });
             }
         });
+    }
+
+    private void positionBannerAboveBottomNavigation(FrameLayout.LayoutParams params) {
+        if (webView == null) return;
+        webView.post(() -> webView.evaluateJavascript(
+            "(function(){var nav=document.getElementById('bottom-nav');return nav?Math.ceil(nav.getBoundingClientRect().height):0;})()",
+            value -> {
+                if (adContainer == null || webView == null || value == null) return;
+                try {
+                    double cssHeight = Double.parseDouble(value);
+                    if (cssHeight > 0) {
+                        params.bottomMargin = dp((float) cssHeight);
+                        adContainer.setLayoutParams(params);
+                    }
+                } catch (NumberFormatException error) {
+                    Log.w(TAG, "Could not measure bottom navigation; using safe banner offset", error);
+                }
+            }));
     }
 
     private void restoreWebViewBottomPadding() {
