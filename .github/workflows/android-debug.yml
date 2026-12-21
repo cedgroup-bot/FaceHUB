@@ -443,7 +443,7 @@ jobs:
           const manifest = 'android/app/src/main/AndroidManifest.xml';
           let xml = fs.readFileSync(manifest, 'utf8');
           if (!xml.includes('android.permission.REQUEST_INSTALL_PACKAGES')) {
-            xml = xml.replace(/<manifest\\b[^>]*>/, m => m + '\\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />');
+            xml = xml.replace(/<manifest\b[^>]*>/, m => m + '\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />');
           }
           if (!xml.includes('com.facehub.app.fileprovider')) {
             const provider = [
@@ -454,8 +454,8 @@ jobs:
               '            android:grantUriPermissions="true">',
               '            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/facehub_update_file_paths" />',
               '        </provider>'
-            ].join('\\n');
-            xml = xml.replace('</application>', provider + '\\n    </application>');
+            ].join('\n');
+            xml = xml.replace('</application>', provider + '\n    </application>');
           }
           fs.writeFileSync(manifest, xml);
           console.log('Registered the native updater, FileProvider, and package-install permission.');
