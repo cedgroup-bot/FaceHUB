@@ -340,6 +340,21 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
+      - name: Locate and verify the debug APK output
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "APK candidates produced by Gradle:"
+          find "$GITHUB_WORKSPACE" -type f -name '*.apk' -print
+          APK="$(find "$GITHUB_WORKSPACE" -type f -path '*/outputs/apk/debug/*.apk' -print -quit)"
+          if [ -z "$APK" ]; then
+            echo "::error::Gradle completed but no debug APK exists under an outputs/apk/debug directory."
+            find "$GITHUB_WORKSPACE/android" -maxdepth 8 -type d -path '*/build/outputs/*' -print || true
+            exit 1
+          fi
+          echo "Found debug APK: $APK"
+          test -s "$APK"
+
       - name: Install and cold-start on Android 7 (API 24)
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -357,7 +372,7 @@ jobs:
           disable-animations: true
           script: |
             set -Eeuo pipefail
-            APK="${GITHUB_WORKSPACE}/android/app/build/outputs/apk/debug/app-debug.apk"
+            APK="$(find "$GITHUB_WORKSPACE" -type f -path '*/outputs/apk/debug/*.apk' -print -quit)"
             PACKAGE="com.facehub.app"
             trap 'status=$?; if [ "$status" -ne 0 ]; then echo "::error::Android 7 smoke test failed (exit $status)"; echo "::group::Android 7 emulator diagnostics"; echo "APK path: $APK"; ls -l "$(dirname "$APK")" || true; adb devices -l || true; adb shell getprop sys.boot_completed || true; adb shell service check package || true; adb shell service check activity || true; adb shell dumpsys activity activities | tail -n 100 || true; adb shell dumpsys package "$PACKAGE" | tail -n 100 || true; adb logcat -d -b all -v threadtime -t 2500 || true; echo "::endgroup::"; fi; exit "$status"' EXIT
             test -s "$APK" || exit 1
