@@ -500,7 +500,7 @@ export async function createPost({ body = '', visibility = 'public', files = [] 
       if (thumbnailPath) {
         const posterRow = await supabase.from('post_media').insert({
           post_id: post.id, owner_id: user.id, storage_path: thumbnailPath,
-          media_type: 'image', mime_type: 'image/jpeg', byte_size: 0, position: 1000 + position
+          media_type: 'image', mime_type: 'image/jpeg', byte_size: thumbnail.size, position: 1000 + position
         });
         if (posterRow.error) {
           console.warn('[FaceHUB] Video thumbnail metadata could not be saved; poster will be omitted:', posterRow.error.message);
@@ -2820,7 +2820,9 @@ export async function loadFriendProfilePosts(targetUserId, limit = 30) {
     .eq('author_id', targetUserId).order('created_at', { ascending: false }).limit(safeLimit);
   if (error) throw error;
   return await Promise.all((posts || []).map(async post => {
-    const mediaRows = [...(post.post_media || [])].sort((a, b) => a.position - b.position);
+    const mediaRows = [...(post.post_media || [])]
+      .filter(item => !String(item.storage_path || '').endsWith('.thumbnail.jpg'))
+      .sort((a, b) => a.position - b.position);
     const media = await Promise.all(mediaRows.map(async item => {
       const { data: signed, error: signedError } = await supabase.storage.from('facehub-media').createSignedUrl(item.storage_path, 3600);
       if (signedError) throw signedError;
