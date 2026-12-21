@@ -2,13 +2,13 @@ name: FaceHUB Supabase Migration Tests
 
 on:
   pull_request:
-    branches: [main, feat/facehub-self-hosted-updates, feat/messenger-chat-personalization, feat/background-push-notifications, integration/friends-after-messenger, feat/friends-global-name-username-search, integration/pr88-pr89-social, fix/pr90-social-publishing-hardening]
+    branches: [main, feat/facehub-self-hosted-updates, feat/messenger-chat-personalization, fix/production-security-hardening, feat/background-push-notifications, integration/friends-after-messenger, feat/friends-global-name-username-search, integration/pr88-pr89-social, fix/pr90-social-publishing-hardening]
     paths:
       - "supabase/**"
       - "www/**"
       - ".github/workflows/supabase-migrations.yml"
   push:
-    branches: [main, feat/facehub-self-hosted-updates, feat/messenger-chat-personalization, integration/pr88-pr89-social, feat/page-post-reactions-comments, feat/page-post-sharing-reposts, feat/messenger-turn-relay, integration/messenger-main-sync, integration/friends-after-messenger, feat/friends-global-name-username-search]
+    branches: [main, feat/facehub-self-hosted-updates, feat/messenger-chat-personalization, fix/production-security-hardening, integration/pr88-pr89-social, feat/page-post-reactions-comments, feat/page-post-sharing-reposts, feat/messenger-turn-relay, integration/messenger-main-sync, integration/friends-after-messenger, feat/friends-global-name-username-search]
     paths:
       - "supabase/**"
       - "www/**"
@@ -258,6 +258,14 @@ jobs:
           set -euo pipefail
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/advisor_security_and_fk_indexes.sql
+
+      - name: Verify SECURITY DEFINER search_path hardening
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/security_definer_search_path.sql
 
       - name: Run Page media cleanup queue authorization tests
         env:
