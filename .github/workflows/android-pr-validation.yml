@@ -356,26 +356,11 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: |
-            set -euo pipefail
+            set -Eeuo pipefail
             APK="android/app/build/outputs/apk/debug/app-debug.apk"
             PACKAGE="com.facehub.app"
-            diagnostics() {
-              echo "::group::Android 7 emulator diagnostics"
-              adb devices -l || true
-              adb shell getprop sys.boot_completed || true
-              adb shell service check package || true
-              adb shell service check activity || true
-              adb shell dumpsys activity activities | tail -n 100 || true
-              adb shell dumpsys package "$PACKAGE" | tail -n 100 || true
-              adb logcat -d -b all -v threadtime -t 2500 || true
-              echo "::endgroup::"
-            }
-            fail() {
-              echo "::error::$1"
-              diagnostics
-              exit 1
-            }
-            test -s "$APK" || fail "Debug APK is missing or empty."
+            trap 'status=$?; echo "::error::Android 7 smoke test failed (exit $status)"; echo "::group::Android 7 emulator diagnostics"; adb devices -l || true; adb shell getprop sys.boot_completed || true; adb shell service check package || true; adb shell service check activity || true; adb shell dumpsys activity activities | tail -n 100 || true; adb shell dumpsys package "$PACKAGE" | tail -n 100 || true; adb logcat -d -b all -v threadtime -t 2500 || true; echo "::endgroup::"; exit "$status"' ERR
+            test -s "$APK" || exit 1
             for service in package activity; do
               ready=false
               for attempt in $(seq 1 90); do
@@ -385,28 +370,28 @@ jobs:
                 fi
                 sleep 2
               done
-              [ "$ready" = true ] || fail "Android $service service did not become ready."
+              [ "$ready" = true ] || exit 1
             done
             BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-            BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")" || fail "Could not inspect APK metadata."
-            printf '%s\n' "$BADGING" | grep -q "package: name='$PACKAGE'" || fail "Unexpected APK application ID."
-            printf '%s\n' "$BADGING" | grep -q "sdkVersion:'24'" || fail "APK minSdk is not Android 7/API 24."
-            printf '%s\n' "$BADGING" | grep -q "targetSdkVersion:'36'" || fail "APK targetSdk is not 36."
-            adb install -r "$APK" || fail "APK installation failed on Android 7/API 24."
-            adb shell am force-stop "$PACKAGE" || fail "Could not force-stop FaceHUB before cold start."
+            BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")" || exit 1
+            printf '%s\n' "$BADGING" | grep -q "package: name='$PACKAGE'" || exit 1
+            printf '%s\n' "$BADGING" | grep -q "sdkVersion:'24'" || exit 1
+            printf '%s\n' "$BADGING" | grep -q "targetSdkVersion:'36'" || exit 1
+            adb install -r "$APK" || exit 1
+            adb shell am force-stop "$PACKAGE" || exit 1
             adb logcat -c || true
-            adb shell monkey -p "$PACKAGE" 1 || fail "Could not launch FaceHUB."
+            adb shell monkey -p "$PACKAGE" 1 || exit 1
             APP_PID=""
             for attempt in $(seq 1 30); do
               APP_PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' | awk '{print $1}')"
               if [ -n "$APP_PID" ]; then break; fi
               sleep 2
             done
-            [ -n "$APP_PID" ] || fail "FaceHUB did not create an app process after launch."
+            [ -n "$APP_PID" ] || exit 1
             echo "FaceHUB started with PID $APP_PID; checking startup stability."
             sleep 15
             CURRENT_PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' | awk '{print $1}')"
-            [ "$CURRENT_PID" = "$APP_PID" ] || fail "FaceHUB process did not remain alive for 15 seconds after cold start."
+            [ "$CURRENT_PID" = "$APP_PID" ] || exit 1
             echo "PASS: FaceHUB installed, launched, and remained alive on Android 7/API 24 (PID $CURRENT_PID)."
 
       - name: Upload validation APK
