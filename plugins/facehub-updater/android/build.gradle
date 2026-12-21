@@ -2,18 +2,18 @@ apply plugin: 'com.android.library'
 
 android {
     namespace "com.facehub.updater"
-    compileSdk project.hasProperty('compileSdkVersion') ? project.compileSdkVersion : 35
+    compileSdk project.hasProperty('compileSdkVersion') ? project.compileSdkVersion : 36
 
     defaultConfig {
-        minSdkVersion 23
-        targetSdkVersion project.hasProperty('targetSdkVersion') ? project.targetSdkVersion : 35
+        minSdkVersion project.hasProperty('minSdkVersion') ? project.minSdkVersion : 24
+        targetSdkVersion project.hasProperty('targetSdkVersion') ? project.targetSdkVersion : 36
         consumerProguardFiles 'consumer-rules.pro'
     }
 }
 
 dependencies {
     implementation project(':capacitor-android')
-    implementation 'androidx.core:core:1.15.0'
-    implementation 'androidx.activity:activity:1.10.1'
-    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.core:core:1.17.0'
+    implementation 'androidx.activity:activity:1.11.0'
+    implementation 'androidx.appcompat:appcompat:1.7.1'
 }
