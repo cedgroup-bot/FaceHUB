@@ -41,7 +41,7 @@ public class AdMobBannerPlugin extends Plugin {
     private static final String APP_ID = "ca-app-pub-4497851143738030~3873215568";
     private static final String LIVE_BANNER_ID = "ca-app-pub-4497851143738030/6485744496";
     // Google requires test ads during development. Switch to LIVE_BANNER_ID only for a reviewed production build.
-    private static final boolean USE_TEST_ADS = true;
+    private static final boolean USE_TEST_ADS = BuildConfig.DEBUG;
     private static final String TEST_BANNER_ID = "ca-app-pub-3940256099942544/9214589741";
     private static final String LIVE_NATIVE_ID = "ca-app-pub-4497851143738030/5431683128";
     private static final String TEST_NATIVE_ID = "ca-app-pub-3940256099942544/2247696110";
@@ -137,7 +137,7 @@ public class AdMobBannerPlugin extends Plugin {
         if (nativeAdLoading || nativeAd != null || !initialized) return;
         nativeAdLoading = true;
         NativeAdRequest request = new NativeAdRequest.Builder(
-            TEST_NATIVE_ID, java.util.Collections.singletonList(NativeAd.NativeAdType.NATIVE)).build();
+            (BuildConfig.DEBUG ? TEST_NATIVE_ID : LIVE_NATIVE_ID), java.util.Collections.singletonList(NativeAd.NativeAdType.NATIVE)).build();
         NativeAdLoader.load(request, new NativeAdLoaderCallback() {
             @Override public void onNativeAdLoaded(@NonNull NativeAd loadedAd) {
                 Activity activity = getActivity();
