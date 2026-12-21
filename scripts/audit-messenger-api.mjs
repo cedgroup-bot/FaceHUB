@@ -86,28 +86,28 @@ for (const [label, pattern] of realtimeBackendLifecycle) {
 }
 const calls = readFileSync('www/src/calls.js', 'utf8');
 const callRecovery = [
-  ['call signaling reconnects through the shared resilient channel', /createResilientRealtimeChannel\\([\\s\\S]*?channelName:\s*'fh-call-signals-'[\\s\\S]*?onSubscribed:/],
-  ['call signaling replays durable signals after reconnect', /onSubscribed:\s*\(\)\s*=>\s*\{[\\s\\S]*?from\\('call_signals'\\)[\\s\\S]*?handleSignal\(signal\)/],
-  ['incoming-call watcher reconnects through the shared controller', /createResilientRealtimeChannel\\([\\s\\S]*?channelName:\s*'fh-incoming-calls-'[\\s\\S]*?onSubscribed:\s*recoverPendingCalls/],
-  ['incoming-call recovery checks the active account', /recoverPendingCalls[\\s\\S]*?runtime\\?\.session\\?\.user\\?\.id !== uid/],
-  ['call cleanup stops the signaling subscription', /async function cleanup\\(\\)[\\s\\S]*?stopSignalChannel\\(\\)/],
-  ['sign-out stops incoming-call subscription', /export function stopWatchingIncomingCalls\\(\\)[\\s\\S]*?stopIncomingChannel\\(\\)/]
+  ['call signaling reconnects through the shared resilient channel', /createResilientRealtimeChannel\([\s\S]*?channelName:\s*'fh-call-signals-'[\s\S]*?onSubscribed:/],
+  ['call signaling replays durable signals after reconnect', /onSubscribed:\s*\(\)\s*=>\s*\{[\s\S]*?from\('call_signals'\)[\s\S]*?handleSignal\(signal\)/],
+  ['incoming-call watcher reconnects through the shared controller', /createResilientRealtimeChannel\([\s\S]*?channelName:\s*'fh-incoming-calls-'[\s\S]*?onSubscribed:\s*recoverPendingCalls/],
+  ['incoming-call recovery checks the active account', /recoverPendingCalls[\s\S]*?runtime\?\.session\?\.user\?\.id !== uid/],
+  ['call cleanup stops the signaling subscription', /async function cleanup\(\)[\s\S]*?stopSignalChannel\(\)/],
+  ['sign-out stops incoming-call subscription', /export function stopWatchingIncomingCalls\(\)[\s\S]*?stopIncomingChannel\(\)/]
 ];
 for (const [label, pattern] of callRecovery) {
   if (!pattern.test(calls)) throw new Error('Missing call recovery behavior: ' + label);
 }
 
 const turnEndpoint = readFileSync('supabase/functions/messenger-turn-credentials/index.ts', 'utf8');
-if (!/body\\s*=\\s*await request\\.json\(\)/.test(turnEndpoint) ||
-    !/\.eq\("id", callId\)[\\s\\S]*?\.or\(.*caller_id.*callee_id.*\)[\\s\\S]*?\.in\("status", \\["ringing", "accepted"\\]\)/.test(turnEndpoint)) {
+if (!/body\s*=\s*await request\.json\(\)/.test(turnEndpoint) ||
+    !/\.eq\("id", callId\)[\s\S]*?\.or\(.*caller_id.*callee_id.*\)[\s\S]*?\.in\("status", \["ringing", "accepted"\]\)/.test(turnEndpoint)) {
   throw new Error('TURN credentials must require a valid active call and verify the signed-in user is a participant');
 }
-if (!/functions\\.invoke\('messenger-turn-credentials',[\\s\\S]*?body:\\s*\\{\\s*callId\\s*\\}/.test(calls)) {
+if (!/functions\.invoke\('messenger-turn-credentials',[\s\S]*?body:\s*\{\s*callId\s*\}/.test(calls)) {
   throw new Error('The call client must pass its active call ID when requesting TURN credentials');
 }
 
 const androidWorkflow = readFileSync('.github/workflows/android-pr-validation.yml', 'utf8');
-if (!/pull_request:[\\s\\S]*?feat\\/messenger-chat-personalization/.test(androidWorkflow)) {
+if (!/pull_request:[\s\S]*?feat\/messenger-chat-personalization/.test(androidWorkflow)) {
   throw new Error('Android PR validation must run for the Messenger PR target branch');
 }
 for (const permission of [
@@ -122,6 +122,7 @@ for (const permission of [
 if (!/class MainActivity extends BridgeActivity/.test(androidWorkflow)) {
   throw new Error('Generated Android host must retain Capacitor BridgeActivity permission handling');
 }
+
 
 const packageJson = JSON.parse(readFileSync('package.json', 'utf8'));
 if (packageJson.version !== '1.0.30' || packageJson.androidVersionCode !== 852) {
