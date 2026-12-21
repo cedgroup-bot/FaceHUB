@@ -12,6 +12,14 @@ insert into auth.users (
    'profile-about-b@example.invalid', '', now(), now(), now())
 on conflict (id) do nothing;
 
+-- Create matching application profiles as the database owner. The test is
+-- specifically about authenticated profile reads/updates, not auth triggers.
+insert into public.profiles (id, display_name)
+values
+  ('a1000000-0000-4000-8000-000000000001', 'Profile About A'),
+  ('b2000000-0000-4000-8000-000000000002', 'Profile About B')
+on conflict (id) do nothing;
+
 set local role authenticated;
 select set_config('request.jwt.claim.sub',
   'a1000000-0000-4000-8000-000000000001', true);
@@ -23,10 +31,10 @@ where id = auth.uid();
 
 do $test$
 declare
-  own_profile public.profiles%rowtype;
+  own_profile record;
   other_count integer;
 begin
-  select * into own_profile from public.profiles where id = auth.uid();
+  select work, education, hometown, relationship, status_note into own_profile from public.profiles where id = auth.uid();
   if own_profile.work <> 'Engineer'
      or own_profile.education <> 'University'
      or own_profile.hometown <> 'Iloilo'
