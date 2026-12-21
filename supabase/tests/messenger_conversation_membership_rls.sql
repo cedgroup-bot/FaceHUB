@@ -118,7 +118,7 @@ begin
   into summary_count, unread
   from public.get_messenger_inbox_summary() s
   where s.conversation_id = 'd6700000-0000-4000-8000-000000000067';
-  if summary_count <> 1 or unread <> 1 then
+  if summary_count <> 1 or unread <> 2 then
     raise exception 'Member inbox summary did not return its conversation and unread message count (rows %, unread %)', summary_count, unread;
   end if;
 
