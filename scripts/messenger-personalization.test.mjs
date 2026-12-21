@@ -33,3 +33,11 @@ test('sending snapshots the conversation and draft to prevent cross-chat corrupt
     'draft clearing must be guarded against chat switches and edits');
   assert.doesNotMatch(send, /openChatThread\(activeChatId\)/, 'send completion must not reopen an unrelated active chat');
 });
+
+
+const backend = readFileSync('www/src/backend.js', 'utf8');
+
+test('conversation membership survives missing optional profile metadata', () => {
+  assert.match(backend, /members: \(memberships \|\| \[\]\)\.filter\(row => row\.conversation_id === conversation\.id\)\s*\.map\(row => byId\.get\(row\.user_id\) \|\| \{\s*id: row\.user_id, display_name: 'FaceHUB member', avatar_url: null\s*\}\)/,
+    'all RLS-visible member IDs must remain in the conversation model');
+});
