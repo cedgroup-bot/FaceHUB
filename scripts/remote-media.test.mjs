@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addRemoteTracks, watchRemoteVideoUnmute } from '../www/src/remote-media.js';
+import { addRemoteTracks, watchRemoteVideoUnmute } from '../www/src/remote-media.mjs';
 
 function stream() {
   const tracks = [];
