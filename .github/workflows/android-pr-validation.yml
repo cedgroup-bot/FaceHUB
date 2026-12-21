@@ -155,7 +155,21 @@ jobs:
             xml = xml.replace(activity[0], activity[0].replace('</activity>', filter + '\n        </activity>'));
             fs.writeFileSync(file, xml);
           }
-          console.log('Verified registration for facehub://page-post/{post-id}.');
+          // FCM update notifications use this exact click_action. Without an
+          // activity intent-filter Android can display the notification but
+          // cannot reliably route its tap into the Capacitor activity.
+          const updateAction = 'com.facehub.app.OPEN_APP_UPDATE';
+          if (!activity[0].includes('android:name="' + updateAction + '"')) {
+            const updateFilter = [
+              '            <intent-filter>',
+              '                <action android:name="' + updateAction + '" />',
+              '                <category android:name="android.intent.category.DEFAULT" />',
+              '            </intent-filter>'
+            ].join('\\n');
+            xml = xml.replace(activity[0], activity[0].replace('</activity>', updateFilter + '\\n        </activity>'));
+            fs.writeFileSync(file, xml);
+          }
+          console.log('Verified FaceHUB deep links and FCM update-notification tap action.');
           NODE
 
       - name: Apply FaceHUB Android launcher icon and splash resources
