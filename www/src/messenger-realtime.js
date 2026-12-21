@@ -57,6 +57,9 @@ export function createResilientRealtimeChannel({
           try {
             Promise.resolve(onSubscribed()).catch(error => {
               logger.warn('[FaceHUB] Messenger Realtime subscribe handler failed:', error);
+              // A channel that subscribed but failed to restore its account state
+              // is not healthy. Recreate it so presence can be tracked again.
+              if (active && channel === nextChannel) scheduleRetry(nextChannel, 'CHANNEL_ERROR');
             });
           } catch (error) {
             logger.warn('[FaceHUB] Messenger Realtime subscribe handler failed:', error);
