@@ -165,8 +165,8 @@ jobs:
               '                <action android:name="' + updateAction + '" />',
               '                <category android:name="android.intent.category.DEFAULT" />',
               '            </intent-filter>'
-            ].join('\\n');
-            xml = xml.replace(activity[0], activity[0].replace('</activity>', updateFilter + '\\n        </activity>'));
+            ].join('\n');
+            xml = xml.replace(activity[0], activity[0].replace('</activity>', updateFilter + '\n        </activity>'));
             fs.writeFileSync(file, xml);
           }
           console.log('Verified FaceHUB deep links and FCM update-notification tap action.');
