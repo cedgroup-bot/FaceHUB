@@ -133,6 +133,7 @@ export async function checkForUpdates({ force = false } = {}) {
       showUpdatePanel(`A newer version (${release.version}) is available. Download and verify it before installation.`, 'Download update', downloadUpdate, `release:${release.tag}`);
     } else if (force) {
       window.dispatchEvent(new CustomEvent('facehub:update-current', { detail: result }));
+      showUpdatePanel(`You're using the latest FaceHUB version (${currentVersion}).`, 'Check again', () => checkForUpdates({ force: true }), `current:${release.tag}`);
     }
     return result;
   })().finally(() => { inFlightCheck = null; });
