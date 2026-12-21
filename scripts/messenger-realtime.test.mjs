@@ -170,3 +170,35 @@ test('preserves private channel options and awaits presence restoration after re
   assert.deepEqual(trackedChannels, [h.channels[0], h.channels[1]]);
   stop();
 });
+
+
+test('reconnects when post-subscription state restoration rejects', async () => {
+  const h = harness();
+  let restoreCalls = 0;
+  const stop = createResilientRealtimeChannel({
+    supabase: h.supabase, channelName: 'messenger:restore-failure',
+    configure: () => {},
+    onSubscribed: async () => {
+      restoreCalls++;
+      if (restoreCalls === 1) throw new Error('presence track failed');
+    },
+    setTimer: h.setTimer, clearTimer: h.clearTimer, logger: { warn() {} }
+  });
+
+  const first = h.channels[0];
+  first.callback('SUBSCRIBED');
+  await Promise.resolve();
+  await Promise.resolve();
+  const retry = h.timers.find(timer => timer.delay === 1000 && !timer.cleared);
+  assert.ok(retry, 'failed restoration schedules reconnect');
+  await fire(retry);
+  assert.equal(h.channels.length, 2);
+  assert.deepEqual(h.removed, [first]);
+
+  h.channels[1].callback('SUBSCRIBED');
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(restoreCalls, 2);
+  assert.equal(h.timers.filter(timer => !timer.cleared).length, 1);
+  stop();
+});
