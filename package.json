@@ -15,16 +15,16 @@
     "check:android-updater": "node --check www/update-manager.js && node --check scripts/publish-facehub-release.mjs"
   },
   "dependencies": {
-    "@capacitor/android": "9.1.1",
-    "@capacitor/core": "9.1.1",
-    "@capacitor/app": "^9.0.0",
+    "@capacitor/android": "8.7.1",
+    "@capacitor/core": "8.7.1",
+    "@capacitor/app": "8.1.2",
     "@supabase/supabase-js": "2.120.1",
-    "@capacitor/push-notifications": "^9.0.0",
+    "@capacitor/push-notifications": "8.1.2",
     "@facehub/capacitor-updater": "file:plugins/facehub-updater",
     "@noble/ed25519": "2.2.3"
   },
   "devDependencies": {
-    "@capacitor/cli": "9.1.1",
+    "@capacitor/cli": "8.7.1",
     "esbuild": "0.25.12"
   }
 }
