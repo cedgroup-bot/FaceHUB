@@ -166,13 +166,18 @@ jobs:
           command -v rsvg-convert >/dev/null || (sudo apt-get update && sudo apt-get install -y librsvg2-bin)
           RES="android/app/src/main/res"
           mkdir -p "$RES/drawable-nodpi" "$RES/mipmap-anydpi-v26" "$RES/values" /tmp/facehub-brand
+          # Rasterize with librsvg so the existing SVG gradients and blue rounded-square
+          # background are preserved (ImageMagick's SVG delegate dropped those gradients).
           rsvg-convert --width 1024 --height 1024 www/assets/facehub-icon.svg -o /tmp/facehub-brand/icon.png
+          # Legacy launcher icons for older Android versions.
           for spec in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:144" "mipmap-xxxhdpi:192"; do
             dir="${spec%%:*}"; size="${spec##*:}"
             mkdir -p "$RES/$dir"
             convert /tmp/facehub-brand/icon.png -resize "${size}x${size}" "$RES/$dir/ic_launcher.png"
             convert /tmp/facehub-brand/icon.png -resize "${size}x${size}" "$RES/$dir/ic_launcher_round.png"
           done
+          # Keep the original logo artwork and its gradient background intact.
+          # Render it edge-to-edge; do not crop, recolor, or redraw the logo.
           rsvg-convert --width 432 --height 432 www/assets/facehub-icon.svg -o "$RES/drawable-nodpi/facehub_launcher_foreground.png"
           cat > "$RES/values/facehub_launcher.xml" <<'XML'
           <resources><color name="facehub_launcher_background">#0755DF</color></resources>
@@ -186,10 +191,12 @@ jobs:
           XML
           done
           convert -background '#0755df' www/assets/facehub-splash.svg -resize 1080x1920^ -gravity center -extent 1080x1920 "$RES/drawable/splash.png"
+          # Match the native launch window to FaceHUB's blue brand color to eliminate the white flash.
           node <<'NODE'
           const fs = require('fs');
           const file = 'android/app/src/main/res/values/styles.xml';
           let xml = fs.readFileSync(file, 'utf8');
+
           const appStylePattern = /<style name="AppTheme.NoActionBar"[^>]*>[\s\S]*?<\/style>/;
           const appStyleMatch = xml.match(appStylePattern);
           if (!appStyleMatch) throw new Error('Could not find AppTheme.NoActionBar in generated styles.xml');
@@ -198,13 +205,14 @@ jobs:
             ['android:windowBackground', '#0755DF'],
             ['android:colorBackground', '#0755DF']
           ]) {
-            const itemPattern = new RegExp('<item name="' + name + '">[\\s\\S]*?<\\/item>');
+            const itemPattern = new RegExp('<item name="' + name + '">[\s\S]*?<\\/item>');
             const item = '        <item name="' + name + '">' + value + '</item>';
             appStyle = itemPattern.test(appStyle)
               ? appStyle.replace(itemPattern, item)
               : appStyle.replace('</style>', item + '\n    </style>');
           }
           xml = xml.replace(appStylePattern, appStyle);
+
           const launchStyle = [
             '    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">',
             '        <item name="android:windowBackground">@drawable/splash</item>',
@@ -256,12 +264,15 @@ jobs:
           fi
           cat > "$JAVA_DIR/MainActivity.java" <<'JAVA'
           package com.facehub.app;
+
           import android.graphics.Color;
           import android.os.Bundle;
           import android.webkit.WebView;
           import com.getcapacitor.BridgeActivity;
+
           public class MainActivity extends BridgeActivity {
               private static final int FACEHUB_BLUE = Color.rgb(7, 85, 223);
+
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   registerPlugin(ChatBubblePlugin.class);
@@ -350,6 +361,9 @@ jobs:
           ANDROID_I_WANT_MY_TCG: 'yes'
         with:
           api-level: 24
+          # The API 24 Google APIs image is unnecessary for install/cold-start validation
+          # and can fail to provision on hosted runners. Use the base AOSP image instead;
+          # Firebase runtime services are not exercised by this startup smoke test.
           target: default
           arch: x86_64
           profile: Nexus 5
