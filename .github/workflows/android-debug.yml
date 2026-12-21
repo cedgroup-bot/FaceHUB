@@ -357,6 +357,17 @@ jobs:
             const closeAt = xml.indexOf('</activity>', activityStart);
             xml = xml.slice(0, closeAt) + filter + '\n        ' + xml.slice(closeAt);
           }
+          const updateAction = 'com.facehub.app.OPEN_APP_UPDATE';
+          if (!xml.includes('android:name="' + updateAction + '"')) {
+            const actionFilter = [
+              '            <intent-filter>',
+              '                <action android:name="' + updateAction + '" />',
+              '                <category android:name="android.intent.category.DEFAULT" />',
+              '            </intent-filter>'
+            ].join('\\n');
+            const mainEnd = xml.indexOf('</activity>', activityStart);
+            xml = xml.slice(0, mainEnd) + actionFilter + '\\n        ' + xml.slice(mainEnd);
+          }
           if (!xml.includes('com.facehub.app.FaceHubMessagingService')) {
             const serviceConfig = [
               '        <service android:name="com.capacitorjs.plugins.pushnotifications.MessagingService" tools:node="remove" />',
