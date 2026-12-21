@@ -86,8 +86,7 @@ public class AdMobBannerPlugin extends Plugin {
         if (webView == null) return;
 
         float density = activity.getResources().getDisplayMetrics().density;
-        int widthDp = Math.max(320, (int) (activity.getResources().getDisplayMetrics().widthPixels / density));
-        AdSize size = AdSize.getLargeAnchoredAdaptiveBannerAdSize(activity, widthDp);
+        AdSize size = AdSize.BANNER;
         reservedHeightPx = Math.round(50 * density);
         originalPaddingBottom = webView.getPaddingBottom();
 
