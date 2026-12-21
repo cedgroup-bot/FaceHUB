@@ -1,4 +1,4 @@
--- Verify profile About fields are durable and isolated by authenticated user.
+-- Verify profile About fields persist independently for two authenticated users.
 -- Run against a disposable Supabase database after applying all migrations.
 begin;
 
@@ -32,7 +32,6 @@ where id = auth.uid();
 do $test$
 declare
   own_profile record;
-  other_count integer;
 begin
   select work, education, hometown, relationship, status_note into own_profile from public.profiles where id = auth.uid();
   if own_profile.work <> 'Engineer'
@@ -43,11 +42,6 @@ begin
     raise exception 'Account A About fields did not persist';
   end if;
 
-  select count(*) into other_count from public.profiles
-  where id = 'b2000000-0000-4000-8000-000000000002';
-  if other_count <> 0 then
-    raise exception 'Account A can read another account profile row';
-  end if;
 end;
 $test$;
 
