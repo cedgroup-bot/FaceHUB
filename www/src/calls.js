@@ -1,6 +1,6 @@
 import { supabase } from './backend.js';
 import { createResilientRealtimeChannel } from './messenger-realtime.js';
-import { addRemoteTracks, watchRemoteVideoUnmute } from './remote-media.js';
+import { addRemoteTracks, watchRemoteVideoUnmute } from './remote-media.mjs';
 
 let active = null;
 let stopSignalChannel = null;
