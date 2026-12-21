@@ -3,7 +3,7 @@ import { registerPlugin } from '@capacitor/core';
 
 const AdMobBanner = registerPlugin('AdMobBanner');
 import { showMessengerBubble, hideMessengerBubble } from './chat-bubbles.js';
-import { syncPushRegistration, unregisterCurrentPushDevice } from './push-notifications.js';
+import { initializePushListeners, syncPushRegistration, unregisterCurrentPushDevice } from './push-notifications.js';
 import { watchIncomingCalls, stopWatchingIncomingCalls, startCall } from './calls.js';
 import { initializeFaceHUBUpdater } from './updater.js';
 import { getSession, confirmSession, watchAuth, watchFeedPosts, signUp, signIn, signOut, sendPasswordReset, updatePassword, ensureProfile, getProfile, loadFeed, loadPostById, refreshMediaUrl, loadMemories, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadFriendsHubData, sendFriendRequest, respondFriendRequest, cancelFriendRequest, unfriendUser, blockFriendUser, unblockFriendUser, getFriendHubProfile, getUserFollowCounts, loadFriendProfilePosts, getProfileViewSettings, updateProfileViewSettings, getProfileViewHistory, clearProfileViewHistory, restoreFriendRequest, loadAffinity, addAffinityPoints, sendAffinityRequest, respondAffinityRequest, removeAffinitySlot, loadStories, loadStoryFriends, createStory, createTextStory, reactToStory, replyToStory, recordStoryView, archiveStory, loadStoryEngagement, loadStoryArchive, deleteStory, loadNotifications, watchNotifications, markNotificationsRead, createConversation, loadConversations, getConversation, getConversationCallTarget, markMessengerConversationRead, loadMessages, watchConversationMessages, loadCallHistory, watchConversationCalls, watchMessengerInbox, sendMessage, deleteMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, searchPublicPages, loadFollowedPages, loadPublicPageById, loadPagePostById, createPage, deletePage, createPagePost, createPagePostRepost, deletePagePostRepost, createPostRepost, deletePostRepost, addPageAdmin, removePageAdmin, uploadPageBranding, updatePageSettings, setPagePostPinned, updatePagePost, deletePagePost, loadPagePostEngagement, setPagePostReaction, addPagePostComment, updatePagePostComment, deletePagePostComment, retryPageMediaCleanup, followPage, unfollowPage, loadChannelDashboard, listPublicChannels, joinPublicChannel, leaveChannel, createChannel, deleteChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, updateChannelMessage, startMessengerPresence, stopMessengerPresence, supabase } from './backend.js';
@@ -43,6 +43,12 @@ window.FaceHUB.api.hideMessengerBubble = hideMessengerBubble;
 window.FaceHUB.api.positionNativeFeedAd = options => AdMobBanner.positionNativeFeedAd(options);
 window.FaceHUB.api.hideNativeFeedAd = () => AdMobBanner.hideNativeFeedAd();
 window.FaceHUB.updater = initializeFaceHUBUpdater();
+
+// Register native notification-action listeners immediately, before Supabase
+// session restoration can delay delivery of a cold-start notification tap.
+initializePushListeners().catch(error => {
+  console.warn('[FaceHUB] Early push listener setup failed:', error.message || error);
+});
 
 
 
