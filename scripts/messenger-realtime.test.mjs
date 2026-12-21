@@ -202,3 +202,25 @@ test('reconnects when post-subscription state restoration rejects', async () => 
   assert.equal(h.timers.filter(timer => !timer.cleared).length, 1);
   stop();
 });
+
+
+test('reconnects when synchronous post-subscription state restoration throws', async () => {
+  const h = harness();
+  let attempts = 0;
+  const stop = createResilientRealtimeChannel({
+    supabase: h.supabase, channelName: 'messenger:sync-restore',
+    configure: () => {},
+    onSubscribed: () => {
+      attempts++;
+      if (attempts === 1) throw new Error('synchronous restore failure');
+    },
+    setTimer: h.setTimer, clearTimer: h.clearTimer, logger: { warn() {} }
+  });
+  h.channels[0].callback('SUBSCRIBED');
+  assert.equal(h.timers.at(-1).delay, 1000);
+  await fire(h.timers.at(-1));
+  assert.equal(h.channels.length, 2);
+  h.channels[1].callback('SUBSCRIBED');
+  assert.equal(attempts, 2);
+  stop();
+});
