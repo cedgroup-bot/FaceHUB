@@ -97,6 +97,15 @@ for (const [label, pattern] of callRecovery) {
   if (!pattern.test(calls)) throw new Error('Missing call recovery behavior: ' + label);
 }
 
+const turnEndpoint = readFileSync('supabase/functions/messenger-turn-credentials/index.ts', 'utf8');
+if (!/body\\s*=\\s*await request\\.json\(\)/.test(turnEndpoint) ||
+    !/\.eq\("id", callId\)[\\s\\S]*?\.or\(.*caller_id.*callee_id.*\)[\\s\\S]*?\.in\("status", \\["ringing", "accepted"\\]\)/.test(turnEndpoint)) {
+  throw new Error('TURN credentials must require a valid active call and verify the signed-in user is a participant');
+}
+if (!/functions\\.invoke\('messenger-turn-credentials',[\\s\\S]*?body:\\s*\\{\\s*callId\\s*\\}/.test(calls)) {
+  throw new Error('The call client must pass its active call ID when requesting TURN credentials');
+}
+
 const packageJson = JSON.parse(readFileSync('package.json', 'utf8'));
 if (packageJson.version !== '1.0.30' || packageJson.androidVersionCode !== 852) {
   throw new Error('Messenger debug work must preserve FaceHUB v1.0.30 / versionCode 852');
