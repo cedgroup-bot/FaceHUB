@@ -2208,7 +2208,7 @@
             <div class="px-3 pb-3 pt-1"><p class="text-xs font-bold">${esc(m.sharedItem.author || 'FaceHUB member')}</p><p class="text-xs mt-1 whitespace-pre-line">${esc(m.sharedItem.text || '')}</p><span class="text-[10px] text-fh-blue mt-2 inline-block">View in Feed <i class="fa-solid fa-arrow-up-right-from-square ml-1"></i></span></div>
           </button>` : '';
         return `
-          <div class="flex ${isMe ? 'justify-end' : 'justify-start'} group">
+          <div data-message-id="${esc(m.id)}" class="flex ${isMe ? 'justify-end' : 'justify-start'} group">
             <div class="max-w-[78%] rounded-2xl px-3 py-2 text-xs shadow-sm ${isMe ? 'bg-fh-blue text-white rounded-br-md' : 'bg-white dark:bg-fh-darkCard rounded-bl-md'}">
               ${mediaHtml}
               ${sharedHtml}
