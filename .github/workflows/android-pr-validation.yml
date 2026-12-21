@@ -383,9 +383,9 @@ jobs:
             done
             BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
             BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")" || fail "Could not inspect APK metadata."
-            printf '%s\\n' "$BADGING" | grep -q "package: name='$PACKAGE'" || fail "Unexpected APK application ID."
-            printf '%s\\n' "$BADGING" | grep -q "sdkVersion:'24'" || fail "APK minSdk is not Android 7/API 24."
-            printf '%s\\n' "$BADGING" | grep -q "targetSdkVersion:'36'" || fail "APK targetSdk is not 36."
+            printf '%s\n' "$BADGING" | grep -q "package: name='$PACKAGE'" || fail "Unexpected APK application ID."
+            printf '%s\n' "$BADGING" | grep -q "sdkVersion:'24'" || fail "APK minSdk is not Android 7/API 24."
+            printf '%s\n' "$BADGING" | grep -q "targetSdkVersion:'36'" || fail "APK targetSdk is not 36."
             adb install -r "$APK" || fail "APK installation failed on Android 7/API 24."
             adb shell am force-stop "$PACKAGE" || fail "Could not force-stop FaceHUB before cold start."
             adb logcat -c || true
