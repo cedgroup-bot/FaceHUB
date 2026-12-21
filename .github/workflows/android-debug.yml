@@ -28,6 +28,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Configure Gradle dependency cache
+        uses: gradle/actions/setup-gradle@v4
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Bundle FaceHUB web app
@@ -410,7 +412,24 @@ jobs:
 
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4; do
+            if ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/facehub-gradle-debug.log; then
+              exit 0
+            fi
+            if ! grep -Eqi '429|Too Many Requests|timed out|Connection reset|Temporary failure|UnknownHostException|Could not GET' /tmp/facehub-gradle-debug.log; then
+              echo "::error::Gradle failed for a non-transient reason; not retrying."
+              exit 1
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              echo "::error::Gradle dependency download remained unavailable after four attempts."
+              exit 1
+            fi
+            delay=$((attempt * 20))
+            echo "Transient dependency download failure (HTTP 429/network). Retrying in ${delay}s (attempt $((attempt + 1))/4)."
+            sleep "$delay"
+          done
       - name: Audit built APK identity, signing certificate, SDK levels, and permissions
         shell: bash
         run: |
