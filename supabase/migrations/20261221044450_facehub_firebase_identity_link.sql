@@ -1,5 +1,7 @@
--- Add the Firebase UID mapping used by the verified Firebase profile gateway.
--- A partial unique index guarantees one FaceHUB profile per Firebase identity.
+-- Reconstructed migration equivalent from the live production schema.
+-- This is NOT the original historical SQL source; the deployed object was
+-- verified as a nullable firebase_uid column with a unique partial index.
+-- The matching version is already recorded in production migration history.
 alter table public.profiles
   add column if not exists firebase_uid text;
 
