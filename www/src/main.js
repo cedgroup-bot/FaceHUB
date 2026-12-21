@@ -45,6 +45,7 @@ window.FaceHUB.api.hideNativeFeedAd = () => AdMobBanner.hideNativeFeedAd();
 
 let faceHubUpdateCheckInFlight = false;
 let faceHubUpdatePromptedTag = null;
+let faceHubInstallFlowPending = false;
 
 async function checkFaceHubForUpdates(force = false) {
   if (faceHubUpdateCheckInFlight) return;
@@ -60,6 +61,7 @@ async function checkFaceHubForUpdates(force = false) {
     );
     if (!accepted) return status;
     const result = await ReleaseUpdate.downloadAndInstall();
+    if (result?.installerOpened) faceHubInstallFlowPending = true;
     if (result?.needsUnknownSourcesPermission) {
       // Re-prompt after Android returns from install-permission settings.
       faceHubUpdatePromptedTag = null;
@@ -104,7 +106,15 @@ function dispatchFaceHubUrl(url) {
 }
 App.addListener('appUrlOpen', event => dispatchFaceHubUrl(event.url));
 App.addListener('appStateChange', ({ isActive }) => {
-  if (isActive) checkFaceHubForUpdates();
+  if (isActive) {
+    // If Android returned from the installer, offer Retry after cancellation.
+    // A successful update is naturally suppressed by the installed versionCode.
+    if (faceHubInstallFlowPending) {
+      faceHubInstallFlowPending = false;
+      faceHubUpdatePromptedTag = null;
+    }
+    checkFaceHubForUpdates();
+  }
   const userId = runtime.session?.user?.id;
   syncMessengerPresence(userId, isActive);
   if (isActive && runtime.session?.user) {
