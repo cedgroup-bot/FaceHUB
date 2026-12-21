@@ -1288,6 +1288,29 @@
       }
     }
 
+    function positionFaceHubNativeFeedAd() {
+      const slot = document.getElementById('facehub-native-ad-slot');
+      const feed = document.getElementById('tab-feed');
+      if (!slot || !feed || !feed.classList.contains('active') && getComputedStyle(feed).display === 'none') {
+        window.FaceHUB?.api?.hideNativeFeedAd?.().catch(() => {});
+        return;
+      }
+      const rect = slot.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        window.FaceHUB?.api?.hideNativeFeedAd?.().catch(() => {});
+        return;
+      }
+      window.FaceHUB?.api?.positionNativeFeedAd?.({
+        x: Math.round(rect.left), y: Math.round(rect.top),
+        width: Math.round(rect.width), height: Math.round(rect.height)
+      }).catch(error => console.warn('[FaceHUB] Native ad placement unavailable:', error?.message || error));
+    }
+    document.getElementById('tab-feed')?.addEventListener('scroll', () => requestAnimationFrame(positionFaceHubNativeFeedAd), { passive: true });
+    window.addEventListener('resize', () => requestAnimationFrame(positionFaceHubNativeFeedAd));
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') requestAnimationFrame(positionFaceHubNativeFeedAd);
+    });
+
     function renderFeed() {
       const list = document.getElementById('feed-list');
       if (!list) return;
@@ -1305,7 +1328,13 @@
         list.innerHTML = memorySection + `<div class="bg-white dark:bg-fh-darkCard p-8 text-center text-xs text-gray-500">No posts match your search.</div>`;
         return;
       }
-      list.innerHTML = memorySection + filtered.map(p => renderPostCardHTML(p, 'feed')).join('');
+      const cards = filtered.map((post, index) => {
+        const card = renderPostCardHTML(post, 'feed');
+        const insertAfter = Math.min(2, filtered.length - 1);
+        return card + (index === insertAfter ? '<div id="facehub-native-ad-slot" class="bg-white dark:bg-fh-darkCard rounded-2xl shadow-sm overflow-hidden" style="height:280px;min-height:280px" aria-label="Sponsored content"></div>' : '');
+      });
+      list.innerHTML = memorySection + cards.join('');
+      requestAnimationFrame(positionFaceHubNativeFeedAd);
     }
 
     const PAGE_REACTIONS = [
