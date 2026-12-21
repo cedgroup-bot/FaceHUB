@@ -36,6 +36,35 @@ export async function handleRequest(request: Request): Promise<Response> {
     return jsonResponse({ error: "A valid signed-in account is required" }, 401);
   }
 
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "A valid call ID is required" }, 400);
+  }
+  const callId = body && typeof body === "object"
+    ? (body as Record<string, unknown>).callId
+    : null;
+  if (typeof callId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(callId)) {
+    return jsonResponse({ error: "A valid call ID is required" }, 400);
+  }
+
+  // Authentication is not enough: only a participant in a live call may
+  // obtain relay credentials. Use the service role only for this scoped lookup.
+  const { data: call, error: callLookupError } = await admin
+    .from("call_sessions")
+    .select("id")
+    .eq("id", callId)
+    .or(`caller_id.eq.${data.user.id},callee_id.eq.${data.user.id}`)
+    .in("status", ["ringing", "accepted"])
+    .maybeSingle();
+  if (callLookupError) {
+    console.error("[messenger-turn-credentials] Call authorization lookup failed:", callLookupError);
+    return jsonResponse({ error: "Call authorization is temporarily unavailable" }, 503);
+  }
+  if (!call) return jsonResponse({ error: "An active call for this account was not found" }, 403);
+
   // Metered is preferred when its two server-side secrets are configured.
   // Its credential API key is scoped to one pre-created TURN credential.
   const meteredDomain = Deno.env.get("METERED_DOMAIN") || "";
