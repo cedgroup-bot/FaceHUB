@@ -1,5 +1,6 @@
 import { supabase } from './backend.js';
 import { createResilientRealtimeChannel } from './messenger-realtime.js';
+import { addRemoteTracks, watchRemoteVideoUnmute } from './remote-media.js';
 
 let active = null;
 let stopSignalChannel = null;
@@ -390,19 +391,11 @@ async function createPeerConnection() {
   pc.ontrack = event => {
     if (active?.id !== callId || active.pc !== pc || !event.track) return;
     const incomingTrack = event.track;
-    // Some WebRTC implementations deliver streamless tracks. Always attach the
-    // track itself; copy any associated stream tracks as well without duplicates.
-    const incomingTracks = event.streams?.flatMap(stream => stream.getTracks()) || [];
-    if (!incomingTracks.some(track => track.id === incomingTrack.id)) {
-      incomingTracks.push(incomingTrack);
-    }
-    for (const track of incomingTracks) {
-      if (!remoteStream.getTracks().some(existing => existing.id === track.id)) {
-        remoteStream.addTrack(track);
-      }
-    }
+    // Always attach streamless tracks and deduplicate tracks included in streams.
+    addRemoteTracks(remoteStream, event);
     if (incomingTrack.kind === 'video') {
-      incomingTrack.onunmute = playRemoteVideo;
+      // Use an abortable listener; do not overwrite a track's existing onunmute handler.
+      watchRemoteVideoUnmute(incomingTrack, playRemoteVideo, playbackSignal);
       if (incomingTrack.readyState === 'live' && !incomingTrack.muted) playRemoteVideo();
       console.info('[FaceHUB] Remote video track received:', incomingTrack.id, incomingTrack.readyState);
     }
