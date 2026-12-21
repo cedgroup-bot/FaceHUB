@@ -7,6 +7,16 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+/** Validate the Supabase access token supplied by supabase.functions.invoke.
+ * The request body is never trusted for the caller's identity. */
+export async function verifyFaceHubAccessToken(admin: any, token: string) {
+  const { data, error } = await admin.auth.getUser(token);
+  if (error || !data?.user || data.user.is_anonymous || typeof identity.userId !== "string") {
+    throw new Error("A valid signed-in FaceHUB account is required.");
+  }
+  return { userId: identity.userId };
+}
+
 function jsonResponse(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -31,9 +41,11 @@ export async function handleRequest(request: Request): Promise<Response> {
   const admin = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const { data, error } = await admin.auth.getUser(bearer[1]);
-  if (error || !data.user || data.user.is_anonymous) {
-    return jsonResponse({ error: "A valid signed-in account is required" }, 401);
+  let identity: Awaited<ReturnType<typeof verifyFaceHubAccessToken>>;
+  try {
+    identity = await verifyFaceHubAccessToken(admin, bearer[1]);
+  } catch {
+    return jsonResponse({ error: "The FaceHUB session is invalid or expired" }, 401);
   }
 
   let body: unknown;
@@ -56,7 +68,7 @@ export async function handleRequest(request: Request): Promise<Response> {
     .from("call_sessions")
     .select("id")
     .eq("id", callId)
-    .or(`caller_id.eq.${data.user.id},callee_id.eq.${data.user.id}`)
+    .or(`caller_id.eq.${identity.userId},callee_id.eq.${identity.userId}`)
     .in("status", ["ringing", "accepted"])
     .maybeSingle();
   if (callLookupError) {
@@ -105,7 +117,7 @@ export async function handleRequest(request: Request): Promise<Response> {
   }
 
   const expiresAt = Math.floor(Date.now() / 1000) + 10 * 60;
-  const credential = await createTurnCredential(data.user.id, turnSecret, expiresAt);
+  const credential = await createTurnCredential(identity.userId, turnSecret, expiresAt);
   return jsonResponse({
     provider: "coturn",
     expiresAt,
