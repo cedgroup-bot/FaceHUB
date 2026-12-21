@@ -61,7 +61,9 @@ async function checkFaceHubForUpdates(force = false) {
     if (!accepted) return status;
     const result = await ReleaseUpdate.downloadAndInstall();
     if (result?.needsUnknownSourcesPermission) {
-      window.alert('Allow FaceHUB to install updates on the next screen, then return to FaceHUB and choose Check for updates again.');
+      // Re-prompt after Android returns from install-permission settings.
+      faceHubUpdatePromptedTag = null;
+      window.alert('Allow FaceHUB to install updates on the next screen. Return to FaceHUB to continue installation.');
     }
     return result;
   } catch (error) {
