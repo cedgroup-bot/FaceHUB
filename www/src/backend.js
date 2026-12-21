@@ -2810,17 +2810,17 @@ export async function loadFriendProfileReposts(targetUserId, limit = 30) {
     const first = [...(source.post_media || [])].sort((a, b) => a.position - b.position)[0];
     const originalMedia = first ? { type: first.media_type, url: mediaUrls.get(first.storage_path) || null } : null;
     const originalAuthor = profiles.get(source.author_id);
-    return [{ id: row.id, authorId: targetUserId, text: row.caption || '', time: new Date(row.created_at).toLocaleString(), visibility: 'Repost', media: [], isOwn: false,
+    return [{ id: row.id, authorId: targetUserId, createdAt: row.created_at, text: row.caption || '', time: new Date(row.created_at).toLocaleString(), visibility: 'Repost', media: [], isOwn: false,
       repostOf: { author: originalAuthor?.display_name || 'FaceHUB member', text: source.body || '', media: originalMedia } }];
   });
   const pageCards = pageRows.flatMap(row => {
     const source = row.source;
     if (!source) return [];
     const originalMedia = source.media_path ? { type: source.media_type, url: mediaUrls.get(source.media_path) || null } : null;
-    return [{ id: row.id, authorId: targetUserId, text: row.caption || '', time: new Date(row.created_at).toLocaleString(), visibility: 'Page repost', media: [], isOwn: false,
+    return [{ id: row.id, authorId: targetUserId, createdAt: row.created_at, text: row.caption || '', time: new Date(row.created_at).toLocaleString(), visibility: 'Page repost', media: [], isOwn: false,
       repostOf: { author: source.page?.name || 'Page', text: source.body || '', media: originalMedia } }];
   });
-  return [...postCards, ...pageCards].sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, safeLimit);
+  return [...postCards, ...pageCards].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, safeLimit);
 }
 
 export async function getProfileViewSettings() {
