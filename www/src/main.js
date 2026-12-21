@@ -44,16 +44,8 @@ window.FaceHUB.api.positionNativeFeedAd = options => AdMobBanner.positionNativeF
 window.FaceHUB.api.hideNativeFeedAd = () => AdMobBanner.hideNativeFeedAd();
 window.FaceHUB.updater = initializeFaceHUBUpdater();
 
-// Register native notification-action listeners immediately, before Supabase
-// session restoration can delay delivery of a cold-start notification tap.
-initializePushListeners().catch(error => {
-  console.warn('[FaceHUB] Early push listener setup failed:', error.message || error);
-});
-
-
-
-// Foreground Messenger events update the same native notification that the
-// Firebase service can create from data-only messages while the WebView sleeps.
+// Attach the WebView action handler before registering the native listener.
+// This closes the cold-start race where Capacitor replays a tap immediately.
 window.addEventListener('facehub:push-opened', event => {
   const notification = event.detail || {};
   const data = notification.data || {};
@@ -61,6 +53,12 @@ window.addEventListener('facehub:push-opened', event => {
   window.FaceHUB.updater?.checkForUpdates({ force: true }).catch(error => {
     console.warn('[FaceHUB] Could not open the available update:', error.message || error);
   });
+});
+
+// Register native notification-action listeners immediately, before Supabase
+// session restoration can delay delivery of a cold-start notification tap.
+initializePushListeners().catch(error => {
+  console.warn('[FaceHUB] Early push listener setup failed:', error.message || error);
 });
 
 window.addEventListener('facehub:push-received', event => {
