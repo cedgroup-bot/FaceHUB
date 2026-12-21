@@ -28,7 +28,7 @@ Deno.serve(async req => {
     const payload = await req.json().catch(() => null);
     const version = typeof payload?.version === "string" ? payload.version : "";
     const releaseUrl = typeof payload?.release_url === "string" ? payload.release_url : "";
-    if (!/^\\d+\\.\\d+\\.\\d+$/.test(version) || !/^https:\\/\\/github\\.com\\/cedgroup-bot\\/FaceHUB\\/releases\\/tag\\/v\\d+\\.\\d+\\.\\d+$/.test(releaseUrl)) {
+    if (!/^\d+\.\d+\.\d+$/.test(version) || !/^https:\/\/github\.com\/cedgroup-bot\/FaceHUB\/releases\/tag\/v\d+\.\d+\.\d+$/.test(releaseUrl)) {
       return json({ error: "A valid FaceHUB version and official release URL are required" }, 400);
     }
 
