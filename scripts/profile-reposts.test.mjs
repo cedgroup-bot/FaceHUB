@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { selectProfileReposts } from '../www/src/profile-reposts.js';
+import { selectProfileReposts, sortProfileReposts } from '../www/src/profile-reposts.js';
 
 test('profile Reposts includes only reposts created by the profile owner', () => {
   const posts = [
@@ -16,4 +16,24 @@ test('profile Reposts returns no items without a valid profile owner', () => {
   const posts = [{ id: 'repost', authorId: 'user-a', repostOf: {} }];
   assert.deepEqual(selectProfileReposts(posts, null), []);
   assert.deepEqual(selectProfileReposts(null, 'user-a'), []);
+});
+
+test('mixed post and Page reposts sort newest first by ISO createdAt, not localized display time', () => {
+  const reposts = [
+    { id: 'older-page', kind: 'page', createdAt: '2026-12-20T08:00:00.000Z', time: '12/20/2026, 4:00:00 PM' },
+    { id: 'newest-post', kind: 'post', createdAt: '2026-12-21T02:00:00.000Z', time: '12/21/2026, 10:00:00 AM' },
+    { id: 'middle-page', kind: 'page', createdAt: '2026-12-20T12:00:00.000Z', time: '12/20/2026, 8:00:00 PM' }
+  ];
+  assert.deepEqual(sortProfileReposts(reposts).map(post => post.id), ['newest-post', 'middle-page', 'older-page']);
+  assert.deepEqual(reposts.map(post => post.id), ['older-page', 'newest-post', 'middle-page'], 'sorting must not mutate the source array');
+});
+
+test('profile Reposts place missing or invalid timestamps last without throwing', () => {
+  const reposts = [
+    { id: 'invalid', createdAt: 'not-a-date' },
+    { id: 'valid', createdAt: '2026-12-21T02:00:00.000Z' },
+    { id: 'missing' }
+  ];
+  assert.deepEqual(sortProfileReposts(reposts).map(post => post.id), ['valid', 'invalid', 'missing']);
+  assert.deepEqual(sortProfileReposts(null), []);
 });
