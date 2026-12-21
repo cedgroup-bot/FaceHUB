@@ -357,9 +357,9 @@ jobs:
           disable-animations: true
           script: |
             set -Eeuo pipefail
-            APK="android/app/build/outputs/apk/debug/app-debug.apk"
+            APK="${GITHUB_WORKSPACE}/android/app/build/outputs/apk/debug/app-debug.apk"
             PACKAGE="com.facehub.app"
-            trap 'status=$?; echo "::error::Android 7 smoke test failed (exit $status)"; echo "::group::Android 7 emulator diagnostics"; adb devices -l || true; adb shell getprop sys.boot_completed || true; adb shell service check package || true; adb shell service check activity || true; adb shell dumpsys activity activities | tail -n 100 || true; adb shell dumpsys package "$PACKAGE" | tail -n 100 || true; adb logcat -d -b all -v threadtime -t 2500 || true; echo "::endgroup::"; exit "$status"' 0
+            trap 'status=$?; if [ "$status" -ne 0 ]; then echo "::error::Android 7 smoke test failed (exit $status)"; echo "::group::Android 7 emulator diagnostics"; echo "APK path: $APK"; ls -l "$(dirname "$APK")" || true; adb devices -l || true; adb shell getprop sys.boot_completed || true; adb shell service check package || true; adb shell service check activity || true; adb shell dumpsys activity activities | tail -n 100 || true; adb shell dumpsys package "$PACKAGE" | tail -n 100 || true; adb logcat -d -b all -v threadtime -t 2500 || true; echo "::endgroup::"; fi; exit "$status"' EXIT
             test -s "$APK" || exit 1
             for service in package activity; do
               ready=false
