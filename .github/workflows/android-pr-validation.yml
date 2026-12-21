@@ -45,10 +45,10 @@ jobs:
           const fs = require('fs');
           const html = fs.readFileSync('www/index.html', 'utf8');
           let checked = 0;
-          for (const match of html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)) {
+          for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
             const attributes = match[1] || '';
-            if (/\\bsrc\\s*=/.test(attributes)) continue;
-            if (/\\btype\\s*=\\s*["']application/i.test(attributes)) continue;
+            if (/\bsrc\s*=/.test(attributes)) continue;
+            if (/\btype\s*=\s*["']application/i.test(attributes)) continue;
             if (!match[2].trim()) continue;
             new Function(match[2]);
             checked++;
@@ -94,14 +94,14 @@ jobs:
           const fs = require('fs');
           const file = 'android/build.gradle';
           let source = fs.readFileSync(file, 'utf8');
-          const dependencies = source.match(/dependencies\\s*\\{[\\s\\S]*?\\n\\s*\\}/);
+          const dependencies = source.match(/dependencies\s*\{[\s\S]*?\n\s*\}/);
           if (!dependencies) throw new Error('Could not locate root Gradle buildscript dependencies block.');
-          const updated = dependencies[0].replace(/\\n\\s*\\}/, "\\n        classpath 'com.google.gms:google-services:4.4.4'\\n    }");
+          const updated = dependencies[0].replace(/\n\s*\}/, "\n        classpath 'com.google.gms:google-services:4.4.4'\n    }");
           fs.writeFileSync(file, source.replace(dependencies[0], updated));
           NODE
           fi
           if ! grep -q "com.google.gms.google-services" "$APP_GRADLE"; then
-            printf '\\napply plugin: "com.google.gms.google-services"\\n' >> "$APP_GRADLE"
+            printf '\napply plugin: "com.google.gms.google-services"\n' >> "$APP_GRADLE"
           fi
           echo "Firebase Google Services Gradle plugin configured; google-services.json is CI-only."
 
@@ -125,7 +125,7 @@ jobs:
           for (const permission of permissions) {
             const tag = '<uses-permission android:name="' + permission + '" />';
             if (!xml.includes('android:name="' + permission + '"')) {
-              xml = xml.replace(/<manifest\\b[^>]*>/, match => match + '\\n    ' + tag);
+              xml = xml.replace(/<manifest\b[^>]*>/, match => match + '\n    ' + tag);
             }
           }
           if (!xml.includes('<manifest')) throw new Error('Invalid Android manifest: root element missing');
@@ -141,7 +141,7 @@ jobs:
           const fs = require('fs');
           const file = 'android/app/src/main/AndroidManifest.xml';
           let xml = fs.readFileSync(file, 'utf8');
-          const activity = xml.match(/<activity\\b[^>]*android:name="[^"]*MainActivity"[^>]*>[\\s\\S]*?<\\/activity>/);
+          const activity = xml.match(/<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*>[\s\S]*?<\/activity>/);
           if (!activity) throw new Error('Could not find Capacitor MainActivity in AndroidManifest.xml');
           if (!activity[0].includes('android:scheme="facehub"')) {
             const filter = [
@@ -151,8 +151,8 @@ jobs:
               '                <category android:name="android.intent.category.BROWSABLE" />',
               '                <data android:scheme="facehub" android:host="page-post" />',
               '            </intent-filter>'
-            ].join('\\n');
-            xml = xml.replace(activity[0], activity[0].replace('</activity>', filter + '\\n        </activity>'));
+            ].join('\n');
+            xml = xml.replace(activity[0], activity[0].replace('</activity>', filter + '\n        </activity>'));
             fs.writeFileSync(file, xml);
           }
           console.log('Verified registration for facehub://page-post/{post-id}.');
@@ -197,7 +197,7 @@ jobs:
           const file = 'android/app/src/main/res/values/styles.xml';
           let xml = fs.readFileSync(file, 'utf8');
 
-          const appStylePattern = /<style name="AppTheme.NoActionBar"[^>]*>[\\s\\S]*?<\\/style>/;
+          const appStylePattern = /<style name="AppTheme.NoActionBar"[^>]*>[\s\S]*?<\/style>/;
           const appStyleMatch = xml.match(appStylePattern);
           if (!appStyleMatch) throw new Error('Could not find AppTheme.NoActionBar in generated styles.xml');
           let appStyle = appStyleMatch[0];
@@ -205,11 +205,11 @@ jobs:
             ['android:windowBackground', '#0755DF'],
             ['android:colorBackground', '#0755DF']
           ]) {
-            const itemPattern = new RegExp('<item name="' + name + '">[\\s\\S]*?<\\/item>');
+            const itemPattern = new RegExp('<item name="' + name + '">[\s\S]*?<\\/item>');
             const item = '        <item name="' + name + '">' + value + '</item>';
             appStyle = itemPattern.test(appStyle)
               ? appStyle.replace(itemPattern, item)
-              : appStyle.replace('</style>', item + '\\n    </style>');
+              : appStyle.replace('</style>', item + '\n    </style>');
           }
           xml = xml.replace(appStylePattern, appStyle);
 
@@ -221,12 +221,12 @@ jobs:
             '        <item name="windowSplashScreenAnimatedIcon">@drawable/facehub_launcher_foreground</item>',
             '        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>',
             '    </style>'
-          ].join('\\n');
-          const launchStylePattern = /\\s*<style name="AppTheme\\.NoActionBarLaunch"[^>]*>[\\s\\S]*?<\\/style>/;
+          ].join('\n');
+          const launchStylePattern = /\s*<style name="AppTheme\.NoActionBarLaunch"[^>]*>[\s\S]*?<\/style>/;
           if (launchStylePattern.test(xml)) {
-            xml = xml.replace(launchStylePattern, '\\n' + launchStyle);
+            xml = xml.replace(launchStylePattern, '\n' + launchStyle);
           } else {
-            xml = xml.replace('</resources>', launchStyle + '\\n</resources>');
+            xml = xml.replace('</resources>', launchStyle + '\n</resources>');
           }
           fs.writeFileSync(file, xml);
           NODE
@@ -317,9 +317,9 @@ jobs:
               '                <category android:name="android.intent.category.BROWSABLE" />',
               '                <data android:scheme="facehub" android:host="conversation" />',
               '            </intent-filter>'
-            ].join('\\n');
+            ].join('\n');
             const closeAt = xml.indexOf('</activity>', activityStart);
-            xml = xml.slice(0, closeAt) + filter + '\\n        ' + xml.slice(closeAt);
+            xml = xml.slice(0, closeAt) + filter + '\n        ' + xml.slice(closeAt);
           }
           if (!xml.includes('com.facehub.app.FaceHubMessagingService')) {
             const serviceConfig = [
@@ -329,8 +329,8 @@ jobs:
               '                <action android:name="com.google.firebase.MESSAGING_EVENT" />',
               '            </intent-filter>',
               '        </service>'
-            ].join('\\n');
-            xml = xml.replace('</application>', serviceConfig + '\\n    </application>');
+            ].join('\n');
+            xml = xml.replace('</application>', serviceConfig + '\n    </application>');
           }
           fs.writeFileSync(file, xml);
           NODE
@@ -343,7 +343,7 @@ jobs:
       - name: Install and cold-start FaceHUB on Android 7 emulator (API 24)
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          # Hosted Linux has no KVM; this explicitly enables the emulator's supported TCG fallback.
+          # Hosted Linux has no KVM; enable the emulator's documented TCG fallback.
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 24
