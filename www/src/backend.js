@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { createSignedMediaUrlMap, createRepostMedia, resolveFeedMediaUrl } from './feed-media-signing.js';
 import { toChronologicalMessengerMessages, toMessengerMessageView } from './messenger-history.js';
+import { sortProfileReposts } from './profile-reposts.js';
 
 const config = window.FACEHUB_CONFIG || {};
 if (!config.supabaseUrl || !config.supabasePublishableKey) {
@@ -2820,7 +2821,7 @@ export async function loadFriendProfileReposts(targetUserId, limit = 30) {
     return [{ id: row.id, authorId: targetUserId, createdAt: row.created_at, text: row.caption || '', time: new Date(row.created_at).toLocaleString(), visibility: 'Page repost', media: [], isOwn: false,
       repostOf: { author: source.page?.name || 'Page', text: source.body || '', media: originalMedia } }];
   });
-  return [...postCards, ...pageCards].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, safeLimit);
+  return sortProfileReposts([...postCards, ...pageCards]).slice(0, safeLimit);
 }
 
 export async function getProfileViewSettings() {
