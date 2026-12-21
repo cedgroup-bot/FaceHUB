@@ -2,7 +2,7 @@ name: FaceHUB PR Android Validation
 
 on:
   pull_request:
-    branches: [main, feat/background-push-notifications, fix/android-firebase-fcm-ci, integration/pr88-pr89-social, fix/pr90-social-publishing-hardening, feat/messenger-chat-personalization, fix/v1.0.30-messenger-realtime]
+    branches: [main, feat/background-push-notifications, fix/android-firebase-fcm-ci, integration/pr88-pr89-social, fix/pr90-social-publishing-hardening, feat/messenger-chat-personalization, fix/v1.0.30-messenger-realtime, test/v1.0.30-webrtc-remote-media]
   push:
     branches: [feat/page-post-deep-links, feat/page-post-sharing-reposts, integration/messenger-main-sync]
   workflow_dispatch:
@@ -339,6 +339,19 @@ jobs:
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Audit Android API compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
+          printf '%s\\n' "$BADGING" | grep -q "package: name='com.facehub.app'"
+          printf '%s\\n' "$BADGING" | grep -q "sdkVersion:'24'"
+          printf '%s\\n' "$BADGING" | grep -q "targetSdkVersion:'36'"
+          echo "Verified FaceHUB package, Android 7+ minimum (API 24), and target API 36."
 
       - name: Upload validation APK
         if: success()
