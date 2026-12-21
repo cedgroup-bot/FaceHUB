@@ -25,6 +25,13 @@ values ('c3000000-0000-4000-8000-000000000083',
         'a1000000-0000-4000-8000-000000000081',
         'Push notification regression test');
 
+-- Media-only messages must produce a useful recipient notification as well.
+insert into public.messages (conversation_id, sender_id, body, media_type)
+values ('c3000000-0000-4000-8000-000000000083',
+        'a1000000-0000-4000-8000-000000000081',
+        '',
+        'video');
+
 do $$
 declare
   v_count integer;
@@ -48,6 +55,24 @@ begin
     and kind = 'message';
   if v_count <> 0 then
     raise exception 'Sender unexpectedly received their own message notification';
+  end if;
+end;
+$$;
+
+do $$
+declare
+  v_count integer;
+begin
+  select count(*) into v_count
+  from public.notifications
+  where recipient_id = 'b2000000-0000-4000-8000-000000000082'
+    and actor_id = 'a1000000-0000-4000-8000-000000000081'
+    and kind = 'message'
+    and entity_type = 'conversation'
+    and entity_id = 'c3000000-0000-4000-8000-000000000083'
+    and body = 'Sent a video';
+  if v_count <> 1 then
+    raise exception 'Expected one media-aware video notification, got %', v_count;
   end if;
 end;
 $$;
