@@ -1736,7 +1736,7 @@
       }
       cont.innerHTML = filtered.map(v => `
         <div class="snap-item relative w-full h-full bg-black flex items-center justify-center overflow-hidden">
-          <video crossorigin="anonymous" data-vid="${v.id}" src="${v.url}" ${videoMuted ? 'muted' : ''} loop playsinline controls preload="metadata" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="w-full h-full object-cover"></video>
+          <video crossorigin="anonymous" data-vid="${v.id}" src="${v.url}" ${v.thumbnailUrl ? `poster="${esc(v.thumbnailUrl)}"` : ''} ${videoMuted ? 'muted' : ''} loop playsinline controls preload="metadata" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="w-full h-full object-cover"></video>
           <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30"></div>
           <!-- Bottom Info -->
           <div class="absolute bottom-16 left-3 right-16 text-white space-y-1.5 z-10">
@@ -4070,7 +4070,8 @@
           state.posts = posts.map(post => ({ ...post, isOwn: post.authorId === userId }));
           state.videos = state.posts.filter(post => !post.isPagePost && post.media?.type === 'video').map(post => ({
             id: post.id, author: post.author, avatar: post.avatar, caption: post.text,
-            category: 'Lifestyle', url: post.media.url, authorId: post.authorId, likes: post.likes, liked: post.liked,
+            category: 'Lifestyle', url: post.media.url, thumbnailUrl: post.media.thumbnailUrl || null,
+            authorId: post.authorId, likes: post.likes, liked: post.liked,
             shares: post.shares, reposts: post.reposts, bookmarked: post.bookmarked,
             followed: post.followed, comments: post.comments
           }));
