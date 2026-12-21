@@ -97,6 +97,10 @@ for (const [label, pattern] of callRecovery) {
   if (!pattern.test(calls)) throw new Error('Missing call recovery behavior: ' + label);
 }
 
+if (!/if \(active\) \{[\s\S]*?if \(signalError\) \{[\s\S]*?handledIncomingCalls\.delete\(call\.id\)[\s\S]*?if \(error\) \{[\s\S]*?handledIncomingCalls\.delete\(call\.id\)/.test(calls)) {
+  throw new Error('Transient busy-call decline failures must release the incoming-call deduplication lock');
+}
+
 const turnEndpoint = readFileSync('supabase/functions/messenger-turn-credentials/index.ts', 'utf8');
 if (!/body\s*=\s*await request\.json\(\)/.test(turnEndpoint) ||
     !/\.eq\("id", callId\)[\s\S]*?\.or\(.*caller_id.*callee_id.*\)[\s\S]*?\.in\("status", \["ringing", "accepted"\]\)/.test(turnEndpoint)) {
