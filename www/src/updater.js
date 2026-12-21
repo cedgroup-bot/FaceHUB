@@ -6,7 +6,6 @@ const OWNER = 'cedgroup-bot';
 const REPO = 'FaceHUB';
 const CURRENT_VERSION = '1.1.0';
 let inFlightCheck = null;
-let lastOfferedTag = null;
 
 function compareVersions(a, b) {
   const aa = String(a).replace(/^v/i, '').split('.').map(x => Number.parseInt(x, 10) || 0);
@@ -16,6 +15,68 @@ function compareVersions(a, b) {
     if (delta) return Math.sign(delta);
   }
   return 0;
+}
+
+
+let updatePanel;
+let updatePanelMessage;
+let updatePanelAction;
+let savedUpdateAvailable = false;
+
+function ensureUpdatePanel() {
+  if (updatePanel || !document.body) return;
+  updatePanel = document.createElement('section');
+  updatePanel.setAttribute('role', 'status');
+  updatePanel.setAttribute('aria-live', 'polite');
+  Object.assign(updatePanel.style, {
+    position: 'fixed', left: '16px', right: '16px', bottom: 'calc(16px + env(safe-area-inset-bottom))',
+    zIndex: '2147483000', maxWidth: '520px', margin: '0 auto', padding: '16px',
+    borderRadius: '16px', background: '#ffffff', color: '#172033',
+    boxShadow: '0 8px 32px rgba(0,0,0,.24)', fontFamily: 'Arial,sans-serif',
+    display: 'none'
+  });
+  const heading = document.createElement('strong');
+  heading.textContent = 'FaceHUB update';
+  heading.style.display = 'block';
+  heading.style.fontSize = '16px';
+  updatePanelMessage = document.createElement('p');
+  updatePanelMessage.style.margin = '8px 0 12px';
+  updatePanelMessage.style.fontSize = '14px';
+  updatePanelAction = document.createElement('button');
+  updatePanelAction.type = 'button';
+  Object.assign(updatePanelAction.style, {
+    border: '0', borderRadius: '10px', padding: '11px 16px',
+    background: '#0755df', color: '#fff', fontWeight: '700', fontSize: '14px'
+  });
+  const dismiss = document.createElement('button');
+  dismiss.type = 'button';
+  dismiss.textContent = 'Later';
+  Object.assign(dismiss.style, {
+    marginLeft: '8px', border: '0', background: 'transparent',
+    color: '#354052', padding: '10px', fontSize: '14px'
+  });
+  dismiss.addEventListener('click', () => { updatePanel.style.display = 'none'; });
+  updatePanel.append(heading, updatePanelMessage, updatePanelAction, dismiss);
+  document.body.appendChild(updatePanel);
+}
+
+function showUpdatePanel(message, actionLabel, action) {
+  ensureUpdatePanel();
+  if (!updatePanel) return;
+  updatePanelMessage.textContent = message;
+  updatePanelAction.textContent = actionLabel;
+  updatePanelAction.onclick = async () => {
+    updatePanelAction.disabled = true;
+    try {
+      await action();
+    } catch (error) {
+      updatePanelMessage.textContent = error?.message || 'The update operation failed. Please try again.';
+      updatePanelAction.textContent = 'Try again';
+    } finally {
+      updatePanelAction.disabled = false;
+    }
+  };
+  updatePanel.style.display = 'block';
 }
 
 async function latestRelease() {
@@ -51,8 +112,8 @@ export async function checkForUpdates({ force = false } = {}) {
     const result = { available, currentVersion: CURRENT_VERSION, latestVersion: release.version,
       releaseUrl: release.releaseUrl, tag: release.tag };
     if (available) {
-      lastOfferedTag = release.tag;
       window.dispatchEvent(new CustomEvent('facehub:update-available', { detail: result }));
+      showUpdatePanel(`A newer version (${release.version}) is available. Download and verify it before installation.`, 'Download update', downloadUpdate);
     } else if (force) {
       window.dispatchEvent(new CustomEvent('facehub:update-current', { detail: result }));
     }
@@ -67,6 +128,7 @@ export async function downloadUpdate() {
     throw new Error('No newer stable FaceHUB release is available.');
   }
   const result = await NativeUpdater.downloadAndVerify({ url: release.apkUrl, sha256: release.sha256 });
+  showUpdatePanel(`FaceHUB ${release.version} is downloaded and checksum-verified. Android will ask you to confirm installation.`, 'Install update', installDownloadedUpdate);
   window.dispatchEvent(new CustomEvent('facehub:update-downloaded', {
     detail: { version: release.version, ...result }
   }));
@@ -78,6 +140,7 @@ export async function installDownloadedUpdate() {
   if (!status.downloaded) throw new Error('No verified update is saved. Download the update first.');
   const result = await NativeUpdater.install();
   if (result?.permissionRequired) {
+    showUpdatePanel('Allow FaceHUB to install unknown apps in Android settings, then return here and retry. The verified APK is kept.', 'Retry install', retryUpdateInstall);
     window.dispatchEvent(new CustomEvent('facehub:update-install-permission-required'));
   }
   return result;
@@ -101,6 +164,9 @@ export function initializeFaceHUBUpdater() {
     // Resume only checks availability. It never reopens the installer automatically.
     checkForUpdates().catch(error => console.warn('[FaceHUB] Update check on resume failed:', error));
   });
+  NativeUpdater.status().then(status => {
+    if (status.downloaded) showUpdatePanel('A previously downloaded, checksum-verified update is saved. You can retry installation without downloading again.', 'Retry install', retryUpdateInstall);
+  }).catch(() => {});
   checkForUpdates().catch(error => console.warn('[FaceHUB] Startup update check failed:', error));
   return { checkForUpdates, downloadUpdate, installDownloadedUpdate, retryUpdateInstall,
     getUpdateStatus, discardDownloadedUpdate };
