@@ -150,4 +150,14 @@ if (!/create\s+policy\s+messages_delete_sender[\s\S]*?using\s*\([\s\S]*?sender_i
   throw new Error('Message deletes must require sender identity and current conversation membership');
 }
 
+const iceRecovery = [
+  ['failed peer connections attempt bounded ICE restart', /connectionState === 'failed'[\s\S]*?attemptIceRestart\(callId, pc\)/],
+  ['ICE restart refreshes relay configuration and renegotiates', /async function attemptIceRestart\([\s\S]*?loadRtcConfiguration\(\)[\s\S]*?createOffer\(\{ iceRestart: true \}\)[\s\S]*?publish\('offer', offer, callId\)/],
+  ['successful reconnection resets ICE restart attempts', /connectionState === 'connected'[\s\S]*?iceRestartAttempts = 0/],
+  ['call cleanup cancels pending ICE restart timers', /async function cleanup\(\)[\s\S]*?clearTimeout\(iceRestartTimer\)[\s\S]*?iceRestartTimer = null/]
+];
+for (const [label, pattern] of iceRecovery) {
+  if (!pattern.test(calls)) throw new Error('Missing Messenger ICE recovery behavior: ' + label);
+}
+
 console.log('Messenger API audit passed: ' + required.join(', '));
