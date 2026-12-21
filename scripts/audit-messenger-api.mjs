@@ -72,10 +72,17 @@ const realtimeLifecycle = [
   ['retry delay is bounded exponential backoff', /Math\.min\(30000,\s*1000\s*\*\s*\(2\s*\*\*\s*retryAttempt\)\)/],
   ['backoff resets only after a stable subscription', /stableTimer\s*=\s*setTimer\([\s\S]*?30000[\s\S]*?retryAttempt\s*=\s*0/],
   ['teardown clears timers and removes the channel', /clearStableTimer\(\)[\s\S]*?removeChannel\(current\)/],
-  ['call history uses the resilient channel controller', /export function watchConversationCalls\([\s\S]*?createResilientRealtimeChannel\(/]
 ];
 for (const [label, pattern] of realtimeLifecycle) {
   if (!pattern.test(realtime)) throw new Error('Missing Messenger Realtime lifecycle behavior: ' + label);
+}
+const realtimeBackendLifecycle = [
+  ['call history uses the resilient channel controller', /export function watchConversationCalls\([\s\S]*?createResilientRealtimeChannel\(/],
+  ['conversation messages use the resilient channel controller', /export function watchConversationMessages\([\s\S]*?createResilientRealtimeChannel\(/],
+  ['inbox watcher uses the resilient channel controller', /export function watchMessengerInbox\([\s\S]*?createResilientRealtimeChannel\(/]
+];
+for (const [label, pattern] of realtimeBackendLifecycle) {
+  if (!pattern.test(backend)) throw new Error('Missing Messenger backend lifecycle behavior: ' + label);
 }
 const packageJson = JSON.parse(readFileSync('package.json', 'utf8'));
 if (packageJson.version !== '1.0.30' || packageJson.androidVersionCode !== 852) {
