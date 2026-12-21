@@ -480,8 +480,11 @@ export async function createPost({ body = '', visibility = 'public', files = [] 
           const thumbnailUpload = await supabase.storage.from('facehub-media').upload(thumbnailPath, thumbnail, {
             contentType: 'image/jpeg', upsert: false
           });
-          if (thumbnailUpload.error) throw new Error(`Video thumbnail upload failed: ${thumbnailUpload.error.message}`);
-          uploadedPaths.push(thumbnailPath);
+          if (thumbnailUpload.error) {
+            console.warn('[FaceHUB] Video thumbnail upload skipped:', thumbnailUpload.error.message);
+          } else {
+            uploadedPaths.push(thumbnailPath);
+          }
         }
       }
 
