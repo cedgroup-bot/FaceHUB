@@ -106,6 +106,23 @@ if (!/functions\\.invoke\('messenger-turn-credentials',[\\s\\S]*?body:\\s*\\{\\s
   throw new Error('The call client must pass its active call ID when requesting TURN credentials');
 }
 
+const androidWorkflow = readFileSync('.github/workflows/android-pr-validation.yml', 'utf8');
+if (!/pull_request:[\\s\\S]*?feat\\/messenger-chat-personalization/.test(androidWorkflow)) {
+  throw new Error('Android PR validation must run for the Messenger PR target branch');
+}
+for (const permission of [
+  'android.permission.RECORD_AUDIO',
+  'android.permission.CAMERA',
+  'android.permission.MODIFY_AUDIO_SETTINGS'
+]) {
+  if (!androidWorkflow.includes(permission)) {
+    throw new Error('Android build workflow is missing required call permission: ' + permission);
+  }
+}
+if (!/new MainActivity extends BridgeActivity/.test(androidWorkflow)) {
+  throw new Error('Generated Android host must retain Capacitor BridgeActivity permission handling');
+}
+
 const packageJson = JSON.parse(readFileSync('package.json', 'utf8'));
 if (packageJson.version !== '1.0.30' || packageJson.androidVersionCode !== 852) {
   throw new Error('Messenger debug work must preserve FaceHUB v1.0.30 / versionCode 852');
