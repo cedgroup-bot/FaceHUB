@@ -1,0 +1,34 @@
+name: FaceHUB Feed Video Thumbnail Validation
+
+on:
+  push:
+    branches:
+      - fix/feed-video-preview-v1.0.30
+
+permissions:
+  contents: read
+
+concurrency:
+  group: facehub-feed-video-thumbnail-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  feed-video-thumbnail:
+    name: Feed media tests and web bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out FaceHUB
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run FaceHUB tests and production web bundle
+        run: npm run build
