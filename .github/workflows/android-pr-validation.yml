@@ -344,10 +344,14 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 24
-          target: google_apis
+          # The API 24 Google APIs image is unnecessary for install/cold-start validation
+          # and can fail to provision on hosted runners. Use the base AOSP image instead;
+          # Firebase runtime services are not exercised by this startup smoke test.
+          target: default
           arch: x86_64
           profile: Nexus 5
           emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: |
             set -euo pipefail
