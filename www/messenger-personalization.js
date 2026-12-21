@@ -40,7 +40,7 @@
     box.style.background=t.bg;box.dataset.fhWallpaper=p.wallpaper?'true':'false';
     box.querySelectorAll('[data-fh-sent="true"]').forEach(b=>{b.style.background=t.bubble;b.style.color='#fff';});
     const header=document.getElementById('chat-header-name');
-    if(header&&p.other.trim())header.textContent=p.other.trim();
+    if(header)header.textContent=p.other.trim()||header.dataset.fhRealName||header.textContent;
     renderNotices();
   }
   function decorateMessages(){
@@ -53,7 +53,7 @@
       if(sent){bubble.style.background=t.bubble;bubble.style.color='#fff';if(p.you.trim()){const nick=document.createElement('span');nick.textContent=p.you.trim();nick.className='block text-[9px] font-semibold opacity-75 text-right mb-0.5';bubble.prepend(nick);}}
       const deleteButton=bubble.querySelector('button[onclick*="deleteChatMessage"]');
       const match=deleteButton&&deleteButton.getAttribute('onclick').match(/'([^']+)'/);
-      const msgId=match?match[1]:'local-'+i;
+      const msgId=row.dataset.messageId||(match?match[1]:'local-'+i);
       const bar=document.createElement('div');bar.className='flex items-center gap-1 mt-1';bar.style.position='relative';
       const toggle=document.createElement('button');toggle.type='button';toggle.dataset.fhReactionToggle='1';toggle.className='rounded-full px-2 py-0.5 text-[11px] border border-current/20';toggle.textContent=p.reactions[msgId]||'☺ React';toggle.setAttribute('aria-label','React to message');
       const picker=document.createElement('div');picker.className='hidden items-center gap-1 rounded-full border bg-white px-2 py-1 shadow-lg';picker.style.cssText='position:absolute;z-index:10;bottom:100%;right:0;color:#111827';
@@ -119,11 +119,11 @@
     quickButton();
   }
   window.FaceHUBChatPersonalization={
-    afterRender:function(chat){if(!chat||!chat.id)return;const box=document.getElementById('chat-messages');if(box)box.dataset.conversationId=String(chat.id);activeId=String(chat.id);ensureButton();decorateMessages();detectWordEffect(chat);},
+    afterRender:function(chat){if(!chat||!chat.id)return;const header=document.getElementById('chat-header-name');if(header&&header.dataset.fhChatId!==String(chat.id)){header.dataset.fhChatId=String(chat.id);header.dataset.fhRealName=chat.name||header.textContent;}const box=document.getElementById('chat-messages');if(box)box.dataset.conversationId=String(chat.id);activeId=String(chat.id);ensureButton();decorateMessages();detectWordEffect(chat);},
     openCustomize:openCustomize,
     exportBackup:backupExport
   };
-  const style=document.createElement('style');style.textContent='@keyframes fhPersonalBurst{0%{transform:translateY(0) scale(.5);opacity:0}15%{opacity:1}100%{transform:translateY(-125px) scale(1.35) rotate(24deg);opacity:0}}#chat-messages[data-fh-wallpaper="true"]{background-image:radial-gradient(rgba(100,116,139,.14) 1px,transparent 1px)!important;background-size:18px 18px!important}#fh-chat-customize{color:var(--fh-chat-accent,#1877f2)}@media(max-width:380px){#fh-chat-customize-modal section{padding:13px!important}}';document.head.appendChild(style);
+  const style=document.createElement('style');style.textContent='@keyframes fhPersonalBurst{0%{transform:translateY(0) scale(.5);opacity:0}15%{opacity:1}100%{transform:translateY(-125px) scale(1.35) rotate(24deg);opacity:0}}#chat-messages[data-fh-wallpaper="true"]{background-image:radial-gradient(rgba(100,116,139,.14) 1px,transparent 1px)!important;background-size:18px 18px!important} #messenger-thread-view .text-fh-blue,#messenger-thread-view a{color:var(--fh-chat-accent,#1877f2)!important}#messenger-thread-view .bg-fh-blue{background:var(--fh-chat-accent,#1877f2)!important}#fh-chat-customize{color:var(--fh-chat-accent,#1877f2)}@media(max-width:380px){#fh-chat-customize-modal section{padding:13px!important}}';document.head.appendChild(style);
   const root=document.getElementById('messenger-thread-view');
   if(root)new MutationObserver(()=>{if(activeId)ensureButton();}).observe(root,{childList:true,subtree:true});
 })();
