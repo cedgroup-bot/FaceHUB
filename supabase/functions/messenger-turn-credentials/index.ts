@@ -53,17 +53,40 @@ export async function verifyFaceHubFirebaseToken(token: string) {
   return { uid, claims: verified.payload };
 }
 
-/** TURN credentials are issued only to a linked FaceHUB identity that belongs
- * to an active call session and one of its two participants. */
-export async function authorizeDirectCall(admin: any, uid: string, callId: string) {
+/** Resolve the bearer token using the same Supabase Auth session used by the
+ * FaceHUB web client. Keep Firebase verification as a compatibility path for
+ * existing trusted Firebase-authenticated clients. */
+export async function verifyFaceHUBIdentity(admin: any, token: string) {
+  try {
+    const { data, error } = await admin.auth.getUser(token);
+    if (!error && data?.user?.id) return { uid: data.user.id, provider: "supabase" as const };
+  } catch {
+    // Firebase tokens are verified independently below; never trust raw claims.
+  }
+  const firebase = await verifyFaceHubFirebaseToken(token);
+  return { uid: firebase.uid, provider: "firebase" as const };
+}
+
+/** TURN credentials are issued only to an authenticated FaceHUB identity that
+ * belongs to an active call session and both current direct-conversation members. */
+export async function authorizeDirectCall(
+  admin: any,
+  uid: string,
+  callId: string,
+  provider: "supabase" | "firebase" = "firebase",
+) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(callId)) {
     return { ok: false as const, status: 400, error: "A valid call_id is required." };
   }
 
-  const { data: profile, error: profileError } = await admin.from("profiles")
-    .select("id").eq("firebase_uid", uid).maybeSingle();
+  const profileQuery = admin.from("profiles").select("id");
+  const { data: profile, error: profileError } = await (provider === "supabase"
+    ? profileQuery.eq("id", uid).maybeSingle()
+    : profileQuery.eq("firebase_uid", uid).maybeSingle());
   if (profileError) throw new Error("Could not resolve the linked FaceHUB identity.");
-  if (!profile || typeof profile.id !== "string") return { ok: false as const, status: 403, error: "This Firebase account is not linked to a FaceHUB profile." };
+  if (!profile || typeof profile.id !== "string") {
+    return { ok: false as const, status: 403, error: "This account is not linked to a FaceHUB profile." };
+  }
 
   const profileId = profile.id;
   const { data: call, error: callError } = await admin.from("call_sessions")
@@ -99,15 +122,8 @@ export async function handleRequest(request: Request): Promise<Response> {
   if (request.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
 
   const authorization = request.headers.get("Authorization") || "";
-  const bearer = /^Bearer\s+(\S+)$/i.exec(authorization);
-  if (!bearer) return jsonResponse({ error: "Firebase sign-in is required." }, 401);
-
-  let identity: Awaited<ReturnType<typeof verifyFaceHubFirebaseToken>>;
-  try {
-    identity = await verifyFaceHubFirebaseToken(bearer[1]);
-  } catch {
-    return jsonResponse({ error: "The Firebase session is invalid, expired, or unverified." }, 401);
-  }
+  const bearer = /^Bearer\\s+(\\S+)$/i.exec(authorization);
+  if (!bearer) return jsonResponse({ error: "A valid FaceHUB session is required." }, 401);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -116,6 +132,13 @@ export async function handleRequest(request: Request): Promise<Response> {
   const admin = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+
+  let identity: Awaited<ReturnType<typeof verifyFaceHUBIdentity>>;
+  try {
+    identity = await verifyFaceHUBIdentity(admin, bearer[1]);
+  } catch {
+    return jsonResponse({ error: "The FaceHUB session is invalid, expired, or unverified." }, 401);
+  }
 
   let input: Record<string, unknown>;
   try {
@@ -131,7 +154,7 @@ export async function handleRequest(request: Request): Promise<Response> {
   const callId = readCallId(input);
   if (!callId) return jsonResponse({ error: "A valid call ID is required." }, 400);
   try {
-    const authorizationResult = await authorizeDirectCall(admin, identity.uid, callId);
+    const authorizationResult = await authorizeDirectCall(admin, identity.uid, callId, identity.provider);
     if (!authorizationResult.ok) return jsonResponse({ error: authorizationResult.error }, authorizationResult.status);
 
     const meteredDomain = Deno.env.get("METERED_DOMAIN") || "";
