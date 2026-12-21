@@ -13,9 +13,14 @@ Deno.serve(async req => {
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!url || !serviceKey) return json({ error: "Push service is not configured" }, 503);
     const service = createClient(url, serviceKey, { auth: { persistSession: false } });
-    const secret = req.headers.get("x-facehub-hook-secret") || "";
-    const { data: verified, error: verifyError } = await service.rpc("verify_push_webhook_secret", { p_secret: secret });
-    if (verifyError || verified !== true) return json({ error: "Unauthorized webhook" }, 401);
+    const expectedSecret = Deno.env.get("FACEHUB_PUSH_WEBHOOK_SECRET") || "";
+    const providedSecret = req.headers.get("x-facehub-hook-secret") || "";
+    const expectedBytes = new TextEncoder().encode(expectedSecret);
+    const providedBytes = new TextEncoder().encode(providedSecret);
+    let mismatch = expectedBytes.length ^ providedBytes.length;
+    const compareLength = Math.max(expectedBytes.length, providedBytes.length);
+    for (let i = 0; i < compareLength; i++) mismatch |= (expectedBytes[i] || 0) ^ (providedBytes[i] || 0);
+    if (!expectedSecret || mismatch !== 0) return json({ error: "Unauthorized webhook" }, 401);
 
     const payload = await req.json().catch(() => null);
     const version = typeof payload?.version === "string" ? payload.version : "";
