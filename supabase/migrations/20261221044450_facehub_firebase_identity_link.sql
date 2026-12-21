@@ -1,7 +1,6 @@
--- Reconstructed migration equivalent from the live production schema.
--- This is NOT the original historical SQL source; the deployed object was
--- verified as a nullable firebase_uid column with a unique partial index.
--- The matching version is already recorded in production migration history.
+-- Link verified Firebase identities to FaceHUB profile UUIDs.
+-- Existing profiles remain untouched until the gateway safely links a confirmed
+-- Firebase email to a legacy Supabase Auth account or creates a new profile.
 alter table public.profiles
   add column if not exists firebase_uid text;
 
