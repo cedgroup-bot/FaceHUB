@@ -54,6 +54,8 @@ public class AdMobBannerPlugin extends Plugin {
     private int originalPaddingBottom;
     private int reservedHeightPx;
     private NativeAd nativeAd;
+    private NativeAd renderedNativeAd;
+    private NativeAdView renderedNativeAdView;
     private FrameLayout nativeAdContainer;
     private boolean nativeAdLoading = false;
     // Invalidates callbacks from requests that outlive a hide/cleanup operation.
@@ -176,6 +178,15 @@ public class AdMobBannerPlugin extends Plugin {
         if (nativeAd == null || nativeAdWidth <= 0 || nativeAdHeight <= 0) return;
         Activity activity = getActivity();
         ensureNativeContainer();
+        // Scroll/resize callbacks can reposition the same placement many times.
+        // Keep the registered view attached so GMA can track impressions/clicks
+        // without repeatedly detaching and re-registering the same NativeAd.
+        if (renderedNativeAd == nativeAd && renderedNativeAdView != null &&
+            renderedNativeAdView.getParent() == nativeAdContainer) {
+            updateNativeAdPosition();
+            nativeAdContainer.setVisibility(View.VISIBLE);
+            return;
+        }
         NativeAdView adView = new NativeAdView(activity);
         adView.setBackgroundColor(Color.WHITE);
         adView.setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -220,6 +231,8 @@ public class AdMobBannerPlugin extends Plugin {
         adView.registerNativeAd(nativeAd, media);
         nativeAdContainer.removeAllViews();
         nativeAdContainer.addView(adView);
+        renderedNativeAd = nativeAd;
+        renderedNativeAdView = adView;
         updateNativeAdPosition();
         nativeAdContainer.setVisibility(View.VISIBLE);
     }
@@ -318,6 +331,8 @@ public class AdMobBannerPlugin extends Plugin {
         webView = null;
         if (nativeAdContainer != null) { if (nativeAdContainer.getParent() instanceof ViewGroup) ((ViewGroup) nativeAdContainer.getParent()).removeView(nativeAdContainer); nativeAdContainer = null; }
         if (nativeAd != null) { nativeAd.destroy(); nativeAd = null; }
+        renderedNativeAd = null;
+        renderedNativeAdView = null;
         nativeAdWidth = nativeAdHeight = 0;
     }
 }
