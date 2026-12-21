@@ -82,7 +82,13 @@
     if(!b){b=document.createElement('button');b.id='fh-chat-quick-emoji';b.type='button';b.className='w-9 h-9 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-xl shrink-0';b.title='Send quick reaction';input.parentElement.insertBefore(b,input.nextElementSibling);
       b.addEventListener('click',async()=>{try{await window.FaceHUB.api.sendMessage(activeId,prefs().emoji||'👍',null);const send=document.querySelector('#chat-text-input');if(send)send.value='';}catch(e){toast(e.message||'Could not send reaction');}});
     }
-    b.textContent=prefs().emoji||'👍';b.setAttribute('aria-label','Send '+b.textContent);
+    const emoji=prefs().emoji||'👍';
+    // The thread MutationObserver calls ensureButton() after DOM changes.
+    // Avoid replacing the text node when the emoji is unchanged, or the
+    // observer will trigger itself forever and freeze the Messenger screen.
+    if(b.textContent!==emoji)b.textContent=emoji;
+    const label='Send '+emoji;
+    if(b.getAttribute('aria-label')!==label)b.setAttribute('aria-label',label);
   }
   function backupExport(){
     const blob=new Blob([JSON.stringify({format:'facehub-chat-personalization',version:1,exportedAt:new Date().toISOString(),chats:chats},null,2)],{type:'application/json'});
