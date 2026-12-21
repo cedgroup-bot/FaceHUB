@@ -58,7 +58,7 @@ Deno.serve(async req => {
             token: device.token,
             notification: { title: "FaceHUB update available", body: `FaceHUB ${version} is ready. Tap to view and install the update.` },
             data: { kind: "app_update", version, release_url: releaseUrl },
-            android: { priority: "high", notification: { channel_id: "facehub_notifications", click_action: "FLUTTER_NOTIFICATION_CLICK" } }
+            android: { priority: "high", notification: { channel_id: "facehub_notifications", click_action: "com.facehub.app.OPEN_APP_UPDATE" } }
           } })
         });
         const responseBody = await response.json().catch(() => ({}));
