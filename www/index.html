@@ -287,6 +287,13 @@
           <!-- Storage & App Section -->
           <div class="bg-white dark:bg-fh-darkCard rounded-2xl p-3.5 shadow-sm border border-gray-100 dark:border-fh-darkBorder space-y-2.5">
             <p class="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Storage &amp; App</p>
+            <button type="button" onclick="if (window.FaceHUB && window.FaceHUB.updater) window.FaceHUB.updater.checkForUpdates({ force: true }).catch(error => console.warn('[FaceHUB] Manual update check failed:', error));" class="w-full flex items-center gap-3 p-3 rounded-xl bg-blue-50 dark:bg-blue-900/20 text-left hover:opacity-90 transition">
+              <span class="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-fh-blue flex items-center justify-center"><i class="fa-solid fa-arrow-rotate-down"></i></span>
+              <span class="min-w-0 flex-1">
+                <span class="block text-sm font-bold">Check for updates</span>
+                <span class="block text-[11px] text-gray-500 dark:text-gray-400">Download and install the latest FaceHUB version</span>
+              </span>
+            </button>
 
             <!-- Data Saver Toggle -->
             <div class="flex items-center justify-between py-1">
