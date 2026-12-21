@@ -121,6 +121,11 @@ public class AdMobBannerPlugin extends Plugin {
     @PluginMethod
     public void hideNativeFeedAd(PluginCall call) {
         getActivity().runOnUiThread(() -> {
+            // Invalidate in-flight requests so a late callback cannot reveal an
+            // ad after its Feed or Video Feed slot has left the viewport.
+            nativeAdRequestGeneration++;
+            nativeAdLoading = false;
+            nativeAdWidth = nativeAdHeight = 0;
             if (nativeAdContainer != null) nativeAdContainer.setVisibility(View.GONE);
         });
         call.resolve();
