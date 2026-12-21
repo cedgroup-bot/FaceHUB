@@ -5,7 +5,9 @@ BASELINE_APK="${1:?Usage: test-production-update.sh BASELINE_APK UPDATE_APK}"
 UPDATE_APK="${2:?Usage: test-production-update.sh BASELINE_APK UPDATE_APK}"
 PACKAGE="com.facehub.app"
 RESULTS="${FACEHUB_UPDATE_RESULTS:-facehub-android8-update-validation.txt}"
-BUILD_TOOLS="${ANDROID_BUILD_TOOLS:-$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)}"
+SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+[ -n "$SDK_ROOT" ] || { echo "Android SDK path is not configured."; exit 1; }
+BUILD_TOOLS="${ANDROID_BUILD_TOOLS:-$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)}"
 AAPT="$BUILD_TOOLS/aapt"
 APKSIGNER="$BUILD_TOOLS/apksigner"
 
