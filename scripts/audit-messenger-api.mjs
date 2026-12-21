@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 const main = readFileSync('www/src/main.js', 'utf8');
 const backend = readFileSync('www/src/backend.js', 'utf8');
 const html = readFileSync('www/index.html', 'utf8');
+const realtime = readFileSync('www/src/messenger-realtime.js', 'utf8');
 const required = [
   'getConversation',
   'getConversationCallTarget',
@@ -65,5 +66,18 @@ const cloudRecovery = [
 ];
 for (const [label, pattern] of cloudRecovery) {
   if (!pattern.test(html)) throw new Error('Missing cloud recovery behavior: ' + label);
+}
+const realtimeLifecycle = [
+  ['terminal statuses trigger channel recreation', /CHANNEL_ERROR[\s\S]*TIMED_OUT[\s\S]*CLOSED[\s\S]*scheduleRetry/],
+  ['retry delay is bounded exponential backoff', /Math\.min\(30000,\s*1000\s*\*\s*\(2\s*\*\*\s*retryAttempt\)\)/],
+  ['backoff resets only after a stable subscription', /stableTimer\s*=\s*setTimer\([\s\S]*?30000[\s\S]*?retryAttempt\s*=\s*0/],
+  ['teardown clears timers and removes the channel', /clearStableTimer\(\)[\s\S]*?removeChannel\(current\)/]
+];
+for (const [label, pattern] of realtimeLifecycle) {
+  if (!pattern.test(realtime)) throw new Error('Missing Messenger Realtime lifecycle behavior: ' + label);
+}
+const packageJson = JSON.parse(readFileSync('package.json', 'utf8'));
+if (packageJson.version !== '1.0.30' || packageJson.androidVersionCode !== 852) {
+  throw new Error('Messenger debug work must preserve FaceHUB v1.0.30 / versionCode 852');
 }
 console.log('Messenger API audit passed: ' + required.join(', '));
