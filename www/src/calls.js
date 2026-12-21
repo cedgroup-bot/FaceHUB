@@ -1,8 +1,9 @@
 import { supabase } from './backend.js';
+import { createResilientRealtimeChannel } from './messenger-realtime.js';
 
 let active = null;
-let signalChannel = null;
-let incomingChannel = null;
+let stopSignalChannel = null;
+let stopIncomingChannel = null;
 let localStream = null;
 let remoteStream = null;
 let pendingIce = [];
@@ -194,33 +195,73 @@ async function handleSignal(signal) {
   }
 }
 async function attachSignalListener() {
-  if (signalChannel) await supabase.removeChannel(signalChannel);
-  signalChannel = supabase.channel('fh-call-signals-' + active.id)
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'call_signals', filter: 'call_id=eq.' + active.id }, ({ new: signal }) => {
+  if (stopSignalChannel) { stopSignalChannel(); stopSignalChannel = null; }
+  const callId = active?.id;
+  if (!callId) throw new Error('The call is no longer active.');
+  let firstSubscriptionSettled = false;
+  let timeout = null;
+  let resolveFirst;
+  let rejectFirst;
+  const firstSubscription = new Promise((resolve, reject) => {
+    resolveFirst = resolve;
+    rejectFirst = reject;
+  });
+  const fail = error => {
+    if (!firstSubscriptionSettled) {
+      firstSubscriptionSettled = true;
+      if (timeout) clearTimeout(timeout);
+      rejectFirst(error);
+    } else if (active?.id === callId) {
+      console.error('[FaceHUB] Call signaling recovery failed:', error);
+      notify('Call signaling is unavailable. Check your connection.');
+      finishCall('failed').catch(console.error);
+    }
+  };
+  timeout = setTimeout(() => fail(new Error('Call signaling timed out. Check your connection.')), 20000);
+  stopSignalChannel = createResilientRealtimeChannel({
+    supabase,
+    channelName: 'fh-call-signals-' + callId,
+    configure: channel => channel.on('postgres_changes', {
+      event: 'INSERT', schema: 'public', table: 'call_signals', filter: 'call_id=eq.' + callId
+    }, ({ new: signal }) => {
+      if (active?.id !== callId) return;
       handleSignal(signal).catch(error => {
         console.error('[FaceHUB] Call signaling error:', error);
-        notify('Call connection failed.');
-        finishCall('failed').catch(console.error);
+        fail(error);
       });
-    }).subscribe(status => {
-      if (status === 'SUBSCRIBED') return;
-      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-        console.error('[FaceHUB] Call signaling subscription:', status);
-      }
-    });
-  await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('Call signaling timed out. Check your connection.')), 12000);
-    const channel = signalChannel;
-    if (channel.state === 'joined') { clearTimeout(timeout); resolve(); return; }
-    const check = setInterval(() => {
-      if (channel.state === 'joined') { clearInterval(check); clearTimeout(timeout); resolve(); }
-      else if (channel.state === 'errored' || channel.state === 'closed') { clearInterval(check); clearTimeout(timeout); reject(new Error('Could not connect to call signaling.')); }
-    }, 100);
+    }),
+    onSubscribed: () => {
+      // Replay durable signals after every reconnect; handledSignalIds prevents
+      // duplicate SDP transitions when an event was also delivered live.
+      (async () => {
+        try {
+          if (active?.id !== callId) return;
+          const { data: existing, error } = await supabase.from('call_signals')
+            .select('*').eq('call_id', callId).order('id', { ascending: true });
+          if (error) throw error;
+          for (const signal of existing || []) {
+            if (active?.id !== callId) return;
+            await handleSignal(signal);
+          }
+          if (!firstSubscriptionSettled) {
+            firstSubscriptionSettled = true;
+            if (timeout) clearTimeout(timeout);
+            resolveFirst();
+          }
+        } catch (error) {
+          fail(error);
+        }
+      })();
+    },
+    onStatusError: status => console.warn('[FaceHUB] Call signaling channel status:', status)
   });
-  // Reconcile the offer/answer if it arrived before the WebSocket subscription joined.
-  const { data: existing, error } = await supabase.from('call_signals').select('*').eq('call_id', active.id).order('id', { ascending: true });
-  if (error) throw error;
-  for (const signal of existing || []) await handleSignal(signal);
+  try {
+    await firstSubscription;
+  } catch (error) {
+    stopSignalChannel?.();
+    stopSignalChannel = null;
+    throw error;
+  }
 }
 async function refreshTurnCredentials() {
   if (!active?.pc) return;
@@ -366,8 +407,8 @@ async function cleanup() {
   if (connectionTimer) clearTimeout(connectionTimer);
   connectionTimer = null;
   turnRefreshTimer = null;
-  if (signalChannel) await supabase.removeChannel(signalChannel);
-  signalChannel = null;
+  if (stopSignalChannel) stopSignalChannel();
+  stopSignalChannel = null;
   if (active?.pc) active.pc.close();
   localStream?.getTracks().forEach(track => track.stop());
   localStream = null; remoteStream = null; pendingIce = [];
@@ -514,21 +555,40 @@ async function handleIncomingCall(call, uid) {
   }
 }
 export function watchIncomingCalls() {
-  if (incomingChannel) supabase.removeChannel(incomingChannel);
+  if (stopIncomingChannel) { stopIncomingChannel(); stopIncomingChannel = null; }
   const uid = window.FaceHUB?.runtime?.session?.user?.id;
   if (!uid) return;
-  incomingChannel = supabase.channel('fh-incoming-calls-' + uid)
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'call_sessions' }, ({ new: call }) => {
-      handleIncomingCall(call, uid).catch(error => console.error('[FaceHUB] Incoming call handling failed:', error));
-    }).subscribe(async status => {
-      if (status !== 'SUBSCRIBED') return;
-      // Recover calls that arrived while this app's WebView was reconnecting.
+  const recoverPendingCalls = async () => {
+    try {
+      if (window.FaceHUB?.runtime?.session?.user?.id !== uid) return;
+      // Reconcile calls that arrived while the app was offline or reconnecting.
       const { data, error } = await supabase.from('call_sessions').select('*')
         .eq('callee_id', uid).eq('status', 'ringing').order('created_at', { ascending: true });
-      if (error) { console.error('[FaceHUB] Could not recover pending calls:', error); return; }
-      for (const call of data || []) await handleIncomingCall(call, uid);
-    });
+      if (error) throw error;
+      for (const call of data || []) {
+        if (window.FaceHUB?.runtime?.session?.user?.id !== uid) return;
+        await handleIncomingCall(call, uid);
+      }
+    } catch (error) {
+      console.error('[FaceHUB] Could not recover pending calls:', error);
+    }
+  };
+  stopIncomingChannel = createResilientRealtimeChannel({
+    supabase,
+    channelName: 'fh-incoming-calls-' + uid,
+    configure: channel => channel.on('postgres_changes', {
+      event: 'INSERT', schema: 'public', table: 'call_sessions'
+    }, ({ new: call }) => {
+      if (window.FaceHUB?.runtime?.session?.user?.id !== uid) return;
+      handleIncomingCall(call, uid).catch(error => console.error('[FaceHUB] Incoming call handling failed:', error));
+    }),
+    onSubscribed: recoverPendingCalls,
+    onStatusError: status => console.warn('[FaceHUB] Incoming-call channel status:', status)
+  });
 }
-export function stopWatchingIncomingCalls() { if (incomingChannel) supabase.removeChannel(incomingChannel); incomingChannel = null; }
+export function stopWatchingIncomingCalls() {
+  if (stopIncomingChannel) stopIncomingChannel();
+  stopIncomingChannel = null;
+}
 window.FaceHUB = window.FaceHUB || {};
 window.FaceHUB.calls = { startCall, answerCall, finishCall, watchIncomingCalls, stopWatchingIncomingCalls };
