@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       release_available: ${{ steps.release_signing.outputs.available }}
+      app_version: ${{ steps.app_version.outputs.name }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -651,7 +652,7 @@ jobs:
       - name: Download newly signed release APK
         uses: actions/download-artifact@v4
         with:
-          name: FaceHUB-v${{ needs.build.outputs.release_available == 'true' && '1.1.0' || '1.1.0' }}-release
+          name: FaceHUB-v${{ needs.build.outputs.app_version }}-release
           path: update
       - name: Validate production in-place update on Android 8/API 26
         uses: reactivecircus/android-emulator-runner@v2
