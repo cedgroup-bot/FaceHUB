@@ -1,6 +1,6 @@
 import { assertEquals, assertRejects, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { createTurnCredential, fetchMeteredIceServers, hmacSha1Base64, parseIceUrls } from "./turn-credentials.ts";
-import { verifyFaceHubAccessToken } from "./index.ts";
+import { readCallId, verifyFaceHubAccessToken } from "./index.ts";
 
 Deno.test("HMAC-SHA1 matches RFC 2202 test case 1", async () => {
   const secret = String.fromCharCode(...Array(20).fill(0x0b));
@@ -88,4 +88,19 @@ Deno.test("TURN endpoint rejects invalid, missing, and anonymous Supabase sessio
   await assertRejects(() => verifyFaceHubAccessToken(invalidAdmin, "invalid"));
   await assertRejects(() => verifyFaceHubAccessToken(anonymousAdmin, "anonymous"));
   await assertRejects(() => verifyFaceHubAccessToken(malformedAdmin, "malformed"));
+});
+
+Deno.test("TURN endpoint accepts camelCase and snake_case call IDs", () => {
+  const id = "123e4567-e89b-42d3-a456-426614174000";
+  assertEquals(readCallId({ callId: id }), id);
+  assertEquals(readCallId({ call_id: id }), id);
+  assertEquals(readCallId({ callId: id, call_id: id }), id);
+});
+
+Deno.test("TURN endpoint rejects conflicting or malformed call IDs", () => {
+  const id = "123e4567-e89b-42d3-a456-426614174000";
+  assertEquals(readCallId({ callId: id, call_id: "123e4567-e89b-42d3-a456-426614174001" }), null);
+  assertEquals(readCallId({ callId: "not-a-uuid" }), null);
+  assertEquals(readCallId([]), null);
+  assertEquals(readCallId(null), null);
 });
