@@ -631,9 +631,48 @@ jobs:
             android/app/build/outputs/apk/debug/facehub-build-audit.txt
           if-no-files-found: error
           retention-days: 7
-  publish-release:
+  validate-production-update:
     needs: build
     if: github.event_name == 'workflow_dispatch' && needs.build.outputs.release_available == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download existing production v1.0.30 baseline APK
+        uses: actions/download-artifact@v4
+        with:
+          name: FaceHUB-v1.0.30-release
+          run-id: 50714280095
+          github-token: ${{ github.token }}
+          path: baseline
+      - name: Download newly signed release APK
+        uses: actions/download-artifact@v4
+        with:
+          name: FaceHUB-v${{ needs.build.outputs.release_available == 'true' && '1.1.0' || '1.1.0' }}-release
+          path: update
+      - name: Validate production in-place update on Android 8/API 26
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 26
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            chmod +x scripts/test-production-update.sh
+            scripts/test-production-update.sh baseline/app-release.apk update/app-release.apk
+      - name: Upload Android 8 update validation log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FaceHUB-Android8-Production-Update-Validation
+          path: facehub-android8-update-validation.txt
+          if-no-files-found: ignore
+          retention-days: 14
+  publish-release:
+    needs: [build, validate-production-update]
+    if: github.event_name == 'workflow_dispatch' && needs.build.outputs.release_available == 'true' && needs.validate-production-update.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
