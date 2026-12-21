@@ -19,3 +19,17 @@ test('optional call-history failures do not block opening message conversations'
   assert.match(html, /messagesResult\.status === 'rejected'[\s\S]*?applyMessages\(messagesResult\.value\)[\s\S]*?callsResult\.status === 'fulfilled'/,
     'successful messages must render even when call history is unavailable');
 });
+
+
+test('sending snapshots the conversation and draft to prevent cross-chat corruption', () => {
+  const start = html.indexOf('async function sendChatMessage()');
+  const end = html.indexOf('async function deleteChatMessage', start);
+  assert.ok(start >= 0 && end > start, 'sendChatMessage must exist');
+  const send = html.slice(start, end);
+  assert.match(send, /if \(sendingChatMessage\) return;/, 'duplicate taps must be blocked');
+  assert.match(send, /const conversationId = activeChatId;/, 'destination must be captured before awaiting');
+  assert.match(send, /sendMessage\(conversationId, text, file\)/, 'send must use the captured destination and file');
+  assert.match(send, /activeChatId === conversationId && inp\.value\.trim\(\) === text && pendingChatFile === file/,
+    'draft clearing must be guarded against chat switches and edits');
+  assert.doesNotMatch(send, /openChatThread\(activeChatId\)/, 'send completion must not reopen an unrelated active chat');
+});
