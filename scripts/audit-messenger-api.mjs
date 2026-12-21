@@ -103,14 +103,17 @@ if (!/if \(active\) \{[\s\S]*?if \(signalError\) \{[\s\S]*?handledIncomingCalls\
 
 const turnEndpoint = readFileSync('supabase/functions/messenger-turn-credentials/index.ts', 'utf8');
 if (!/request\.text\(\)/.test(turnEndpoint) ||
-    !/verifyFaceHubFirebaseToken\(/.test(turnEndpoint) ||
-    !/authorizeDirectCall\(admin, identity\.uid, callId\)/.test(turnEndpoint) ||
-    !/\.eq\("firebase_uid", uid\)/.test(turnEndpoint) ||
+    !/verifyFaceHUBIdentity\(admin, bearer\[1\]\)/.test(turnEndpoint) ||
+    !/admin\.auth\.getUser\(token\)/.test(turnEndpoint) ||
+    !/verifyFaceHubFirebaseToken\(token\)/.test(turnEndpoint) ||
+    !/authorizeDirectCall\(admin, identity\.uid, callId, identity\.provider\)/.test(turnEndpoint) ||
+    !/provider === "supabase"[\s\S]*?profileQuery\.eq\("id", uid\)/.test(turnEndpoint) ||
+    !/profileQuery\.eq\("firebase_uid", uid\)/.test(turnEndpoint) ||
     !/\.eq\("id", callId\)/.test(turnEndpoint) ||
     !/call\.caller_id !== profileId && call\.callee_id !== profileId/.test(turnEndpoint) ||
     !/call\.status !== "ringing" && call\.status !== "accepted"/.test(turnEndpoint) ||
     !/currentMembers\.size !== 2/.test(turnEndpoint)) {
-  throw new Error('TURN credentials must verify Firebase identity, linked profile, active call participation, and current direct-conversation membership');
+  throw new Error('TURN credentials must verify the active FaceHUB Supabase session (or verified Firebase compatibility token), linked profile, active call participation, and current direct-conversation membership');
 }
 if (!/functions\.invoke\('messenger-turn-credentials',[\s\S]*?body:\s*\{\s*callId\s*\}/.test(calls)) {
   throw new Error('The call client must pass its active call ID when requesting TURN credentials');
