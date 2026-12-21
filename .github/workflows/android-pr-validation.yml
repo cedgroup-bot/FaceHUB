@@ -340,6 +340,37 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
+      - name: Install and cold-start on Android 7 (API 24)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 24
+          target: google_apis
+          arch: x86_64
+          profile: Nexus 5
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            APK="android/app/build/outputs/apk/debug/app-debug.apk"
+            test -s "$APK"
+            BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+            BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
+            printf '%s\\n' "$BADGING" | grep -q "package: name='com.facehub.app'"
+            printf '%s\\n' "$BADGING" | grep -q "sdkVersion:'24'"
+            printf '%s\\n' "$BADGING" | grep -q "targetSdkVersion:'36'"
+            adb install -r "$APK"
+            adb shell am force-stop com.facehub.app
+            adb shell monkey -p com.facehub.app 1
+            for attempt in $(seq 1 20); do
+              if adb shell pidof com.facehub.app >/dev/null 2>&1; then
+                echo "FaceHUB process started on Android API 24."
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "::error::FaceHUB did not start on Android API 24."
+            adb logcat -d -t 1500
+            exit 1
+
       - name: Upload validation APK
         if: success()
         uses: actions/upload-artifact@v4
