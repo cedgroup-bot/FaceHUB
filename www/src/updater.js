@@ -4,7 +4,6 @@ import { App } from '@capacitor/app';
 const NativeUpdater = registerPlugin('FaceHUBUpdater');
 const OWNER = 'cedgroup-bot';
 const REPO = 'FaceHUB';
-const CURRENT_VERSION = '1.1.0';
 let inFlightCheck = null;
 
 function compareVersions(a, b) {
@@ -96,22 +95,32 @@ async function latestRelease() {
   if (!apk?.browser_download_url || !checksum?.browser_download_url) {
     throw new Error('The release is missing its APK or SHA-256 checksum asset.');
   }
-  const checksumResponse = await fetch(checksum.browser_download_url, { cache: 'no-store' });
-  if (!checksumResponse.ok) throw new Error('Could not retrieve the release SHA-256 checksum.');
-  const checksumText = (await checksumResponse.text()).trim();
-  const match = checksumText.match(/^([a-f0-9]{64})\s+\*?FaceHUB-v[\d.]+-release\.apk$/i);
-  if (!match) throw new Error('The release checksum file has an invalid format.');
-  return { tag, version, apkUrl: apk.browser_download_url, sha256: match[1].toLowerCase(), releaseUrl: release.html_url };
+  let sha256 = String(apk.digest || '').match(/^sha256:([a-f0-9]{64})$/i)?.[1]?.toLowerCase();
+  if (!sha256) {
+    const checksumResponse = await fetch(checksum.browser_download_url, { cache: 'no-store' });
+    if (!checksumResponse.ok) throw new Error('Could not retrieve the release SHA-256 checksum.');
+    const checksumText = (await checksumResponse.text()).trim();
+    const match = checksumText.match(/^([a-f0-9]{64})\s+\*?FaceHUB-v[\d.]+-release\.apk$/i);
+    if (!match) throw new Error('The release checksum file has an invalid format.');
+    sha256 = match[1].toLowerCase();
+  }
+  return { tag, version, apkUrl: apk.browser_download_url, sha256, releaseUrl: release.html_url };
 }
 
 export async function checkForUpdates({ force = false } = {}) {
   if (inFlightCheck) return inFlightCheck;
   inFlightCheck = (async () => {
     const release = await latestRelease();
-    const available = compareVersions(release.version, CURRENT_VERSION) > 0;
-    const result = { available, currentVersion: CURRENT_VERSION, latestVersion: release.version,
+    const installed = await NativeUpdater.status();
+    const currentVersion = installed.currentVersionName || '0.0.0';
+    const available = compareVersions(release.version, currentVersion) > 0;
+    const pendingIsCurrentOrNewer = installed.downloaded &&
+      compareVersions(installed.pendingVersionName || '0.0.0', release.version) >= 0;
+    const result = { available, currentVersion, latestVersion: release.version,
       releaseUrl: release.releaseUrl, tag: release.tag };
-    if (available) {
+    if (pendingIsCurrentOrNewer) {
+      showUpdatePanel(`FaceHUB ${installed.pendingVersionName} is already downloaded and verified. Retry installation without downloading again.`, 'Retry install', retryUpdateInstall);
+    } else if (available) {
       window.dispatchEvent(new CustomEvent('facehub:update-available', { detail: result }));
       showUpdatePanel(`A newer version (${release.version}) is available. Download and verify it before installation.`, 'Download update', downloadUpdate);
     } else if (force) {
@@ -124,7 +133,8 @@ export async function checkForUpdates({ force = false } = {}) {
 
 export async function downloadUpdate() {
   const release = await latestRelease();
-  if (compareVersions(release.version, CURRENT_VERSION) <= 0) {
+  const installed = await NativeUpdater.status();
+  if (compareVersions(release.version, installed.currentVersionName || '0.0.0') <= 0) {
     throw new Error('No newer stable FaceHUB release is available.');
   }
   const result = await NativeUpdater.downloadAndVerify({ url: release.apkUrl, sha256: release.sha256 });
@@ -164,9 +174,6 @@ export function initializeFaceHUBUpdater() {
     // Resume only checks availability. It never reopens the installer automatically.
     checkForUpdates().catch(error => console.warn('[FaceHUB] Update check on resume failed:', error));
   });
-  NativeUpdater.status().then(status => {
-    if (status.downloaded) showUpdatePanel('A previously downloaded, checksum-verified update is saved. You can retry installation without downloading again.', 'Retry install', retryUpdateInstall);
-  }).catch(() => {});
   checkForUpdates().catch(error => console.warn('[FaceHUB] Startup update check failed:', error));
   return { checkForUpdates, downloadUpdate, installDownloadedUpdate, retryUpdateInstall,
     getUpdateStatus, discardDownloadedUpdate };
