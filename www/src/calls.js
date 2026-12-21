@@ -77,7 +77,11 @@ const stunIceServers = [
 ];
 
 async function loadRtcConfiguration() {
-  const { data, error } = await supabase.functions.invoke('messenger-turn-credentials');
+  const callId = active?.id;
+  if (!callId) throw new Error('An active call is required for TURN credentials.');
+  const { data, error } = await supabase.functions.invoke('messenger-turn-credentials', {
+    body: { callId }
+  });
   if (error) {
     // Keep calls usable where STUN works, but clearly report that relay fallback is unavailable.
     console.warn('[FaceHUB] TURN credentials unavailable; this call may fail on restrictive networks:', error.message);
