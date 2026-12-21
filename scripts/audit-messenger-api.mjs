@@ -84,6 +84,19 @@ const realtimeBackendLifecycle = [
 for (const [label, pattern] of realtimeBackendLifecycle) {
   if (!pattern.test(backend)) throw new Error('Missing Messenger backend lifecycle behavior: ' + label);
 }
+const calls = readFileSync('www/src/calls.js', 'utf8');
+const callRecovery = [
+  ['call signaling reconnects through the shared resilient channel', /createResilientRealtimeChannel\\([\\s\\S]*?channelName:\s*'fh-call-signals-'[\\s\\S]*?onSubscribed:/],
+  ['call signaling replays durable signals after reconnect', /onSubscribed:\s*\(\)\s*=>\s*\{[\\s\\S]*?from\\('call_signals'\\)[\\s\\S]*?handleSignal\(signal\)/],
+  ['incoming-call watcher reconnects through the shared controller', /createResilientRealtimeChannel\\([\\s\\S]*?channelName:\s*'fh-incoming-calls-'[\\s\\S]*?onSubscribed:\s*recoverPendingCalls/],
+  ['incoming-call recovery checks the active account', /recoverPendingCalls[\\s\\S]*?runtime\\?\.session\\?\.user\\?\.id !== uid/],
+  ['call cleanup stops the signaling subscription', /async function cleanup\\(\\)[\\s\\S]*?stopSignalChannel\\(\\)/],
+  ['sign-out stops incoming-call subscription', /export function stopWatchingIncomingCalls\\(\\)[\\s\\S]*?stopIncomingChannel\\(\\)/]
+];
+for (const [label, pattern] of callRecovery) {
+  if (!pattern.test(calls)) throw new Error('Missing call recovery behavior: ' + label);
+}
+
 const packageJson = JSON.parse(readFileSync('package.json', 'utf8'));
 if (packageJson.version !== '1.0.30' || packageJson.androidVersionCode !== 852) {
   throw new Error('Messenger debug work must preserve FaceHUB v1.0.30 / versionCode 852');
