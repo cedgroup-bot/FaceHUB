@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createVideoThumbnailBlob } from '../www/src/video-thumbnail.js';
 
 test('returns null when browser video APIs are unavailable', async () => {
@@ -56,4 +57,11 @@ test('extracts a bounded JPEG frame from the selected local video', async () => 
     URL.createObjectURL = originalCreate;
     URL.revokeObjectURL = originalRevoke;
   }
+});
+
+test('Feed and Reels preserve persisted video posters instead of replacing them', async () => {
+  const html = await readFile(new URL('../www/index.html', import.meta.url), 'utf8');
+  assert.match(html, /function captureFaceHubVideoThumbnail\(player\)\s*\{\s*\/\/ A persisted Storage poster is authoritative; do not replace it with a transient probe frame\.\s*if \(!player \|\| player\.dataset\.thumbnailAttempted === 'true' \|\| player\.poster\) return;/);
+  assert.match(html, /media\.thumbnailUrl \? `poster="\$\{esc\(media\.thumbnailUrl\)\}"`/);
+  assert.match(html, /v\.thumbnailUrl \? `poster="\$\{esc\(v\.thumbnailUrl\)\}"`/);
 });
