@@ -1,7 +1,7 @@
 // Reconnect terminal Supabase Realtime failures without changing the authenticated
 // query path used to load authoritative Messenger data.
 export function createResilientRealtimeChannel({
-  supabase, channelName, configure, onSubscribed = () => {}, onStatusError = () => {},
+  supabase, channelName, channelOptions, configure, onSubscribed = () => {}, onStatusError = () => {}, onChannel = () => {},
   setTimer = setTimeout, clearTimer = clearTimeout, logger = console
 }) {
   let active = true;
@@ -40,8 +40,11 @@ export function createResilientRealtimeChannel({
     if (!active) return;
     let nextChannel;
     try {
-      nextChannel = supabase.channel(channelName);
+      nextChannel = supabase.channel(channelName, channelOptions);
       channel = nextChannel;
+      try { onChannel(nextChannel); } catch (error) {
+        logger.warn('[FaceHUB] Messenger Realtime channel observer failed:', error);
+      }
       configure(nextChannel);
       nextChannel.subscribe(status => {
         if (!active || channel !== nextChannel) return;
@@ -51,7 +54,11 @@ export function createResilientRealtimeChannel({
             stableTimer = null;
             if (active && channel === nextChannel) retryAttempt = 0;
           }, 30000);
-          try { onSubscribed(); } catch (error) {
+          try {
+            Promise.resolve(onSubscribed()).catch(error => {
+              logger.warn('[FaceHUB] Messenger Realtime subscribe handler failed:', error);
+            });
+          } catch (error) {
             logger.warn('[FaceHUB] Messenger Realtime subscribe handler failed:', error);
           }
           return;
