@@ -30,8 +30,19 @@ additional_redirect_urls = [
 [functions.page-media-cleanup]
 verify_jwt = true
 
+# These endpoints validate Firebase ID tokens inside the function. Supabase's
+# gateway JWT verifier must stay off or it will reject Firebase-issued tokens.
 [functions.messenger-turn-credentials]
-verify_jwt = true
+verify_jwt = false
+
+[functions.firebase-call-signaling]
+verify_jwt = false
+
+[functions.firebase-profile]
+verify_jwt = false
 
 [functions.send-push-notification]
+verify_jwt = false
+
+[functions.facehub-updates]
 verify_jwt = false
