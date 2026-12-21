@@ -354,13 +354,12 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim
           script: |
             set -euo pipefail
-            APK="/home/runner/work/FaceHUB/FaceHUB/android/app/build/outputs/apk/debug/app-debug.apk"
-            echo "Checking debug APK at: $APK"
-            test -s "$APK"
+            echo "Checking debug APK at: /home/runner/work/FaceHUB/FaceHUB/android/app/build/outputs/apk/debug/app-debug.apk"
+            test -s "/home/runner/work/FaceHUB/FaceHUB/android/app/build/outputs/apk/debug/app-debug.apk"
             adb devices -l
             adb wait-for-device
             adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done'
-            adb install -r "$APK"
+            adb install -r "/home/runner/work/FaceHUB/FaceHUB/android/app/build/outputs/apk/debug/app-debug.apk"
             adb shell am force-stop com.facehub.app
             adb shell monkey -p com.facehub.app 1
             for attempt in $(seq 1 30); do
