@@ -4,35 +4,39 @@ export async function createVideoThumbnailBlob(file, { timeoutMs = 8000, maxWidt
   if (!file || typeof file !== 'object' || typeof document === 'undefined' || typeof URL?.createObjectURL !== 'function') return null;
   let objectUrl = null;
   let video = null;
-  let timeoutId = null;
   try {
     objectUrl = URL.createObjectURL(file);
     video = document.createElement('video');
     video.muted = true;
     video.playsInline = true;
     video.preload = 'auto';
-    const waitFor = (eventName) => new Promise((resolve, reject) => {
-      const onSuccess = () => { cleanup(); resolve(); };
-      const onFailure = () => { cleanup(); reject(new Error('Video preview could not be decoded.')); };
+    const waitFor = eventName => new Promise((resolve, reject) => {
       const cleanup = () => {
         video.removeEventListener(eventName, onSuccess);
         video.removeEventListener('error', onFailure);
       };
+      const onSuccess = () => { cleanup(); resolve(); };
+      const onFailure = () => { cleanup(); reject(new Error('Video preview could not be decoded.')); };
       video.addEventListener(eventName, onSuccess, { once: true });
       video.addEventListener('error', onFailure, { once: true });
     });
+    const withTimeout = promise => {
+      let timer;
+      return Promise.race([
+        promise,
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Video preview timed out.')), timeoutMs); })
+      ]).finally(() => clearTimeout(timer));
+    };
+
     const metadata = waitFor('loadedmetadata');
     video.src = objectUrl;
     video.load();
-    await Promise.race([metadata, new Promise((_, reject) => {
-      timeoutId = setTimeout(() => reject(new Error('Video preview timed out.')), timeoutMs);
-    })]);
+    await withTimeout(metadata);
     if (!Number.isFinite(video.duration) || video.duration <= 0 || !video.videoWidth || !video.videoHeight) return null;
+
     const seeked = waitFor('seeked');
     video.currentTime = Math.min(0.8, video.duration / 3);
-    await Promise.race([seeked, new Promise((_, reject) => {
-      timeoutId = setTimeout(() => reject(new Error('Video frame extraction timed out.')), timeoutMs);
-    })]);
+    await withTimeout(seeked);
     const scale = Math.min(1, maxWidth / video.videoWidth);
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
@@ -45,7 +49,6 @@ export async function createVideoThumbnailBlob(file, { timeoutMs = 8000, maxWidt
     console.warn('[FaceHUB] Video thumbnail generation skipped:', error?.message || error);
     return null;
   } finally {
-    if (timeoutId !== null) clearTimeout(timeoutId);
     if (video) {
       video.removeAttribute('src');
       video.load();
