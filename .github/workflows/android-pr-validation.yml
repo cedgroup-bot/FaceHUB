@@ -162,8 +162,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          command -v convert >/dev/null || (sudo apt-get update && sudo apt-get install -y imagemagick)
-          command -v rsvg-convert >/dev/null || (sudo apt-get update && sudo apt-get install -y librsvg2-bin)
+          if ! command -v convert >/dev/null || ! command -v rsvg-convert >/dev/null; then
+            # GitHub's Ubuntu image already has current Ubuntu package indexes.
+            # Avoid a full apt-get update: unrelated Microsoft package feeds can
+            # intermittently return 403 and block this asset-generation step.
+            sudo apt-get install -y --no-install-recommends imagemagick librsvg2-bin
+          fi
           RES="android/app/src/main/res"
           mkdir -p "$RES/drawable-nodpi" "$RES/mipmap-anydpi-v26" "$RES/values" /tmp/facehub-brand
           # Rasterize with librsvg so the existing SVG gradients and blue rounded-square
