@@ -161,13 +161,13 @@ if (!/create\s+policy\s+messages_delete_sender[\s\S]*?using\s*\([\s\S]*?sender_i
 }
 
 const remoteVideoRecovery = [
-  ['remote WebRTC handler accepts streamless tracks', /pc\.ontrack\s*=\s*event\s*=>[\s\S]*?event\.track[\s\S]*?addRemoteTracks\(remoteStream,\s*event\)/],
-  ['remote video copies associated stream tracks without duplicates', /event\.streams\?\.flatMap\([\s\S]*?existingIds\s*=\s*new Set\(remoteStream\.getTracks\(\)\.map\(track\s*=>\s*track\.id\)\)[\s\S]*?existingIds\.has\(track\.id\)[\s\S]*?remoteStream\.addTrack\(track\)/],
-  ['remote video attempts playback when media is ready', /loadedmetadata',[\s\S]*?playRemoteVideo[\s\S]*?canplay',[\s\S]*?playRemoteVideo/],
-  ['remote video retries playback after a user gesture', /const resume = \(\) => \{[\s\S]*?remoteVideo\.play\(\)[\s\S]*?document\.addEventListener\('pointerdown', resume/],
+  ['remote WebRTC handler delegates streamless track attachment', /pc\.ontrack\s*=\s*event\s*=>[\s\S]*?event\.track[\s\S]*?addRemoteTracks\(remoteStream,\s*event\)/, calls],
+  ['remote video copies associated stream tracks without duplicates', /event\.streams\?\.flatMap\([\s\S]*?existingIds\s*=\s*new Set\(remoteStream\.getTracks\(\)\.map\(track\s*=>\s*track\.id\)\)[\s\S]*?existingIds\.has\(track\.id\)[\s\S]*?remoteStream\.addTrack\(track\)/, remoteMedia],
+  ['remote video attempts playback when media is ready', /loadedmetadata',[\s\S]*?playRemoteVideo[\s\S]*?canplay',[\s\S]*?playRemoteVideo/, calls],
+  ['remote video retries playback after a user gesture', /const resume = \(\) => \{[\s\S]*?remoteVideo\.play\(\)[\s\S]*?document\.addEventListener\('pointerdown', resume/, calls],
 ];
-for (const [label, pattern] of remoteVideoRecovery) {
-  if (!pattern.test(calls)) throw new Error('Missing remote video rendering behavior: ' + label);
+for (const [label, pattern, source] of remoteVideoRecovery) {
+  if (!pattern.test(source)) throw new Error('Missing remote video rendering behavior: ' + label);
 }
 
 const iceRecovery = [
