@@ -2136,12 +2136,21 @@
       };
 
       try {
-        const [messages, calls] = await Promise.all([
+        // Message history is the core Messenger surface. Call history is an
+        // optional enhancement and must never prevent a conversation opening
+        // when its table, policy, or migration is temporarily unavailable.
+        const [messagesResult, callsResult] = await Promise.allSettled([
           window.FaceHUB.api.loadMessages(id),
           window.FaceHUB.api.loadCallHistory(id)
         ]);
-        applyMessages(messages);
-        applyCalls(calls);
+        if (messagesResult.status === 'rejected') throw messagesResult.reason;
+        applyMessages(messagesResult.value);
+        if (callsResult.status === 'fulfilled') {
+          applyCalls(callsResult.value);
+        } else {
+          console.warn('[FaceHUB] Call history unavailable; keeping Messenger messages visible:', callsResult.reason?.message || callsResult.reason);
+          applyCalls([]);
+        }
         if (generation !== messageOpenGeneration || activeChatId !== id) return;
         activeMessageWatch = window.FaceHUB.api.watchConversationMessages(id, applyMessages);
         activeCallWatch = window.FaceHUB.api.watchConversationCalls(id, applyCalls);
