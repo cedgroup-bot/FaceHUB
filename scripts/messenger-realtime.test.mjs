@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createResilientRealtimeChannel } from '../www/src/messenger-realtime.js';
+
+function harness() {
+  const channels = [];
+  const removed = [];
+  const timers = [];
+  const supabase = {
+    channel(name) {
+      const channel = {
+        name, handlers: [], callback: null,
+        on(type, filter, handler) { this.handlers.push({ type, filter, handler }); return this; },
+        subscribe(callback) { this.callback = callback; return this; }
+      };
+      channels.push(channel);
+      return channel;
+    },
+    async removeChannel(channel) { removed.push(channel); return 'ok'; }
+  };
+  const setTimer = (fn, delay) => {
+    const timer = { fn, delay, cleared: false };
+    timers.push(timer);
+    return timer;
+  };
+  const clearTimer = timer => { if (timer) timer.cleared = true; };
+  return { supabase, channels, removed, timers, setTimer, clearTimer };
+}
+
+async function fire(timer) {
+  assert.ok(timer && !timer.cleared, 'expected an active timer');
+  timer.cleared = true;
+  await timer.fn();
+}
+
+test('recreates failed Messenger channels with increasing bounded backoff', async () => {
+  const h = harness();
+  const errors = [];
+  const stop = createResilientRealtimeChannel({
+    supabase: h.supabase, channelName: 'messenger:test',
+    configure: channel => channel.on('postgres_changes', { event: 'INSERT' }, () => {}),
+    onStatusError: status => errors.push(status),
+    setTimer: h.setTimer, clearTimer: h.clearTimer, logger: { warn() {} }
+  });
+  assert.equal(h.channels.length, 1);
+  h.channels[0].callback('CHANNEL_ERROR');
+  assert.equal(h.timers.at(-1).delay, 1000);
+  await fire(h.timers.at(-1));
+  assert.equal(h.removed.length, 1);
+  assert.equal(h.channels.length, 2);
+  h.channels[1].callback('TIMED_OUT');
+  assert.equal(h.timers.at(-1).delay, 2000);
+  await fire(h.timers.at(-1));
+  assert.equal(h.channels.length, 3);
+  h.channels[2].callback('CLOSED');
+  assert.equal(h.timers.at(-1).delay, 4000);
+  stop();
+  assert.deepEqual(errors, ['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED']);
+  assert.ok(h.timers.every(timer => timer.cleared), 'teardown clears pending timers');
+});
+
+test('resets backoff only after a stable subscription and ignores stale callbacks', async () => {
+  const h = harness();
+  let subscribed = 0;
+  const stop = createResilientRealtimeChannel({
+    supabase: h.supabase, channelName: 'messenger:stable',
+    configure: () => {}, onSubscribed: () => subscribed++,
+    setTimer: h.setTimer, clearTimer: h.clearTimer, logger: { warn() {} }
+  });
+  h.channels[0].callback('CHANNEL_ERROR');
+  await fire(h.timers.find(timer => timer.delay === 1000));
+  const second = h.channels[1];
+  second.callback('SUBSCRIBED');
+  assert.equal(subscribed, 1);
+  const stable = h.timers.find(timer => timer.delay === 30000);
+  await fire(stable);
+  second.callback('CHANNEL_ERROR');
+  assert.equal(h.timers.at(-1).delay, 1000);
+  const stale = h.channels[0];
+  stale.callback('CLOSED');
+  assert.equal(h.timers.filter(timer => !timer.cleared).length, 1);
+  stop();
+  const count = h.channels.length;
+  second.callback('SUBSCRIBED');
+  assert.equal(h.channels.length, count);
+});
