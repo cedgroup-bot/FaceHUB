@@ -41,3 +41,17 @@ test('conversation membership survives missing optional profile metadata', () =>
   assert.match(backend, /members: \(memberships \|\| \[\]\)\.filter\(row => row\.conversation_id === conversation\.id\)\s*\.map\(row => byId\.get\(row\.user_id\) \|\| \{\s*id: row\.user_id, display_name: 'FaceHUB member', avatar_url: null\s*\}\)/,
     'all RLS-visible member IDs must remain in the conversation model');
 });
+
+
+const calls = readFileSync('www/src/calls.js', 'utf8');
+
+test('stale WebRTC callbacks cannot publish signals into a later call', () => {
+  assert.match(calls, /async function publish\(type, payload = \{\}, expectedCallId = active\?\.id\)/,
+    'signal publishing must accept the call ID captured by the callback');
+  assert.match(calls, /active\.id !== expectedCallId/,
+    'signal publishing must reject callbacks from an ended or replaced call');
+  assert.match(calls, /active\?\.id === callId && active\.pc === pc/,
+    'ICE callbacks must be tied to their original call and peer connection');
+  assert.match(calls, /if \(active\?\.id !== callId \|\| active\.pc !== pc\) return;/,
+    'late peer-connection state events must not mutate a different call');
+});
