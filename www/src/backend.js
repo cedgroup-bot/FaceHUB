@@ -1319,18 +1319,20 @@ export function watchConversationCalls(conversationId, onCalls) {
       if (active) console.warn('[FaceHUB] Could not refresh Messenger call history:', error.message || error);
     }
   };
-  const channel = supabase.channel('facehub:conversation-calls:' + conversationId)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'call_sessions', filter: 'conversation_id=eq.' + conversationId }, refresh)
-    .subscribe(status => {
-      if (status === 'SUBSCRIBED') refresh();
-      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-        console.warn('[FaceHUB] Messenger call-history channel status:', status);
-      }
-    });
+  const stopChannel = createResilientRealtimeChannel({
+    supabase,
+    channelName: 'facehub:conversation-calls:' + conversationId,
+    configure: channel => channel.on('postgres_changes', {
+      event: '*', schema: 'public', table: 'call_sessions',
+      filter: 'conversation_id=eq.' + conversationId
+    }, refresh),
+    onSubscribed: refresh,
+    onStatusError: status => console.warn('[FaceHUB] Messenger call-history channel status:', status)
+  });
   return () => {
     active = false;
     generation++;
-    supabase.removeChannel(channel).catch(error => console.warn('[FaceHUB] Could not close call-history channel:', error.message || error));
+    stopChannel();
   };
 }
 
