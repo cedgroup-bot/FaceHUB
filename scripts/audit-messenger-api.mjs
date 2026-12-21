@@ -163,7 +163,7 @@ const remoteVideoRecovery = [
   ['remote WebRTC handler accepts streamless tracks', /pc\.ontrack\s*=\s*event\s*=>[\s\S]*?event\.track[\s\S]*?incomingTracks\.push\(incomingTrack\)/],
   ['remote video copies associated stream tracks without duplicates', /event\.streams\?\.flatMap\([\s\S]*?remoteStream\.getTracks\(\)\.some\(existing\s*=>\s*existing\.id\s*===\s*track\.id\)/],
   ['remote video attempts playback when media is ready', /loadedmetadata',[\s\S]*?playRemoteVideo[\s\S]*?canplay',[\s\S]*?playRemoteVideo/],
-  ['remote video retries playback after a user gesture', /pointerdown',[\s\S]*?remoteVideo\.play\(\)/]
+  ['remote video retries playback after a user gesture', /const resume = \(\) => \{[\s\S]*?remoteVideo\.play\(\)[\s\S]*?document\.addEventListener\('pointerdown', resume/],
 ];
 for (const [label, pattern] of remoteVideoRecovery) {
   if (!pattern.test(calls)) throw new Error('Missing remote video rendering behavior: ' + label);
