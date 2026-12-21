@@ -410,6 +410,57 @@ jobs:
           console.log('Installed GMA Next-Gen SDK and registered AdMob banner/native plugin.');
           NODE
 
+      - name: Install checksum-verified release updater
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAVA_DIR="android/app/src/main/java/com/facehub/app"
+          mkdir -p "$JAVA_DIR" android/app/src/main/res/xml
+          cp native-android/src/main/java/com/facehub/app/ReleaseUpdatePlugin.java "$JAVA_DIR/ReleaseUpdatePlugin.java"
+          APP_GRADLE="android/app/build.gradle"
+          if ! grep -q "androidx.core:core" "$APP_GRADLE"; then
+            cat >> "$APP_GRADLE" <<'GRADLE'
+
+          dependencies {
+              implementation 'androidx.core:core:1.15.0'
+          }
+          GRADLE
+          fi
+          cat > android/app/src/main/res/xml/facehub_update_file_paths.xml <<'XML'
+          <paths xmlns:android="http://schemas.android.com/apk/res/android">
+              <cache-path name="updates" path="." />
+          </paths>
+          XML
+          node <<'NODE'
+          const fs = require('fs');
+          const manifest = 'android/app/src/main/AndroidManifest.xml';
+          let xml = fs.readFileSync(manifest, 'utf8');
+          if (!xml.includes('android.permission.REQUEST_INSTALL_PACKAGES')) {
+            xml = xml.replace(/<manifest\\b[^>]*>/, match =>
+              match + '\\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />');
+          }
+          if (!xml.includes('com.facehub.app.fileprovider')) {
+            const provider = [
+              '        <provider',
+              '            android:name="androidx.core.content.FileProvider"',
+              '            android:authorities="com.facehub.app.fileprovider"',
+              '            android:exported="false"',
+              '            android:grantUriPermissions="true">',
+              '            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/facehub_update_file_paths" />',
+              '        </provider>'
+            ].join('\\n');
+            xml = xml.replace('</application>', provider + '\\n    </application>');
+          }
+          fs.writeFileSync(manifest, xml);
+          const main = 'android/app/src/main/java/com/facehub/app/MainActivity.java';
+          let source = fs.readFileSync(main, 'utf8');
+          if (!source.includes('registerPlugin(ReleaseUpdatePlugin.class)')) {
+            source = source.replace('registerPlugin(AdMobBannerPlugin.class);',
+              'registerPlugin(AdMobBannerPlugin.class);\\n                  registerPlugin(ReleaseUpdatePlugin.class);');
+          }
+          fs.writeFileSync(main, source);
+          NODE
+          echo "Installed and registered the checksum-verified native release updater."
       - name: Build debug APK
         working-directory: android
         run: |
