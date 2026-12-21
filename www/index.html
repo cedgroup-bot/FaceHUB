@@ -825,7 +825,8 @@
     // Capture a representative frame with a separate muted probe; never seek the visible player.
     // If CORS or decoding blocks extraction, retain a branded fallback poster.
     function captureFaceHubVideoThumbnail(player) {
-      if (!player || player.dataset.thumbnailAttempted === 'true') return;
+      // A persisted Storage poster is authoritative; do not replace it with a transient probe frame.
+      if (!player || player.dataset.thumbnailAttempted === 'true' || player.poster) return;
       player.dataset.thumbnailAttempted = 'true';
       const fallbackSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="405" viewBox="0 0 720 405"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0755df"/><stop offset="1" stop-color="#111827"/></linearGradient></defs><rect width="720" height="405" fill="url(#g)"/><circle cx="360" cy="202" r="48" fill="#fff" fill-opacity=".92"/><path d="M347 174v56l45-28z" fill="#0755df"/><text x="360" y="330" fill="#fff" fill-opacity=".8" font-family="Arial,sans-serif" font-size="24" font-weight="700" text-anchor="middle">FaceHUB VIDEO</text></svg>';
       if (!player.poster) player.poster = 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(fallbackSvg);
