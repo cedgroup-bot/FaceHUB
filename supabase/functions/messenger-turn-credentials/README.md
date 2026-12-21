@@ -52,7 +52,7 @@ supabase functions deploy messenger-turn-credentials
 deno test --allow-net supabase/functions/messenger-turn-credentials/turn-credentials_test.ts
 ```
 
-The function verifies the caller's Supabase access token and rejects anonymous users.
+The function verifies the caller's Firebase ID token against the configured FaceHUB Firebase project, requires a verified email, and resolves the UID to a linked FaceHUB profile before authorizing the active direct call.
 Responses use `Cache-Control: no-store`. STUN-only fallback in the client may fail on
 restrictive networks. Production acceptance still requires two-account real-device
 tests on mobile data, restrictive Wi-Fi, UDP-blocked networks, and TCP/TLS relay paths.
