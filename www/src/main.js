@@ -1,4 +1,7 @@
 import { App } from '@capacitor/app';
+import { registerPlugin } from '@capacitor/core';
+
+const AdMobBanner = registerPlugin('AdMobBanner');
 import { showMessengerBubble, hideMessengerBubble } from './chat-bubbles.js';
 import { syncPushRegistration, unregisterCurrentPushDevice } from './push-notifications.js';
 import { watchIncomingCalls, stopWatchingIncomingCalls, startCall } from './calls.js';
@@ -122,6 +125,11 @@ async function applySession(session, eventGeneration, { skipConfirmation = false
   hasAppliedInitialSession = true;
   lastAppliedSessionId = userId;
   runtime.session = session || null;
+  if (userId) {
+    AdMobBanner.showBanner().catch(error => console.warn('[FaceHUB] AdMob banner unavailable:', error.message || error));
+  } else {
+    AdMobBanner.hideBanner().catch(error => console.warn('[FaceHUB] AdMob banner cleanup failed:', error.message || error));
+  }
   // Start Presence on cold launch as soon as the persisted auth session is applied.
   syncMessengerPresence(userId);
   syncPushRegistration(userId).catch(error => {
@@ -199,6 +207,7 @@ function queueAuthEvent(event, session) {
       if (event !== 'SIGNED_OUT' && runtime.session?.user) return;
 
       runtime.session = null;
+      AdMobBanner.hideBanner().catch(error => console.warn('[FaceHUB] AdMob banner cleanup failed:', error.message || error));
       lastAppliedSessionId = null;
       hasAppliedInitialSession = true;
       stopWatchingIncomingCalls();
