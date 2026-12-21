@@ -354,7 +354,7 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim
           script: |
             set -euo pipefail
-            APK="$GITHUB_WORKSPACE/android/app/build/outputs/apk/debug/app-debug.apk"
+            APK="/home/runner/work/FaceHUB/FaceHUB/android/app/build/outputs/apk/debug/app-debug.apk"
             echo "Checking debug APK at: $APK"
             test -s "$APK"
             adb devices -l
