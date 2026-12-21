@@ -369,6 +369,45 @@ jobs:
           NODE
           echo "Installed and registered the native Messenger bubble bridge."
 
+      - name: Install native AdMob banner integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAVA_DIR="android/app/src/main/java/com/facehub/app"
+          mkdir -p "$JAVA_DIR"
+          cp native-android/src/main/java/com/facehub/app/AdMobBannerPlugin.java "$JAVA_DIR/AdMobBannerPlugin.java"
+          APP_GRADLE="android/app/build.gradle"
+          if ! grep -q "ads-mobile-sdk" "$APP_GRADLE"; then
+            cat >> "$APP_GRADLE" <<'GRADLE'
+
+          dependencies {
+              implementation 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0'
+          }
+          GRADLE
+          fi
+
+          if ! grep -q "buildConfig true" "$APP_GRADLE"; then
+            cat >> "$APP_GRADLE" <<'GRADLE'
+
+          android {
+              buildFeatures {
+                  buildConfig true
+              }
+          }
+          GRADLE
+          fi
+          node <<'NODE'
+          const fs = require('fs');
+          const main = 'android/app/src/main/java/com/facehub/app/MainActivity.java';
+          let source = fs.readFileSync(main, 'utf8');
+          if (!source.includes('registerPlugin(AdMobBannerPlugin.class)')) {
+            source = source.replace('registerPlugin(ChatBubblePlugin.class);',
+              'registerPlugin(ChatBubblePlugin.class);\n                  registerPlugin(AdMobBannerPlugin.class);');
+          }
+          fs.writeFileSync(main, source);
+          console.log('Installed GMA Next-Gen SDK and registered AdMob banner/native plugin.');
+          NODE
+
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace

@@ -901,6 +901,7 @@
       }
       if (tab !== 'menu') closeFriendsOverlays();
       if (tab !== activeTab) pauseAllVideos();
+      if (tab !== 'feed' && tab !== 'videos') window.FaceHUB?.api?.hideNativeFeedAd?.().catch(() => {});
       activeTab = tab;
       document.querySelectorAll('.tab-view').forEach(s => s.classList.add('hidden'));
       document.getElementById(`tab-${tab}`).classList.remove('hidden');
@@ -911,7 +912,10 @@
         btn.classList.toggle('dark:text-gray-400', !isCurrent);
       });
       if (tab === 'feed') { syncProfileRefs(); renderStories(); renderFeed(); }
-      if (tab === 'videos') renderVideos();
+      if (tab === 'videos') {
+        renderVideos();
+        requestAnimationFrame(positionFaceHubVideoNativeAd);
+      }
       if (tab === 'messenger') renderChatsList();
       if (tab === 'menu') { syncProfileRefs(); backToMenuHome(); }
     }
@@ -1288,6 +1292,50 @@
       }
     }
 
+    function positionFaceHubNativeFeedAd() {
+      const slot = document.getElementById('facehub-native-ad-slot');
+      const feed = document.getElementById('tab-feed');
+      if (!slot || !feed || !feed.classList.contains('active') && getComputedStyle(feed).display === 'none') {
+        window.FaceHUB?.api?.hideNativeFeedAd?.().catch(() => {});
+        return;
+      }
+      const rect = slot.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        window.FaceHUB?.api?.hideNativeFeedAd?.().catch(() => {});
+        return;
+      }
+      window.FaceHUB?.api?.positionNativeFeedAd?.({
+        x: Math.round(rect.left), y: Math.round(rect.top),
+        width: Math.round(rect.width), height: Math.round(rect.height)
+      }).catch(error => console.warn('[FaceHUB] Native ad placement unavailable:', error?.message || error));
+    }
+    function positionFaceHubVideoNativeAd() {
+      const slot = document.getElementById('facehub-video-native-ad-slot');
+      const videos = document.getElementById('tab-videos');
+      if (!slot || activeTab !== 'videos' || !videos || videos.classList.contains('hidden')) {
+        window.FaceHUB?.api?.hideNativeFeedAd?.().catch(() => {});
+        return;
+      }
+      const rect = slot.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0 || rect.bottom <= 0 || rect.top >= window.innerHeight) {
+        window.FaceHUB?.api?.hideNativeFeedAd?.().catch(() => {});
+        return;
+      }
+      window.FaceHUB?.api?.positionNativeFeedAd?.({
+        x: Math.round(rect.left), y: Math.round(rect.top),
+        width: Math.round(rect.width), height: Math.round(rect.height)
+      }).catch(error => console.warn('[FaceHUB] Video feed ad placement unavailable:', error?.message || error));
+    }
+    document.getElementById('tab-feed')?.addEventListener('scroll', () => requestAnimationFrame(positionFaceHubNativeFeedAd), { passive: true });
+    document.getElementById('video-feed-container')?.addEventListener('scroll', () => requestAnimationFrame(positionFaceHubVideoNativeAd), { passive: true });
+    window.addEventListener('resize', () => {
+      requestAnimationFrame(positionFaceHubNativeFeedAd);
+      requestAnimationFrame(positionFaceHubVideoNativeAd);
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') requestAnimationFrame(positionFaceHubNativeFeedAd);
+    });
+
     function renderFeed() {
       const list = document.getElementById('feed-list');
       if (!list) return;
@@ -1305,7 +1353,13 @@
         list.innerHTML = memorySection + `<div class="bg-white dark:bg-fh-darkCard p-8 text-center text-xs text-gray-500">No posts match your search.</div>`;
         return;
       }
-      list.innerHTML = memorySection + filtered.map(p => renderPostCardHTML(p, 'feed')).join('');
+      const cards = filtered.map((post, index) => {
+        const card = renderPostCardHTML(post, 'feed');
+        const insertAfter = Math.min(2, filtered.length - 1);
+        return card + (index === insertAfter ? '<div id="facehub-native-ad-slot" class="bg-white dark:bg-fh-darkCard rounded-2xl shadow-sm overflow-hidden" style="height:320px;min-height:320px" aria-label="Sponsored content"></div>' : '');
+      });
+      list.innerHTML = memorySection + cards.join('');
+      requestAnimationFrame(positionFaceHubNativeFeedAd);
     }
 
     const PAGE_REACTIONS = [
@@ -1695,10 +1749,11 @@
       if (!cont) return;
       const filtered = state.videos.filter(v => !globalQuery || (v.caption || '').toLowerCase().includes(globalQuery) || (v.author || '').toLowerCase().includes(globalQuery));
       if (!filtered.length) {
+        window.FaceHUB?.api?.hideNativeFeedAd?.().catch(() => {});
         cont.innerHTML = `<div class="w-full h-full flex items-center justify-center text-white/70 text-xs">No videos found.</div>`;
         return;
       }
-      cont.innerHTML = filtered.map(v => `
+      cont.innerHTML = filtered.flatMap((v, index) => [`
         <div class="snap-item relative w-full h-full bg-black flex items-center justify-center overflow-hidden">
           <video data-vid="${v.id}" src="${v.url}" ${videoMuted ? 'muted' : ''} loop playsinline controls preload="none" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="w-full h-full object-cover"></video>
           <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30"></div>
@@ -1737,7 +1792,16 @@
               <i class="fh-video-mute-icon fa-solid ${videoMuted ? 'fa-volume-xmark' : 'fa-volume-high'} text-sm"></i>
             </button>
           </div>
-        </div>`).join('');
+        </div>`, ...(index === 1 ? [`
+        <div class="snap-item relative w-full h-full bg-black flex items-center justify-center overflow-hidden">
+          <div class="absolute inset-0 bg-gradient-to-b from-gray-900 via-black to-gray-950"></div>
+          <div class="relative z-10 w-[calc(100%-32px)] max-w-md h-[58vh] max-h-[460px] rounded-2xl overflow-hidden bg-white shadow-2xl">
+            <div id="facehub-video-native-ad-slot" class="w-full h-full bg-white flex items-center justify-center text-gray-500 text-xs">
+              Sponsored content loading…
+            </div>
+          </div>
+          <span class="absolute bottom-10 text-white/70 text-[10px]">Sponsored</span>
+        </div>`] : [])]).join('');
 
       if (videoObserver) videoObserver.disconnect();
       videoObserver = new IntersectionObserver(entries => {

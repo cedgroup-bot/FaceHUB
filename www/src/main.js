@@ -1,4 +1,7 @@
 import { App } from '@capacitor/app';
+import { registerPlugin } from '@capacitor/core';
+
+const AdMobBanner = registerPlugin('AdMobBanner');
 import { showMessengerBubble, hideMessengerBubble } from './chat-bubbles.js';
 import { syncPushRegistration, unregisterCurrentPushDevice } from './push-notifications.js';
 import { watchIncomingCalls, stopWatchingIncomingCalls, startCall } from './calls.js';
@@ -36,6 +39,8 @@ window.FaceHUB.runtime = runtime;
 window.FaceHUB.api = { signUp, signIn, signOut: faceHubSignOut, confirmSession, watchFeedPosts, retryAuth: retryAuthBootstrap, sendPasswordReset, updatePassword, ensureProfile, getProfile, getUserFollowCounts, loadFeed, loadPostById, refreshMediaUrl, loadMemories, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadFriendsHubData, sendFriendRequest, respondFriendRequest, cancelFriendRequest, unfriendUser, blockFriendUser, unblockFriendUser, getFriendHubProfile, loadFriendProfilePosts, getProfileViewSettings, updateProfileViewSettings, getProfileViewHistory, clearProfileViewHistory, restoreFriendRequest, loadAffinity, addAffinityPoints, sendAffinityRequest, respondAffinityRequest, removeAffinitySlot, loadStories, loadStoryFriends, createStory, createTextStory, reactToStory, replyToStory, recordStoryView, archiveStory, loadStoryEngagement, loadStoryArchive, deleteStory, loadNotifications, watchNotifications, markNotificationsRead, createConversation, loadConversations, getConversation, getConversationCallTarget, markMessengerConversationRead, loadMessages, watchConversationMessages, loadCallHistory, watchConversationCalls, watchMessengerInbox, sendMessage, deleteMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, searchPublicPages, deletePage, deleteChannel, loadFollowedPages, loadPublicPageById, loadPagePostById, createPage, createPagePost, createPagePostRepost, deletePagePostRepost, createPostRepost, deletePostRepost, addPageAdmin, removePageAdmin, uploadPageBranding, updatePageSettings, setPagePostPinned, updatePagePost, deletePagePost, loadPagePostEngagement, setPagePostReaction, addPagePostComment, updatePagePostComment, deletePagePostComment, retryPageMediaCleanup, followPage, unfollowPage, loadChannelDashboard, listPublicChannels, joinPublicChannel, leaveChannel, createChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, updateChannelMessage, startMessengerPresence, stopMessengerPresence, supabase };
 window.FaceHUB.api.showMessengerBubble = showMessengerBubble;
 window.FaceHUB.api.hideMessengerBubble = hideMessengerBubble;
+window.FaceHUB.api.positionNativeFeedAd = options => AdMobBanner.positionNativeFeedAd(options);
+window.FaceHUB.api.hideNativeFeedAd = () => AdMobBanner.hideNativeFeedAd();
 
 
 
@@ -122,6 +127,11 @@ async function applySession(session, eventGeneration, { skipConfirmation = false
   hasAppliedInitialSession = true;
   lastAppliedSessionId = userId;
   runtime.session = session || null;
+  if (userId) {
+    AdMobBanner.showBanner().catch(error => console.warn('[FaceHUB] AdMob banner unavailable:', error.message || error));
+  } else {
+    AdMobBanner.hideBanner().catch(error => console.warn('[FaceHUB] AdMob banner cleanup failed:', error.message || error));
+  }
   // Start Presence on cold launch as soon as the persisted auth session is applied.
   syncMessengerPresence(userId);
   syncPushRegistration(userId).catch(error => {
@@ -199,6 +209,7 @@ function queueAuthEvent(event, session) {
       if (event !== 'SIGNED_OUT' && runtime.session?.user) return;
 
       runtime.session = null;
+      AdMobBanner.hideBanner().catch(error => console.warn('[FaceHUB] AdMob banner cleanup failed:', error.message || error));
       lastAppliedSessionId = null;
       hasAppliedInitialSession = true;
       stopWatchingIncomingCalls();
