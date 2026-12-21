@@ -105,7 +105,7 @@ test('coalesces repeated terminal statuses into one retry and removes failed cha
   stop();
 });
 
-test('retries when channel configuration throws and teardown prevents another connection', async () => {
+test('retries configuration failures and teardown blocks a later reconnect', async () => {
   const h = harness();
   let configureCalls = 0;
   const stop = createResilientRealtimeChannel({
@@ -117,11 +117,21 @@ test('retries when channel configuration throws and teardown prevents another co
     setTimer: h.setTimer, clearTimer: h.clearTimer, logger: { warn() {} }
   });
   assert.equal(h.channels.length, 1);
-  const retry = h.timers.at(-1);
-  assert.equal(retry.delay, 1000);
+  const firstRetry = h.timers.at(-1);
+  assert.equal(firstRetry.delay, 1000);
+  await fire(firstRetry);
+  assert.equal(configureCalls, 2);
+  assert.equal(h.channels.length, 2);
+  assert.deepEqual(h.removed, [h.channels[0]]);
+
+  h.channels[1].callback('CHANNEL_ERROR');
+  const retryAfterDisconnect = h.timers.at(-1);
+  assert.equal(retryAfterDisconnect.delay, 2000);
   stop();
-  await fire(retry);
-  assert.equal(configureCalls, 1);
-  assert.equal(h.channels.length, 1);
-  assert.deepEqual(h.removed, []);
+  assert.equal(retryAfterDisconnect.cleared, true);
+
+  // Simulate a timer callback already queued when clearTimer ran.
+  await retryAfterDisconnect.fn();
+  assert.equal(configureCalls, 2);
+  assert.equal(h.channels.length, 2);
 });
