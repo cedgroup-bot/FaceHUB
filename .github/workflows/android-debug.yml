@@ -399,8 +399,8 @@ jobs:
           } | tee "$AUDIT"
           BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
           printf '%s\n' "$BADGING" | grep -q "package: name='com.facehub.app'"
-          printf '%s\n' "$BADGING" | grep -q "sdkVersion:'26'"
-          printf '%s\n' "$BADGING" | grep -q "targetSdkVersion:'37'"
+          printf '%s\n' "$BADGING" | grep -q "sdkVersion:'24'"
+          printf '%s\n' "$BADGING" | grep -q "targetSdkVersion:'36'"
           PERMISSIONS="$("$BUILD_TOOLS/aapt" dump permissions "$APK")"
           if printf '%s\n' "$PERMISSIONS" | grep -q 'android.permission.DUMP'; then
             echo "::error::The merged APK manifest declares android.permission.DUMP."
@@ -519,7 +519,7 @@ jobs:
             exit 1
           fi
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "package: name='com.facehub.app'"
-          "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "sdkVersion:'26'"
+          "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "sdkVersion:'24'"
           echo "Verified production APK package and pinned signing certificate SHA-256: $ACTUAL"
       - name: Upload production release APK
         if: steps.release_signing.outputs.available == 'true'
