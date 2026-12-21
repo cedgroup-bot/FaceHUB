@@ -537,7 +537,7 @@ jobs:
       # Publish only from an explicitly dispatched, production-signed build.
       # The publisher independently checks APK package/version/certificate and Ed25519 key pairing.
       - name: Publish signed update to Supabase
-        if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true'
+        if: steps.release_signing.outputs.available == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-release]')))
         shell: bash
         env:
           FACEHUB_SUPABASE_URL: ${{ secrets.FACEHUB_SUPABASE_URL }}
