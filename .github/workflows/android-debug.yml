@@ -12,11 +12,13 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      release_available: ${{ steps.release_signing.outputs.available }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -612,27 +614,6 @@ jobs:
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "package: name='com.facehub.app'"
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "sdkVersion:'26'"
           echo "Verified production APK package and pinned signing certificate SHA-256: $ACTUAL"
-      - name: Publish signed APK and checksum as a stable GitHub Release
-        if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION="${{ steps.app_version.outputs.name }}"
-          TAG="v${VERSION}"
-          APK="android/app/build/outputs/apk/release/app-release.apk"
-          ASSET="FaceHUB-v${VERSION}-release.apk"
-          cp "$APK" "$ASSET"
-          sha256sum "$ASSET" > "$ASSET.sha256"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" "$ASSET" "$ASSET.sha256" \
-              --title "FaceHUB v${VERSION}" \
-              --notes "Stable FaceHUB Android release. APK installation is handled by Android; updates require the same production signing certificate."
-          else
-            gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber
-          fi
-          echo "Published stable release assets for ${TAG}."
       - name: Upload production release APK
         if: steps.release_signing.outputs.available == 'true'
         uses: actions/upload-artifact@v4
@@ -650,3 +631,39 @@ jobs:
             android/app/build/outputs/apk/debug/facehub-build-audit.txt
           if-no-files-found: error
           retention-days: 7
+  publish-release:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && needs.build.outputs.release_available == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: package.json
+      - id: app_version
+        shell: bash
+        run: echo "name=$(node -p \"require('./package.json').version\")" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: FaceHUB-v${{ steps.app_version.outputs.name }}-release
+          path: release
+      - name: Publish signed APK and checksum as stable release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.app_version.outputs.name }}"
+          TAG="v${VERSION}"
+          ASSET="FaceHUB-v${VERSION}-release.apk"
+          mv release/app-release.apk "$ASSET"
+          sha256sum "$ASSET" > "$ASSET.sha256"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" "$ASSET" "$ASSET.sha256" \
+              --title "FaceHUB v${VERSION}" \
+              --notes "Stable FaceHUB Android release. Android verifies the existing production signing identity during in-place installation."
+          else
+            gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber
+          fi
