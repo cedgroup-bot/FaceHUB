@@ -2,6 +2,17 @@ name: FaceHUB Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      baseline_run_id:
+        description: 'Actions run containing the previous production-signed APK'
+        required: true
+        default: '50714280095'
+        type: string
+      baseline_artifact_name:
+        description: 'Previous production release artifact name'
+        required: true
+        default: 'FaceHUB-v1.0.30-release'
+        type: string
   push:
     branches: [main]
   pull_request:
@@ -13,6 +24,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build:
@@ -521,6 +533,33 @@ jobs:
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "package: name='com.facehub.app'"
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "sdkVersion:'24'"
           echo "Verified production APK package and pinned signing certificate SHA-256: $ACTUAL"
+      - name: Download previous production APK for update test
+        if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.baseline_artifact_name }}
+          path: ${{ runner.temp }}/facehub-baseline
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.baseline_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install previous release and update in place on Android 8 (API 26)
+        if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          FACEHUB_BASELINE_APK: ${{ runner.temp }}/facehub-baseline/app-release.apk
+          FACEHUB_UPDATE_APK: ${{ github.workspace }}/android/app/build/outputs/apk/release/app-release.apk
+          FACEHUB_EXPECTED_VERSION: ${{ steps.app_version.outputs.name }}
+          FACEHUB_EXPECTED_VERSION_CODE: ${{ github.run_number }}
+          FACEHUB_EXPECTED_CERT_SHA256: ${{ secrets.FACEHUB_RELEASE_CERT_SHA256 }}
+        with:
+          api-level: 26
+          target: default
+          arch: x86_64
+          profile: Nexus 5
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/android-production-upgrade-smoke.sh"
       - name: Upload production release APK
         if: steps.release_signing.outputs.available == 'true'
         uses: actions/upload-artifact@v4
