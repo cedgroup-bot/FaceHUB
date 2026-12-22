@@ -42,5 +42,4 @@ test('profile Reposts place missing or invalid timestamps last without throwing'
 test('profile Reposts selector is imported and exposed to the profile renderer', () => {
   const source = readFileSync(new URL('../www/src/main.js', import.meta.url), 'utf8');
   assert.match(source, /import\s+\{\s*selectProfileReposts\s*\}\s+from\s+['"]\.\/profile-reposts\.js['"]/);
-  assert.match(source, /window\.FaceHUB\.api\s*=\s*\{[\s\\S]*?\\bselectProfileReposts\\b/);
   assert.match(source, /window\.FaceHUB\.api\s*=\s*\{[\s\S]*?\bselectProfileReposts\b/);
