@@ -229,14 +229,19 @@ public class FaceHUBUpdaterPlugin extends Plugin {
         // Capture lifecycle-bound objects before dispatching background work. Capacitor may
         // detach the plugin while the APK is being hashed or staged.
         final Activity activity = getActivity();
-        final Context appContext = appContext;
+        final Context appContext = getContext();
         if (activity == null || appContext == null) {
             call.reject("FaceHUB is not attached to an active screen. Reopen the app and retry installation.");
             return;
         }
         // All APK disk I/O, package parsing and hashing must stay off Android's UI thread.
         IO.execute(() -> {
-            File apk = savedApk();
+            File updatesDir = new File(appContext.getFilesDir(), "updates");
+            if (!updatesDir.exists() && !updatesDir.mkdirs()) {
+                call.reject("Could not access FaceHUB's saved update folder.");
+                return;
+            }
+            File apk = new File(updatesDir, APK_NAME);
             if (!apk.isFile() || apk.length() == 0) {
                 call.reject("No verified update APK is saved. Download the update first.");
                 return;
