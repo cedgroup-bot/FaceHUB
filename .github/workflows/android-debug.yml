@@ -555,9 +555,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${FACEHUB_KEYSTORE_BASE64:-}" ] || [ -z "${FACEHUB_KEYSTORE_PASSWORD:-}" ] || [ -z "${FACEHUB_KEY_ALIAS:-}" ] || [ -z "${FACEHUB_KEY_PASSWORD:-}" ] || [ -z "${FACEHUB_RELEASE_CERT_SHA256:-}" ]; then
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Production APK not built: production keystore/signing secrets are not all configured."
-            exit 0
+            echo "::error::Manual release build requires all production signing secrets: FACEHUB_KEYSTORE_BASE64, FACEHUB_KEYSTORE_PASSWORD, FACEHUB_KEY_ALIAS, FACEHUB_KEY_PASSWORD, and FACEHUB_RELEASE_CERT_SHA256. Configure the missing GitHub Actions secrets before retrying."
+            exit 1
           fi
           KEYSTORE="$RUNNER_TEMP/facehub-production.jks"
           printf '%s' "$FACEHUB_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
