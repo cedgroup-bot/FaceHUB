@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { createSignedMediaUrlMap, createRepostMedia, resolveFeedMediaUrl } from './feed-media-signing.js';
+import { createVideoThumbnailBlob } from './video-thumbnail.js';
 import { toChronologicalMessengerMessages, toMessengerMessageView } from './messenger-history.js';
 import { sortProfileReposts } from './profile-reposts.js';
 
@@ -234,9 +235,19 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
   const firstMediaByRepost = new Map((persistedReposts || []).map(row => [
     row.id, [...(row.source?.post_media || [])].sort((a, b) => a.position - b.position)[0] || null
   ]));
+  const findPosterPath = (media, rows) => media?.media_type === 'video'
+    ? (rows || []).find(item => item.storage_path === media.storage_path + '.thumbnail.jpg')?.storage_path || null
+    : null;
+  const posterPathByPost = new Map((posts || []).map(post => [
+    post.id, findPosterPath(firstMediaByPost.get(post.id), post.post_media)
+  ]));
+  const posterPathByRepost = new Map((persistedReposts || []).map(row => [
+    row.id, findPosterPath(firstMediaByRepost.get(row.id), row.source?.post_media)
+  ]));
   const feedMediaPaths = [
-    ...firstMediaByPost.values(), ...firstMediaByRepost.values()
-  ].filter(Boolean).map(item => item.storage_path);
+    ...[...firstMediaByPost.values(), ...firstMediaByRepost.values()].filter(Boolean).map(item => item.storage_path),
+    ...[...posterPathByPost.values(), ...posterPathByRepost.values()].filter(Boolean)
+  ];
   const feedMediaUrls = await signedSocialMediaBatch(feedMediaPaths);
 
   const regularPosts = await Promise.all((posts || []).map(async post => {
@@ -245,7 +256,10 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     const media = firstMedia ? {
       type: firstMedia.media_type,
       url: feedMediaUrls.get(firstMedia.storage_path) || null,
-      storagePath: firstMedia.storage_path
+      storagePath: firstMedia.storage_path,
+      ...(posterPathByPost.get(post.id)
+        ? { thumbnailUrl: feedMediaUrls.get(posterPathByPost.get(post.id)) || null }
+        : {})
     } : null;
     const reactions = post.post_reactions || [];
     return {
@@ -280,7 +294,7 @@ export async function loadFeed({ limit = 30, before = null } = {}) {
     const reposter = persistedProfileById.get(row.user_id);
     const originalAuthor = persistedProfileById.get(source.author_id);
     const firstMedia = firstMediaByRepost.get(row.id);
-    const media = createRepostMedia(firstMedia, feedMediaUrls);
+    const media = createRepostMedia(firstMedia, feedMediaUrls, posterPathByRepost.get(row.id));
     return {
       id: row.id, sourcePostId: source.id, createdAt: row.created_at,
       author: reposter?.display_name || 'FaceHUB member', avatar: reposter?.avatar_url || '',
@@ -464,11 +478,46 @@ export async function createPost({ body = '', visibility = 'public', files = [] 
       if (upload.error) throw new Error(`Photo/video upload failed: ${upload.error.message}`);
 
       uploadedPaths.push(path);
+
+      // Store a reusable private poster beside the source video. Its own
+      // post_media row makes the existing per-post Storage read policy authorize
+      // the poster for the same viewers as the original video.
+      let thumbnailPath = null;
+      if (mediaType === 'video') {
+        const thumbnail = await createVideoThumbnailBlob(file);
+        if (thumbnail) {
+          const candidatePath = path + '.thumbnail.jpg';
+          const thumbnailUpload = await supabase.storage.from('facehub-media').upload(candidatePath, thumbnail, {
+            contentType: 'image/jpeg', upsert: false
+          });
+          if (thumbnailUpload.error) {
+            console.warn('[FaceHUB] Video thumbnail upload skipped:', thumbnailUpload.error.message);
+          } else {
+            thumbnailPath = candidatePath;
+            uploadedPaths.push(thumbnailPath);
+          }
+        }
+      }
+
       const mediaInsert = await supabase.from('post_media').insert({
         post_id: post.id, owner_id: user.id, storage_path: path,
         media_type: mediaType, mime_type: mimeType, byte_size: file.size, position
       });
       if (mediaInsert.error) throw new Error(`Post media could not be saved: ${mediaInsert.error.message}`);
+
+      if (thumbnailPath) {
+        const posterRow = await supabase.from('post_media').insert({
+          post_id: post.id, owner_id: user.id, storage_path: thumbnailPath,
+          media_type: 'image', mime_type: 'image/jpeg', byte_size: thumbnail.size, position: 1000 + position
+        });
+        if (posterRow.error) {
+          console.warn('[FaceHUB] Video thumbnail metadata could not be saved; poster will be omitted:', posterRow.error.message);
+          const cleanup = await supabase.storage.from('facehub-media').remove([thumbnailPath]);
+          if (cleanup.error) console.warn('[FaceHUB] Orphan poster cleanup failed:', cleanup.error.message);
+          uploadedPaths.splice(uploadedPaths.indexOf(thumbnailPath), 1);
+          thumbnailPath = null;
+        }
+      }
     }
   } catch (publishError) {
     const rollback = await supabase.from('posts').delete()
@@ -510,7 +559,20 @@ export async function loadPostById(postId) {
     const { data: signed, error: signedError } = await supabase.storage.from('facehub-media')
       .createSignedUrl(firstMedia.storage_path, 3600);
     if (signedError) throw signedError;
-    media = { type: firstMedia.media_type, url: signed.signedUrl, storagePath: firstMedia.storage_path };
+    let thumbnailUrl = null;
+    if (firstMedia.media_type === 'video') {
+      const posterRow = (post.post_media || []).find(item =>
+        item.storage_path === firstMedia.storage_path + '.thumbnail.jpg');
+      if (posterRow) {
+        const thumbnail = await supabase.storage.from('facehub-media')
+          .createSignedUrl(posterRow.storage_path, 3600);
+        if (!thumbnail.error) thumbnailUrl = thumbnail.data?.signedUrl || null;
+      }
+    }
+    media = {
+      type: firstMedia.media_type, url: signed.signedUrl, storagePath: firstMedia.storage_path,
+      ...(firstMedia.media_type === 'video' ? { thumbnailUrl } : {})
+    };
   }
   const reactions = post.post_reactions || [];
   const myReaction = reactions.find(item => item.user_id === userId)?.reaction || null;
@@ -2810,7 +2872,9 @@ export async function loadFriendProfilePosts(targetUserId, limit = 30) {
     .eq('author_id', targetUserId).order('created_at', { ascending: false }).limit(safeLimit);
   if (error) throw error;
   return await Promise.all((posts || []).map(async post => {
-    const mediaRows = [...(post.post_media || [])].sort((a, b) => a.position - b.position);
+    const mediaRows = [...(post.post_media || [])]
+      .filter(item => !String(item.storage_path || '').endsWith('.thumbnail.jpg'))
+      .sort((a, b) => a.position - b.position);
     const media = await Promise.all(mediaRows.map(async item => {
       const { data: signed, error: signedError } = await supabase.storage.from('facehub-media').createSignedUrl(item.storage_path, 3600);
       if (signedError) throw signedError;
