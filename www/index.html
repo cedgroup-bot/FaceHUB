@@ -214,6 +214,7 @@
             </div>
           </div>
 
+          <button id="chat-load-older" type="button" onclick="loadOlderChatMessages()" class="hidden mx-auto my-2 rounded-full border border-gray-200 dark:border-gray-700 px-4 py-2 text-xs font-semibold text-fh-blue">Load older messages</button>
           <div id="chat-messages" class="flex-1 overflow-y-auto no-scrollbar p-3 space-y-2 bg-gray-50 dark:bg-fh-darkBg"></div>
 
           <div id="chat-typing-indicator" class="hidden px-4 py-1 text-[11px] italic text-gray-500 bg-gray-50 dark:bg-fh-darkBg">Typing...</div>
@@ -2285,9 +2286,10 @@
         renderChatMessages();
       };
 
+      chat.olderMessages = [];
       const applyMessages = messages => {
         if (generation !== messageOpenGeneration || activeChatId !== id) return;
-        chat.messages = messages.map(message => ({
+        const latest = messages.map(message => ({
           id: message.id, from: message.from, text: message.body, created_at: message.created_at,
           sharedItem: message.sharedItem || null,
           time: new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -2297,6 +2299,11 @@
             storagePath: message.media_path
           } : null
         }));
+        const older = chat.olderMessages || [];
+        const seen = new Set(older.map(message => message.id));
+        chat.messages = [...older, ...latest.filter(message => !seen.has(message.id))];
+        const olderButton = document.getElementById('chat-load-older');
+        if (olderButton) olderButton.classList.toggle('hidden', latest.length < 100);
         renderChatMessages();
         renderChatsList();
         window.FaceHUB.api.markMessengerConversationRead(id).then(() => {
@@ -2334,6 +2341,46 @@
       if (typeof window.fhFriendsProfile !== 'function') return showToast('Profile viewer is unavailable.');
       await window.fhFriendsProfile(chat.userId);
     }
+
+    async function loadOlderChatMessages() {
+      const chat = state.chats.find(item => item.id === activeChatId);
+      const button = document.getElementById('chat-load-older');
+      if (!chat || !button || button.dataset.loading === 'true' || !chat.messages?.length) return;
+      const firstMessage = chat.messages[0];
+      const cursor = firstMessage?.created_at && firstMessage?.id
+        ? { created_at: firstMessage.created_at, id: firstMessage.id } : null;
+      if (!cursor) return;
+      const box = document.getElementById('chat-messages');
+      const previousHeight = box?.scrollHeight || 0;
+      const previousTop = box?.scrollTop || 0;
+      button.dataset.loading = 'true';
+      button.disabled = true;
+      button.textContent = 'Loading…';
+      try {
+        const rows = await window.FaceHUB.api.loadMessages(activeChatId, 100, cursor);
+        const older = rows.map(message => ({
+          id: message.id, from: message.from, text: message.body, created_at: message.created_at,
+          sharedItem: message.sharedItem || null,
+          time: new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          media: message.media_path ? { type: message.media_type || 'image', url: message.mediaUrl || '', storagePath: message.media_path } : null
+        }));
+        const known = new Set(chat.messages.map(message => message.id));
+        const additions = older.filter(message => !known.has(message.id));
+        chat.olderMessages = [...additions, ...(chat.olderMessages || [])];
+        chat.messages = [...additions, ...chat.messages];
+        renderChatMessages();
+        if (box) box.scrollTop = Math.max(0, box.scrollHeight - previousHeight + previousTop);
+        if (rows.length < 100) button.classList.add('hidden');
+        button.textContent = 'Load older messages';
+      } catch (error) {
+        showToast(error.message || 'Could not load older messages');
+        button.textContent = 'Retry loading older messages';
+      } finally {
+        button.dataset.loading = 'false';
+        button.disabled = false;
+      }
+    }
+    window.loadOlderChatMessages = loadOlderChatMessages;
 
     function closeChatThread() {
       messageOpenGeneration++;
@@ -4319,10 +4366,11 @@
           if (refreshGeneration !== faceHubFeedRefreshGeneration ||
               window.FaceHUB.runtime.session?.user?.id !== userId) return;
           state.posts = posts.map(post => ({ ...post, isOwn: post.authorId === userId }));
-          state.videos = state.posts.filter(post => !post.isPagePost && post.media?.type === 'video').map(post => ({
+          state.videos = state.posts.filter(post => post.media?.type === 'video').map(post => ({
             id: post.id, author: post.author, avatar: post.avatar, caption: post.text,
-            category: 'Lifestyle', url: post.media.url, thumbnailUrl: post.media.thumbnailUrl || null,
-            authorId: post.authorId, likes: post.likes, liked: post.liked,
+            category: post.isPagePost ? 'Pages' : 'Lifestyle', url: post.media.url, thumbnailUrl: post.media.thumbnailUrl || null,
+            authorId: post.authorId || null, pageId: post.pageId || null, isPagePost: !!post.isPagePost,
+            likes: post.likes, liked: post.liked,
             shares: post.shares, reposts: post.reposts, bookmarked: post.bookmarked,
             followed: post.followed, comments: post.comments
           }));
