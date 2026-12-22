@@ -2085,8 +2085,8 @@
         ).join('') : '');
       targetSelect.closest('label').classList.toggle('hidden', !canChoosePage);
       const author = source === 'page'
-              ? (currentPublicPage?.posts.some(post => post.id === id) ? currentPublicPage.name : state.page.name)
-              : (item.isPageRepost ? item.repostOf?.author : (source === 'channel' ? state.channel.name : item.author));
+        ? (currentPublicPage?.posts.some(post => post.id === id) ? currentPublicPage.name : state.page.name)
+        : (item.isPageRepost ? item.repostOf?.author : (source === 'channel' ? state.channel.name : item.author));
       const text = item.isPageRepost ? (item.repostOf?.text || item.text || '') : (item.text || item.caption || item.question || '');
       document.getElementById('repost-preview-card').innerHTML = `<p class="font-bold">${esc(author)}</p><p class="text-gray-600 dark:text-gray-400 truncate">${esc(text)}</p>`;
       document.getElementById('repost-modal').classList.remove('hidden');
