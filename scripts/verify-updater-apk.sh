@@ -14,7 +14,7 @@ test -s "$APK"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# Read the merged manifest through AAPT2.
+# Inspect the merged manifest and resolve the FileProvider resource reference.
 "$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml > "$TMP/manifest.txt"
 grep -Fq 'androidx.core.content.FileProvider' "$TMP/manifest.txt" || { echo "::error::FileProvider class missing from merged APK manifest."; exit 1; }
 grep -Fq 'com.facehub.app.updates.fileprovider' "$TMP/manifest.txt" || { echo "::error::Updater FileProvider authority missing or incorrect."; exit 1; }
@@ -30,20 +30,27 @@ done < "$TMP/dex-list.txt"
 grep -Fq 'FaceHUBUpdaterPlugin' "$TMP/dex-strings.txt" || { echo "::error::FaceHUBUpdaterPlugin is absent from all DEX files."; exit 1; }
 grep -Fq 'FaceHUBUpdater' "$TMP/dex-strings.txt" || { echo "::error::Capacitor updater plugin name is absent from all DEX files."; exit 1; }
 
-# AAPT2's --file lookup is inconsistent for compiled resource entries across
-# build-tools revisions. Confirm the exact ZIP entry exists, then inspect its
-# compiled Android binary-XML string pool directly instead of asking AAPT2 to
-# resolve a source-style resource path.
-RESOURCE='res/xml/facehub_update_file_paths.xml'
-if ! unzip -Z1 "$APK" | grep -Fxq "$RESOURCE"; then
-  echo "::error::Packaged updater FileProvider XML resource is missing: $RESOURCE"
-  echo "Available XML resources:"
-  unzip -Z1 "$APK" | grep -E '^res/xml/.*\.xml$' || true
+# Do not infer resource presence from ZIP member names. Android's resource table
+# is authoritative and aapt resolves compiled binary XML through that table.
+RESOURCE_NAME='com.facehub.app:xml/facehub_update_file_paths'
+"$AAPT" dump resources "$APK" > "$TMP/resources.txt"
+if ! grep -Fq "$RESOURCE_NAME" "$TMP/resources.txt"; then
+  echo "::error::Updater FileProvider XML is not registered in the packaged Android resource table."
+  echo "Resource-table entries matching FaceHUB/updater/xml:"
+  grep -Ei 'facehub|updater|xml/' "$TMP/resources.txt" | head -80 || true
+  echo "APK XML ZIP members:"
+  unzip -Z1 "$APK" | grep -E '(^|/)res/xml/|resources\.arsc' || true
   exit 1
 fi
-unzip -p "$APK" "$RESOURCE" > "$TMP/paths.binary.xml"
-test -s "$TMP/paths.binary.xml" || { echo "::error::Packaged updater FileProvider XML resource is empty."; exit 1; }
-strings "$TMP/paths.binary.xml" > "$TMP/paths.txt"
-grep -Fq 'facehub_update_cache' "$TMP/paths.txt" || { echo "::error::Packaged cache FileProvider root missing."; exit 1; }
-grep -Fq 'facehub_updates' "$TMP/paths.txt" || { echo "::error::Packaged saved-update FileProvider root missing."; exit 1; }
-echo "PASS: generated APK includes updater bytecode, merged provider authority, install permission, and both packaged FileProvider roots."
+
+# Decode through aapt's resource-aware XML dumper. This works with compiled
+# binary XML and avoids depending on a particular ZIP member layout.
+if ! "$AAPT" dump xmltree "$APK" res/xml/facehub_update_file_paths.xml > "$TMP/paths.txt" 2>"$TMP/paths-error.txt"; then
+  echo "::error::Updater XML is present in resources.arsc but could not be decoded by aapt."
+  cat "$TMP/paths-error.txt" || true
+  grep -F "$RESOURCE_NAME" "$TMP/resources.txt" || true
+  exit 1
+fi
+grep -Fq 'facehub_update_cache' "$TMP/paths.txt" || { echo "::error::Packaged cache FileProvider root missing."; cat "$TMP/paths.txt"; exit 1; }
+grep -Fq 'facehub_updates' "$TMP/paths.txt" || { echo "::error::Packaged saved-update FileProvider root missing."; cat "$TMP/paths.txt"; exit 1; }
+echo "PASS: generated APK includes updater bytecode, merged provider authority, install permission, and both resource-table-resolved FileProvider roots."
