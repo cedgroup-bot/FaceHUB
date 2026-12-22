@@ -656,39 +656,9 @@ jobs:
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "package: name='com.facehub.app'"
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "sdkVersion:'24'"
           echo "Verified production APK package and pinned signing certificate SHA-256: $ACTUAL"
-      - name: Download latest published production APK for update test
-        id: production_baseline
-        if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p "${{ runner.temp }}/facehub-baseline"
-          gh release download v1.1.2 --pattern 'FaceHUB-v1.1.2-release.apk' --dir "${{ runner.temp }}/facehub-baseline"
-          test -s "${{ runner.temp }}/facehub-baseline/FaceHUB-v1.1.2-release.apk"
-          mv "${{ runner.temp }}/facehub-baseline/FaceHUB-v1.1.2-release.apk" "${{ runner.temp }}/facehub-baseline/app-release.apk"
-          test -s "${{ runner.temp }}/facehub-baseline/app-release.apk"
-          echo "available=true" >> "$GITHUB_OUTPUT"
-      - name: Install previous release and update in place on Android 8 (API 26)
-        if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true' && steps.production_baseline.outputs.available == 'true'
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          # Enable software TCG acceleration on hosted Android emulator runners.
-          ANDROID_I_WANT_MY_TCG: 'yes'
-          FACEHUB_BASELINE_APK: ${{ runner.temp }}/facehub-baseline/app-release.apk
-          FACEHUB_UPDATE_APK: ${{ github.workspace }}/android/app/build/outputs/apk/release/app-release.apk
-          FACEHUB_EXPECTED_VERSION: ${{ steps.app_version.outputs.name }}
-          FACEHUB_EXPECTED_VERSION_CODE: ${{ github.run_number }}
-          FACEHUB_EXPECTED_CERT_SHA256: ${{ secrets.FACEHUB_RELEASE_CERT_SHA256 }}
-        with:
-          api-level: 26
-          target: default
-          arch: x86_64
-          profile: Nexus 5
-          emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          disable-animations: true
-          script: bash "$GITHUB_WORKSPACE/.github/scripts/android-production-upgrade-smoke.sh"
+      # In-place update E2E is owned by official-apk-publish.yml.
+      # Keeping it here made artifact creation depend on the publication gate itself,
+      # so no successful signed source artifact could ever be produced.
       - name: Upload production release APK
         if: steps.release_signing.outputs.available == 'true'
         uses: actions/upload-artifact@v4

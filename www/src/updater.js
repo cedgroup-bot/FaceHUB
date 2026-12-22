@@ -161,12 +161,18 @@ export async function checkForUpdates({ force = false } = {}) {
     const installed = await NativeUpdater.status();
     const currentVersion = installed.currentVersionName || '0.0.0';
     const available = compareVersions(release.version, currentVersion) > 0;
-    const pendingIsCurrentOrNewer = installed.downloaded &&
-      compareVersions(installed.pendingVersionName || '0.0.0', release.version) >= 0;
+    const pendingIsCurrentOrNewer = installed.savedUpdatePresent || (installed.downloaded &&
+      compareVersions(installed.pendingVersionName || '0.0.0', release.version) >= 0);
     const result = { available, currentVersion, latestVersion: release.version,
       releaseUrl: release.releaseUrl, tag: release.tag };
     if (pendingIsCurrentOrNewer) {
-      showUpdatePanel(`FaceHUB ${installed.pendingVersionName} is already downloaded and verified. Retry installation without downloading again.`, 'Retry install', retryUpdateInstall, `pending:${installed.pendingVersionName}`);
+      const savedVersion = installed.pendingVersionName || 'saved';
+      const savedMessage = installed.savedUpdateVerified && installed.pendingVersionName
+        ? `FaceHUB ${installed.pendingVersionName} is downloaded and its package identity and signing certificate are verified. Retry installation without downloading again.`
+        : installed.pendingMetadataAvailable === false
+          ? 'A saved update file is present, but Android could not read its APK metadata. Retry will revalidate the saved file; it will not be downloaded again.'
+          : 'A saved update file is present but is not confirmed as a valid newer FaceHUB package. Retry will revalidate it before opening Android installer.';
+      showUpdatePanel(savedMessage, 'Retry install', retryUpdateInstall, `pending:${savedVersion}`);
     } else if (available) {
       window.dispatchEvent(new CustomEvent('facehub:update-available', { detail: result }));
       showUpdatePanel(`A newer version (${release.version}) is available. Download and verify it before installation.`, 'Download update', downloadUpdate, `release:${release.tag}`);
@@ -195,7 +201,7 @@ export async function downloadUpdate() {
 
 export async function installDownloadedUpdate() {
   const status = await NativeUpdater.status();
-  if (!status.downloaded) throw new Error('No verified update is saved. Download the update first.');
+  if (!status.downloaded && !status.savedUpdatePresent) throw new Error('No verified update is saved. Download the update first.');
   const result = await NativeUpdater.install();
   if (result?.permissionRequired) {
     showUpdatePanel('Allow FaceHUB to install unknown apps in Android settings, then return here and retry. The verified APK is kept.', 'Retry install', retryUpdateInstall, `pending:${status.pendingVersionName || 'saved'}`);

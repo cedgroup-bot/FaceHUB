@@ -4,8 +4,8 @@ set -euo pipefail
 BASELINE_APK="${1:?Usage: test-production-update.sh BASELINE_APK UPDATE_APK}"
 UPDATE_APK="${2:?Usage: test-production-update.sh BASELINE_APK UPDATE_APK}"
 PACKAGE="com.facehub.app"
-EXPECTED_BASELINE_VERSION="${FACEHUB_EXPECTED_BASELINE_VERSION:-1.1.0}"
-EXPECTED_UPDATE_VERSION="${FACEHUB_EXPECTED_UPDATE_VERSION:-1.1.1}"
+EXPECTED_BASELINE_VERSION="${FACEHUB_EXPECTED_BASELINE_VERSION:?FACEHUB_EXPECTED_BASELINE_VERSION must come from the selected stable release}"
+EXPECTED_UPDATE_VERSION="${FACEHUB_EXPECTED_UPDATE_VERSION:?FACEHUB_EXPECTED_UPDATE_VERSION must come from the requested APK version}"
 RESULTS="${FACEHUB_UPDATE_RESULTS:-facehub-android8-update-validation.txt}"
 SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 [ -n "$SDK_ROOT" ] || { echo "Android SDK path is not configured."; exit 1; }
@@ -51,28 +51,14 @@ UPDATE_CERT="$(cert_sha "$UPDATE_APK")"
 [ "$UPDATE_CODE" -gt "$BASELINE_CODE" ] || { echo "Update versionCode must be greater than baseline." | tee -a "$RESULTS"; exit 1; }
 [ -n "$BASELINE_CERT" ] && [ "$BASELINE_CERT" = "$UPDATE_CERT" ] || { echo "Production signing certificate mismatch." | tee -a "$RESULTS"; exit 1; }
 
-adb wait-for-device
-API_LEVEL="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
-[ "$API_LEVEL" = "26" ] || { echo "Production update validation must run on Android 8/API 26." | tee -a "$RESULTS"; exit 1; }
-adb shell getprop sys.boot_completed | grep -q "1"
-adb install "$BASELINE_APK" | tee -a "$RESULTS"
-adb shell am force-stop "$PACKAGE"
-adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 | tee -a "$RESULTS"
-sleep 15
-BASELINE_PID="$(adb shell pidof "$PACKAGE" | tr -d '\r')"
-[ -n "$BASELINE_PID" ] || { echo "Baseline app did not remain running after cold start." | tee -a "$RESULTS"; exit 1; }
-BASELINE_DATA_DIR="$(adb shell dumpsys package "$PACKAGE" | sed -n 's/^[[:space:]]*dataDir=//p' | head -1 | tr -d '\r')"
-[ -n "$BASELINE_DATA_DIR" ] || { echo "Could not read baseline app data directory." | tee -a "$RESULTS"; exit 1; }
-
-adb install -r "$UPDATE_APK" | tee -a "$RESULTS"
-UPDATED_CODE="$(adb shell dumpsys package "$PACKAGE" | sed -nE 's/.*versionCode=([0-9]+).*/\1/p' | head -1 | tr -d '\r')"
-UPDATED_DATA_DIR="$(adb shell dumpsys package "$PACKAGE" | sed -n 's/^[[:space:]]*dataDir=//p' | head -1 | tr -d '\r')"
-[ "$UPDATED_CODE" = "$UPDATE_CODE" ] || { echo "Installed versionCode does not match update APK." | tee -a "$RESULTS"; exit 1; }
-[ "$UPDATED_DATA_DIR" = "$BASELINE_DATA_DIR" ] || { echo "App data directory changed during in-place update." | tee -a "$RESULTS"; exit 1; }
-
-adb shell am force-stop "$PACKAGE"
-adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 | tee -a "$RESULTS"
-sleep 15
-UPDATED_PID="$(adb shell pidof "$PACKAGE" | tr -d '\r')"
-[ -n "$UPDATED_PID" ] || { echo "Updated app did not remain running after cold start." | tee -a "$RESULTS"; exit 1; }
-echo "PASS: production-signed in-place update preserved app data directory and cold-started on Android 8/API 26." | tee -a "$RESULTS"
+# IMPORTANT: adb install -r only exercises Android's package manager directly.
+# It bypasses FaceHUBUpdaterPlugin, its private-file staging, FileProvider URI grants,
+# unknown-source permission recovery, and the app's Retry install path. Treating that
+# as an updater E2E test produced a false-positive release gate.
+#
+# Do not publish until a real app-driven test harness invokes the native plugin on API 26,
+# accepts the Android installer UI, and verifies installed version + preserved app data.
+echo "BLOCKED: production APK signatures and version metadata match, but this script cannot prove the in-app updater handoff."
+echo "Required: API 26 app-driven test of FaceHUBUpdaterPlugin -> FileProvider -> ACTION_INSTALL_PACKAGE."
+echo "No adb install -r fallback is permitted as a substitute for that test."
+exit 1
