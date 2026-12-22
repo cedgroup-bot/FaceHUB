@@ -13,6 +13,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build:
@@ -31,6 +32,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Configure Gradle dependency caching
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Bundle FaceHUB web app
@@ -528,8 +532,8 @@ jobs:
           } | tee "$AUDIT"
           BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
           printf '%s\n' "$BADGING" | grep -q "package: name='com.facehub.app'"
-          printf '%s\n' "$BADGING" | grep -q "sdkVersion:'26'"
-          printf '%s\n' "$BADGING" | grep -q "targetSdkVersion:'37'"
+          printf '%s\n' "$BADGING" | grep -q "sdkVersion:'24'"
+          printf '%s\n' "$BADGING" | grep -q "targetSdkVersion:'36'"
           PERMISSIONS="$("$BUILD_TOOLS/aapt" dump permissions "$APK")"
           if printf '%s\n' "$PERMISSIONS" | grep -q 'android.permission.DUMP'; then
             echo "::error::The merged APK manifest declares android.permission.DUMP."
@@ -648,8 +652,37 @@ jobs:
             exit 1
           fi
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "package: name='com.facehub.app'"
-          "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "sdkVersion:'26'"
+          "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "sdkVersion:'24'"
           echo "Verified production APK package and pinned signing certificate SHA-256: $ACTUAL"
+      - name: Download previous production APK for update test
+        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request') && steps.release_signing.outputs.available == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: FaceHUB-v1.0.30-release
+          path: ${{ runner.temp }}/facehub-baseline
+          repository: ${{ github.repository }}
+          run-id: '50714280095'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install previous release and update in place on Android 8 (API 26)
+        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request') && steps.release_signing.outputs.available == 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Enable software TCG acceleration on hosted Android emulator runners.
+          ANDROID_I_WANT_MY_TCG: 'yes'
+          FACEHUB_BASELINE_APK: ${{ runner.temp }}/facehub-baseline/app-release.apk
+          FACEHUB_UPDATE_APK: ${{ github.workspace }}/android/app/build/outputs/apk/release/app-release.apk
+          FACEHUB_EXPECTED_VERSION: ${{ steps.app_version.outputs.name }}
+          FACEHUB_EXPECTED_VERSION_CODE: ${{ github.run_number }}
+          FACEHUB_EXPECTED_CERT_SHA256: ${{ secrets.FACEHUB_RELEASE_CERT_SHA256 }}
+        with:
+          api-level: 26
+          target: default
+          arch: x86_64
+          profile: Nexus 5
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/android-production-upgrade-smoke.sh"
       - name: Upload production release APK
         if: steps.release_signing.outputs.available == 'true'
         uses: actions/upload-artifact@v4
