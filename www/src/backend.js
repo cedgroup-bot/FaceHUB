@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { createSignedMediaUrlMap, createRepostMedia, resolveFeedMediaUrl } from './feed-media-signing.js';
 import { toChronologicalMessengerMessages, toMessengerMessageView } from './messenger-history.js';
+import { sortProfileReposts } from './profile-reposts.js';
 
 const config = window.FACEHUB_CONFIG || {};
 if (!config.supabaseUrl || !config.supabasePublishableKey) {
@@ -2795,6 +2796,51 @@ export async function recordProfileView(profileId) {
   const { error } = await supabase.rpc('record_profile_view', { target_profile_id: targetId });
   if (error) throw error;
 }
+
+export async function loadFriendProfileReposts(targetUserId, limit = 30) {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user?.id) throw new Error('Sign in to view reposts.');
+  if (!targetUserId) throw new Error('Profile not found.');
+  const safeLimit = Math.max(1, Math.min(Number(limit) || 30, 50));
+  // Scope to the profile being viewed, not the viewer. Source-post RLS remains authoritative.
+  const [postResult, pageResult] = await Promise.all([
+    supabase.from('post_reposts')
+      .select('id, source_post_id, user_id, caption, created_at, source:posts!inner(id, author_id, body, visibility, post_media(id, storage_path, media_type, position))')
+      .eq('user_id', targetUserId).order('created_at', { ascending: false }).limit(safeLimit),
+    supabase.from('page_post_reposts')
+      .select('id, source_post_id, user_id, caption, created_at, source:page_posts!inner(id, body, media_path, media_type, page:pages!inner(id, name))')
+      .eq('user_id', targetUserId).is('target_page_id', null).order('created_at', { ascending: false }).limit(safeLimit)
+  ]);
+  if (postResult.error) throw postResult.error;
+  if (pageResult.error) throw pageResult.error;
+  const postRows = postResult.data || [], pageRows = pageResult.data || [];
+  const authorIds = [...new Set(postRows.flatMap(row => [row.source?.author_id]).filter(Boolean))];
+  const profiles = await loadOptionalProfiles(authorIds, 'Profile repost original author');
+  const mediaPaths = [
+    ...postRows.flatMap(row => (row.source?.post_media || []).map(media => media.storage_path)),
+    ...pageRows.map(row => row.source?.media_path).filter(Boolean)
+  ];
+  const mediaUrls = await signedSocialMediaBatch(mediaPaths);
+  const postCards = postRows.flatMap(row => {
+    const source = row.source;
+    if (!source) return [];
+    const first = [...(source.post_media || [])].sort((a, b) => a.position - b.position)[0];
+    const originalMedia = first ? { type: first.media_type, url: mediaUrls.get(first.storage_path) || null } : null;
+    const originalAuthor = profiles.get(source.author_id);
+    return [{ id: row.id, authorId: targetUserId, createdAt: row.created_at, text: row.caption || '', time: new Date(row.created_at).toLocaleString(), visibility: 'Repost', media: [], isOwn: false,
+      repostOf: { author: originalAuthor?.display_name || 'FaceHUB member', text: source.body || '', media: originalMedia } }];
+  });
+  const pageCards = pageRows.flatMap(row => {
+    const source = row.source;
+    if (!source) return [];
+    const originalMedia = source.media_path ? { type: source.media_type, url: mediaUrls.get(source.media_path) || null } : null;
+    return [{ id: row.id, authorId: targetUserId, createdAt: row.created_at, text: row.caption || '', time: new Date(row.created_at).toLocaleString(), visibility: 'Page repost', media: [], isOwn: false,
+      repostOf: { author: source.page?.name || 'Page', text: source.body || '', media: originalMedia } }];
+  });
+  return sortProfileReposts([...postCards, ...pageCards]).slice(0, safeLimit);
+}
+
 
 export async function getProfileViewSettings() {
   const { data: authData, error: authError } = await supabase.auth.getUser();
