@@ -166,7 +166,11 @@ export async function checkForUpdates({ force = false } = {}) {
     const result = { available, currentVersion, latestVersion: release.version,
       releaseUrl: release.releaseUrl, tag: release.tag };
     if (pendingIsCurrentOrNewer) {
-      showUpdatePanel(`FaceHUB ${installed.pendingVersionName} is already downloaded and verified. Retry installation without downloading again.`, 'Retry install', retryUpdateInstall, `pending:${installed.pendingVersionName}`);
+      const savedVersion = installed.pendingVersionName || 'update';
+      const savedMessage = installed.pendingVersionName
+        ? `FaceHUB ${installed.pendingVersionName} is already downloaded and verified. Retry installation without downloading again.`
+        : 'A previously verified FaceHUB update is still saved. Retry installation without downloading it again.';
+      showUpdatePanel(savedMessage, 'Retry install', retryUpdateInstall, `pending:${savedVersion}`);
     } else if (available) {
       window.dispatchEvent(new CustomEvent('facehub:update-available', { detail: result }));
       showUpdatePanel(`A newer version (${release.version}) is available. Download and verify it before installation.`, 'Download update', downloadUpdate, `release:${release.tag}`);
