@@ -274,10 +274,19 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                 out.getFD().sync();
                 if (copied != apk.length()) throw new IllegalStateException("Installer staging copy is incomplete.");
             }
+            int stagingSignatureFlags = Build.VERSION.SDK_INT >= 28
+                    ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+            PackageInfo installedForStaging = getContext().getPackageManager()
+                    .getPackageInfo(getContext().getPackageName(), stagingSignatureFlags);
+            PackageInfo originalForStaging = getContext().getPackageManager()
+                    .getPackageArchiveInfo(apk.getAbsolutePath(), stagingSignatureFlags);
             PackageInfo staged = getContext().getPackageManager()
-                    .getPackageArchiveInfo(stagedTemp.getAbsolutePath(), signatureFlags);
-            if (staged == null || !getContext().getPackageName().equals(staged.packageName) ||
-                    !hasSameSigningIdentity(staged, installed) || versionCode(staged) != versionCode(candidate)) {
+                    .getPackageArchiveInfo(stagedTemp.getAbsolutePath(), stagingSignatureFlags);
+            if (originalForStaging == null || staged == null ||
+                    !getContext().getPackageName().equals(staged.packageName) ||
+                    !hasSameSigningIdentity(originalForStaging, installedForStaging) ||
+                    !hasSameSigningIdentity(staged, installedForStaging) ||
+                    versionCode(staged) != versionCode(originalForStaging)) {
                 stagedTemp.delete();
                 throw new SecurityException("Installer staging copy failed APK identity verification.");
             }
