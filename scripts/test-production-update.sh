@@ -17,9 +17,9 @@ test -x "$AAPT"
 test -x "$APKSIGNER"
 
 badging() { "$AAPT" dump badging "$1"; }
-version_code() { badging "$1" | sed -nE "s/^package:.*versionCode='([0-9]+)'.*/\1/p" | head -1; }
-version_name() { badging "$1" | sed -nE "s/^package:.*versionName='([^']*)'.*/\1/p" | head -1; }
-package_name() { badging "$1" | sed -nE "s/^package: name='([^']*)'.*/\1/p" | head -1; }
+version_code() { badging "$1" | sed -nE "s/^package:.*versionCode='([0-9]+)'.*/\\1/p" | head -1; }
+version_name() { badging "$1" | sed -nE "s/^package:.*versionName='([^']*)'.*/\\1/p" | head -1; }
+package_name() { badging "$1" | sed -nE "s/^package: name='([^']*)'.*/\\1/p" | head -1; }
 cert_sha() {
   "$APKSIGNER" verify --print-certs "$1" |
     sed -n 's/.*certificate SHA-256 digest: //p' |
@@ -42,6 +42,7 @@ UPDATE_CERT="$(cert_sha "$UPDATE_APK")"
 [ "$(package_name "$BASELINE_APK")" = "$PACKAGE" ] || { echo "Baseline package mismatch." | tee -a "$RESULTS"; exit 1; }
 [ "$(package_name "$UPDATE_APK")" = "$PACKAGE" ] || { echo "Update package mismatch." | tee -a "$RESULTS"; exit 1; }
 [ "$(version_name "$BASELINE_APK")" = "1.1.0" ] || { echo "Baseline must be the official FaceHUB v1.1.0 APK." | tee -a "$RESULTS"; exit 1; }
+[ "$(version_name "$UPDATE_APK")" = "1.1.1" ] || { echo "Update APK must be FaceHUB v1.1.1." | tee -a "$RESULTS"; exit 1; }
 [ -n "$BASELINE_CODE" ] && [ -n "$UPDATE_CODE" ] || { echo "Could not read APK version codes." | tee -a "$RESULTS"; exit 1; }
 [ "$UPDATE_CODE" -gt "$BASELINE_CODE" ] || { echo "Update versionCode must be greater than baseline." | tee -a "$RESULTS"; exit 1; }
 [ -n "$BASELINE_CERT" ] && [ "$BASELINE_CERT" = "$UPDATE_CERT" ] || { echo "Production signing certificate mismatch." | tee -a "$RESULTS"; exit 1; }
@@ -60,7 +61,7 @@ BASELINE_DATA_DIR="$(adb shell dumpsys package "$PACKAGE" | sed -n 's/^[[:space:
 [ -n "$BASELINE_DATA_DIR" ] || { echo "Could not read baseline app data directory." | tee -a "$RESULTS"; exit 1; }
 
 adb install -r "$UPDATE_APK" | tee -a "$RESULTS"
-UPDATED_CODE="$(adb shell dumpsys package "$PACKAGE" | sed -nE 's/.*versionCode=([0-9]+).*/\1/p' | head -1 | tr -d '\r')"
+UPDATED_CODE="$(adb shell dumpsys package "$PACKAGE" | sed -nE 's/.*versionCode=([0-9]+).*/\\1/p' | head -1 | tr -d '\r')"
 UPDATED_DATA_DIR="$(adb shell dumpsys package "$PACKAGE" | sed -n 's/^[[:space:]]*dataDir=//p' | head -1 | tr -d '\r')"
 [ "$UPDATED_CODE" = "$UPDATE_CODE" ] || { echo "Installed versionCode does not match update APK." | tee -a "$RESULTS"; exit 1; }
 [ "$UPDATED_DATA_DIR" = "$BASELINE_DATA_DIR" ] || { echo "App data directory changed during in-place update." | tee -a "$RESULTS"; exit 1; }
@@ -70,4 +71,4 @@ adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 | tee -a "$
 sleep 15
 UPDATED_PID="$(adb shell pidof "$PACKAGE" | tr -d '\r')"
 [ -n "$UPDATED_PID" ] || { echo "Updated app did not remain running after cold start." | tee -a "$RESULTS"; exit 1; }
-echo "PASS: production-signed in-place update preserved app data and cold-started on Android 8/API 26." | tee -a "$RESULTS"
+echo "PASS: production-signed in-place update preserved app data directory and cold-started on Android 8/API 26." | tee -a "$RESULTS"
