@@ -487,11 +487,11 @@ jobs:
           if (!xml.includes('android.permission.REQUEST_INSTALL_PACKAGES')) {
             xml = xml.replace(/<manifest\b[^>]*>/, m => m + '\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />');
           }
-          if (!xml.includes('com.facehub.app.fileprovider')) {
+          if (!xml.includes('${applicationId}.updates.fileprovider')) {
             const provider = [
               '        <provider',
               '            android:name="androidx.core.content.FileProvider"',
-              '            android:authorities="${applicationId}.fileprovider"',
+              '            android:authorities="${applicationId}.updates.fileprovider"',
               '            android:exported="false"',
               '            android:grantUriPermissions="true">',
               '            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/facehub_update_file_paths" />',
