@@ -1,5 +1,6 @@
 package com.facehub.app;
 
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -331,6 +332,9 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                         }
                         Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
                         intent.setDataAndType(uri, "application/vnd.android.package-archive");
+                        // Keep the URI in ClipData as well as data: Android 7/8 package
+                        // installer implementations differ in how they propagate grants.
+                        intent.setClipData(ClipData.newRawUri("FaceHUB update APK", uri));
                         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
                         getContext().startActivity(intent);
                         JSObject result = new JSObject();
