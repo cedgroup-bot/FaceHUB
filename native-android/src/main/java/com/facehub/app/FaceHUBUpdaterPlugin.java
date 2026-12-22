@@ -101,6 +101,23 @@ public class FaceHUBUpdaterPlugin extends Plugin {
         return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
     }
 
+    private String sha256(InputStream input) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        byte[] buffer = new byte[64 * 1024];
+        int count;
+        while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+        StringBuilder result = new StringBuilder();
+        for (byte value : digest.digest()) result.append(String.format(Locale.ROOT, "%02x", value & 0xff));
+        return result.toString();
+    }
+
+    private String sha256File(File file) throws Exception {
+        try (InputStream input = new java.io.FileInputStream(file)) {
+            return sha256(input);
+        }
+    }
+
+
     @PluginMethod
     public void downloadAndVerify(PluginCall call) {
         String rawUrl = call.getString("url");
@@ -272,8 +289,24 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                 stagedTemp.delete();
                 throw new IllegalStateException("Could not finalize the private installer staging copy.");
             }
+            // Verify the provider can serve the exact URI Android's installer will read.
+            String sourceDigest = sha256File(apk);
+            String stagedDigest = sha256File(stagedApk);
+            if (!sourceDigest.equals(stagedDigest)) {
+                stagedApk.delete();
+                throw new SecurityException("Installer staging copy checksum does not match the saved verified APK.");
+            }
             Uri uri = FileProvider.getUriForFile(getContext(),
                     getContext().getPackageName() + ".updates.fileprovider", stagedApk);
+            String providerDigest;
+            try (InputStream providerStream = getContext().getContentResolver().openInputStream(uri)) {
+                if (providerStream == null) throw new IllegalStateException("Android could not open the private installer content URI.");
+                providerDigest = sha256(providerStream);
+            }
+            if (!sourceDigest.equals(providerDigest)) {
+                stagedApk.delete();
+                throw new SecurityException("FileProvider returned APK bytes that do not match the verified update.");
+            }
             Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
             intent.setDataAndType(uri, "application/vnd.android.package-archive");
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
