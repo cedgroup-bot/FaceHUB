@@ -28,7 +28,6 @@ test('Video Feed includes video media from followed Pages as well as member post
 
 test('Messenger supports cursor-based older history without changing the default latest-page call', () => {
   assert.match(backend, /export async function loadMessages\(conversationId, limit = 100, before = null\)/);
-  assert.match(backend, /export async function loadMessages\(conversationId, limit = 100, before = null\)/);
   assert.match(backend, /historyQuery\.or\([\s\S]*?created_at\.lt\.[\s\S]*?created_at\.eq\.[\s\S]*?id\.lt\./);
   assert.match(backend, /validCursorId/);
   assert.match(main, /\bloadMessages\b/);
