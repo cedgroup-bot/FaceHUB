@@ -152,10 +152,15 @@ function showCall(state) {
   byId('fh-call-overlay').classList.remove('hidden');
 }
 function hideCall() { byId('fh-call-overlay')?.classList.add('hidden'); }
-async function publish(type, payload = {}) {
-  if (!active) return;
-  const { error } = await supabase.from('call_signals').insert({ call_id: active.id, sender_id: active.userId, signal_type: type, payload });
+async function publish(type, payload = {}, expectedCallId = active?.id) {
+  // ICE/SDP callbacks can arrive after a call has ended. Never let a stale
+  // peer connection publish into a later call that reused this module state.
+  if (!active || !expectedCallId || active.id !== expectedCallId) return false;
+  const { error } = await supabase.from('call_signals').insert({
+    call_id: expectedCallId, sender_id: active.userId, signal_type: type, payload
+  });
   if (error) throw error;
+  return true;
 }
 async function handleSignal(signal) {
   if (!active || signal.sender_id === active.userId) return;
@@ -296,15 +301,29 @@ async function switchCallCamera() {
   }
 }
 async function createPeerConnection() {
+  const callId = active?.id;
+  const callType = active?.type;
+  if (!callId || !callType) throw new Error('The call is no longer active.');
   const config = await loadRtcConfiguration();
+  if (active?.id !== callId) throw new Error('The call ended before connection setup completed.');
   const pc = new RTCPeerConnection(config);
   scheduleTurnRefresh(config.expiresAt);
   active.pc = pc;
   remoteStream = new MediaStream();
   byId('fh-call-remote').srcObject = remoteStream;
-  pc.ontrack = event => { event.streams[0]?.getTracks().forEach(track => remoteStream.addTrack(track)); };
-  pc.onicecandidate = event => { if (event.candidate) publish('ice', event.candidate.toJSON()).catch(console.error); };
+  pc.ontrack = event => {
+    if (active?.id !== callId || active.pc !== pc) return;
+    event.streams[0]?.getTracks().forEach(track => remoteStream.addTrack(track));
+  };
+  pc.onicecandidate = event => {
+    if (event.candidate && active?.id === callId && active.pc === pc) {
+      publish('ice', event.candidate.toJSON(), callId).catch(error => {
+        if (active?.id === callId) console.warn('[FaceHUB] ICE signal could not be sent:', error.message || error);
+      });
+    }
+  };
   pc.onconnectionstatechange = () => {
+    if (active?.id !== callId || active.pc !== pc) return;
     if (pc.connectionState === 'connected') {
       if (connectionTimer) clearTimeout(connectionTimer);
       connectionTimer = null;
@@ -318,20 +337,26 @@ async function createPeerConnection() {
     }
   };
   try {
-    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: active.type === 'video' });
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: callType === 'video' });
   } catch (error) {
     const reason = error?.name === 'NotAllowedError' || error?.name === 'PermissionDeniedError'
-      ? 'Allow microphone' + (active.type === 'video' ? ' and camera' : '') + ' access to make this call.'
+      ? 'Allow microphone' + (callType === 'video' ? ' and camera' : '') + ' access to make this call.'
       : error?.name === 'NotFoundError'
         ? 'A required microphone or camera was not found on this device.'
-        : 'Could not start the microphone' + (active.type === 'video' ? ' or camera' : '') + '.';
+        : 'Could not start the microphone' + (callType === 'video' ? ' or camera' : '') + '.';
     throw new Error(reason);
+  }
+  if (active?.id !== callId || active.pc !== pc) {
+    localStream?.getTracks().forEach(track => track.stop());
+    localStream = null;
+    pc.close();
+    throw new Error('The call ended before media setup completed.');
   }
   byId('fh-call-local').srcObject = localStream;
   localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
   if (connectionTimer) clearTimeout(connectionTimer);
   connectionTimer = setTimeout(() => {
-    if (active && active.pc && active.pc.connectionState !== 'connected') {
+    if (active?.id === callId && active.pc === pc && pc.connectionState !== 'connected') {
       notify('Call could not connect. Check your network and TURN relay configuration, then try again.');
       finishCall('failed').catch(error => console.error('[FaceHUB] Call timeout cleanup failed:', error));
     }
