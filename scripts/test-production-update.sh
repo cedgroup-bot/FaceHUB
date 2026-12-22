@@ -19,9 +19,9 @@ test -x "$AAPT"
 test -x "$APKSIGNER"
 
 badging() { "$AAPT" dump badging "$1"; }
-version_code() { badging "$1" | sed -nE "s/^package:.*versionCode='([0-9]+)'.*/\\1/p" | head -1; }
-version_name() { badging "$1" | sed -nE "s/^package:.*versionName='([^']*)'.*/\\1/p" | head -1; }
-package_name() { badging "$1" | sed -nE "s/^package: name='([^']*)'.*/\\1/p" | head -1; }
+version_code() { badging "$1" | sed -nE "s/^package:.*versionCode='([0-9]+)'.*/\1/p" | head -1; }
+version_name() { badging "$1" | sed -nE "s/^package:.*versionName='([^']*)'.*/\1/p" | head -1; }
+package_name() { badging "$1" | sed -nE "s/^package: name='([^']*)'.*/\1/p" | head -1; }
 cert_sha() {
   "$APKSIGNER" verify --print-certs "$1" |
     sed -n 's/.*certificate SHA-256 digest: //p' |
@@ -52,27 +52,27 @@ UPDATE_CERT="$(cert_sha "$UPDATE_APK")"
 [ -n "$BASELINE_CERT" ] && [ "$BASELINE_CERT" = "$UPDATE_CERT" ] || { echo "Production signing certificate mismatch." | tee -a "$RESULTS"; exit 1; }
 
 adb wait-for-device
-API_LEVEL="$(adb shell getprop ro.build.version.sdk | tr -d '\\r')"
+API_LEVEL="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
 [ "$API_LEVEL" = "26" ] || { echo "Production update validation must run on Android 8/API 26." | tee -a "$RESULTS"; exit 1; }
 adb shell getprop sys.boot_completed | grep -q "1"
 adb install "$BASELINE_APK" | tee -a "$RESULTS"
 adb shell am force-stop "$PACKAGE"
 adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 | tee -a "$RESULTS"
 sleep 15
-BASELINE_PID="$(adb shell pidof "$PACKAGE" | tr -d '\\r')"
+BASELINE_PID="$(adb shell pidof "$PACKAGE" | tr -d '\r')"
 [ -n "$BASELINE_PID" ] || { echo "Baseline app did not remain running after cold start." | tee -a "$RESULTS"; exit 1; }
-BASELINE_DATA_DIR="$(adb shell dumpsys package "$PACKAGE" | sed -n 's/^[[:space:]]*dataDir=//p' | head -1 | tr -d '\\r')"
+BASELINE_DATA_DIR="$(adb shell dumpsys package "$PACKAGE" | sed -n 's/^[[:space:]]*dataDir=//p' | head -1 | tr -d '\r')"
 [ -n "$BASELINE_DATA_DIR" ] || { echo "Could not read baseline app data directory." | tee -a "$RESULTS"; exit 1; }
 
 adb install -r "$UPDATE_APK" | tee -a "$RESULTS"
-UPDATED_CODE="$(adb shell dumpsys package "$PACKAGE" | sed -nE 's/.*versionCode=([0-9]+).*/\\1/p' | head -1 | tr -d '\\r')"
-UPDATED_DATA_DIR="$(adb shell dumpsys package "$PACKAGE" | sed -n 's/^[[:space:]]*dataDir=//p' | head -1 | tr -d '\\r')"
+UPDATED_CODE="$(adb shell dumpsys package "$PACKAGE" | sed -nE 's/.*versionCode=([0-9]+).*/\1/p' | head -1 | tr -d '\r')"
+UPDATED_DATA_DIR="$(adb shell dumpsys package "$PACKAGE" | sed -n 's/^[[:space:]]*dataDir=//p' | head -1 | tr -d '\r')"
 [ "$UPDATED_CODE" = "$UPDATE_CODE" ] || { echo "Installed versionCode does not match update APK." | tee -a "$RESULTS"; exit 1; }
 [ "$UPDATED_DATA_DIR" = "$BASELINE_DATA_DIR" ] || { echo "App data directory changed during in-place update." | tee -a "$RESULTS"; exit 1; }
 
 adb shell am force-stop "$PACKAGE"
 adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 | tee -a "$RESULTS"
 sleep 15
-UPDATED_PID="$(adb shell pidof "$PACKAGE" | tr -d '\\r')"
+UPDATED_PID="$(adb shell pidof "$PACKAGE" | tr -d '\r')"
 [ -n "$UPDATED_PID" ] || { echo "Updated app did not remain running after cold start." | tee -a "$RESULTS"; exit 1; }
 echo "PASS: production-signed in-place update preserved app data directory and cold-started on Android 8/API 26." | tee -a "$RESULTS"
