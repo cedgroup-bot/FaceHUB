@@ -139,7 +139,10 @@ function ensureCallUi() {
 }
 function showCall(state) {
   ensureCallUi();
-  byId('fh-call-state').textContent = state;
+  const peerName = String(active?.peerName || '').trim();
+  byId('fh-call-state').textContent = peerName
+    ? (state === 'Calling…' ? `Calling ${peerName}…` : state === 'Joining…' ? `Joining ${peerName}…` : `${state} · ${peerName}`)
+    : state;
   const videoMode = active?.type === 'video';
   byId('fh-call-remote').classList.toggle('hidden', !videoMode);
   byId('fh-call-local').classList.toggle('hidden', !videoMode);
@@ -361,6 +364,7 @@ export async function startCall(conversationId, calleeId, type = 'audio') {
   }).select().single();
   if (callError) throw callError;
   active = { id: call.id, userId: user.id, role: 'caller', type };
+  active.peerName = await resolveUserDisplayName(calleeId, conversationId);
   await startCallTone('outgoing');
   try {
     showCall('Calling…');
@@ -388,6 +392,7 @@ export async function answerCall(callId, type) {
   if (updateError) throw updateError;
   if (!accepted) throw new Error('This call was already answered, cancelled, or expired.');
   active = { id: call.id, userId: user.id, role: 'callee', type: call.call_type };
+  active.peerName = await resolveUserDisplayName(call.caller_id, call.conversation_id);
   try {
     showCall('Joining…');
     await createPeerConnection();
@@ -458,6 +463,31 @@ function requestIncomingCallAnswer(callId, caller, type) {
   });
 }
 
+async function resolveUserDisplayName(userId, conversationId) {
+  // Resolve the caller's current profile directly instead of relying only on
+  // the inbox cache, which may be stale or not loaded when a call arrives.
+  let profile = null;
+  try {
+    const { data, error } = await supabase.from('profiles')
+      .select('display_name, username')
+      .eq('id', userId)
+      .maybeSingle();
+    if (!error) profile = data;
+  } catch (error) {
+    console.warn('[FaceHUB] Could not resolve call participant profile:', error?.message || error);
+  }
+  const profileName = String(profile?.display_name || '').trim();
+  if (profileName) return profileName;
+  const username = String(profile?.username || '').trim();
+  if (username) return username;
+
+  // Cached conversation identity is a fallback for temporary profile-read failures.
+  const chat = (window.FaceHUB?.state?.chats || [])
+    .find(item => item.id === conversationId);
+  const cachedName = String(chat?.name || chat?.members?.find(member => member.id === userId)?.display_name || '').trim();
+  return cachedName || 'Unknown caller';
+}
+
 async function handleIncomingCall(call, uid) {
   if (!uid || call.callee_id !== uid || call.status !== 'ringing' || handledIncomingCalls.has(call.id)) return;
   handledIncomingCalls.add(call.id);
@@ -468,7 +498,7 @@ async function handleIncomingCall(call, uid) {
     if (error) console.error('[FaceHUB] Could not decline busy incoming call:', error);
     return;
   }
-  const caller = (window.FaceHUB?.state?.chats || []).find(chat => chat.id === call.conversation_id)?.name || 'FaceHUB member';
+  const caller = await resolveUserDisplayName(call.caller_id, call.conversation_id);
   const prompt = requestIncomingCallAnswer(call.id, caller, call.call_type);
   // A custom, non-blocking prompt lets the WebView keep playing the ringtone
   // and receiving call-state updates while the user decides.
