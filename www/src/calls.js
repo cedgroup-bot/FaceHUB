@@ -336,8 +336,9 @@ async function createPeerConnection() {
       showCall('Connecting…');
     }
   };
+  let stream;
   try {
-    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: callType === 'video' });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: callType === 'video' });
   } catch (error) {
     const reason = error?.name === 'NotAllowedError' || error?.name === 'PermissionDeniedError'
       ? 'Allow microphone' + (callType === 'video' ? ' and camera' : '') + ' access to make this call.'
@@ -346,14 +347,16 @@ async function createPeerConnection() {
         : 'Could not start the microphone' + (callType === 'video' ? ' or camera' : '') + '.';
     throw new Error(reason);
   }
+  // Keep the acquired stream local until this exact call/peer connection is
+  // still active. A late getUserMedia result must never overwrite a newer call.
   if (active?.id !== callId || active.pc !== pc) {
-    localStream?.getTracks().forEach(track => track.stop());
-    localStream = null;
+    stream.getTracks().forEach(track => track.stop());
     pc.close();
     throw new Error('The call ended before media setup completed.');
   }
-  byId('fh-call-local').srcObject = localStream;
-  localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+  localStream = stream;
+  byId('fh-call-local').srcObject = stream;
+  stream.getTracks().forEach(track => pc.addTrack(track, stream));
   if (connectionTimer) clearTimeout(connectionTimer);
   connectionTimer = setTimeout(() => {
     if (active?.id === callId && active.pc === pc && pc.connectionState !== 'connected') {
