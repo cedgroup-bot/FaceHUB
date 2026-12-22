@@ -103,8 +103,8 @@ jobs:
               '                <action android:name="' + action + '" />',
               '                <category android:name="android.intent.category.DEFAULT" />',
               '            </intent-filter>'
-            ].join('\\n');
-            xml = xml.replace(activity[0], activity[0].replace('</activity>', filter + '\\n        </activity>'));
+            ].join('\n');
+            xml = xml.replace(activity[0], activity[0].replace('</activity>', filter + '\n        </activity>'));
             fs.writeFileSync(file, xml);
           }
           if (!xml.includes(action)) throw new Error('Update notification action was not registered.');
