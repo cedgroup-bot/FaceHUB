@@ -142,6 +142,14 @@ public class FaceHUBUpdaterPlugin extends Plugin {
 
     @PluginMethod
     public void downloadAndVerify(PluginCall call) {
+        // Capture application-scoped state before background work. The Activity can
+        // be recreated while a large APK is downloading; filesystem and PackageManager
+        // access must not depend on a live Plugin Activity.
+        final Context appContext = getContext() == null ? null : getContext().getApplicationContext();
+        if (appContext == null) {
+            call.reject("FaceHUB is not attached. Reopen the app and retry the update download.");
+            return;
+        }
         String rawUrl = call.getString("url");
         String expected = call.getString("sha256");
         if (rawUrl == null || expected == null || !expected.matches("(?i)[a-f0-9]{64}")) {
@@ -149,8 +157,8 @@ public class FaceHUBUpdaterPlugin extends Plugin {
             return;
         }
         IO.execute(() -> {
-            File temp = new File(getContext().getFilesDir(), APK_NAME + ".part");
-            File target = savedApk();
+            File temp = new File(appContext.getFilesDir(), APK_NAME + ".part");
+            File target = savedApk(appContext);
             HttpURLConnection connection = null;
             try {
                 URL url = new URL(rawUrl);
@@ -200,13 +208,13 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                 }
                 if (total == 0) throw new IllegalStateException("Downloaded APK is empty.");
                 int signatureFlags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
-                PackageInfo candidate = getContext().getPackageManager()
+                PackageInfo candidate = appContext.getPackageManager()
                         .getPackageArchiveInfo(temp.getAbsolutePath(), signatureFlags);
-                if (candidate == null || !getContext().getPackageName().equals(candidate.packageName)) {
+                if (candidate == null || !appContext.getPackageName().equals(candidate.packageName)) {
                     throw new SecurityException("Downloaded file is not a FaceHUB APK.");
                 }
-                PackageInfo installed = getContext().getPackageManager()
-                        .getPackageInfo(getContext().getPackageName(), signatureFlags);
+                PackageInfo installed = appContext.getPackageManager()
+                        .getPackageInfo(appContext.getPackageName(), signatureFlags);
                 if (!hasSameSigningIdentity(candidate, installed)) {
                     throw new SecurityException("Downloaded APK is not signed with the installed FaceHUB production certificate.");
                 }
@@ -399,7 +407,11 @@ public class FaceHUBUpdaterPlugin extends Plugin {
     }
 
     private File savedApk() {
-        File dir = new File(getContext().getFilesDir(), "updates");
+        return savedApk(getContext());
+    }
+
+    private File savedApk(Context context) {
+        File dir = new File(context.getFilesDir(), "updates");
         if (!dir.exists()) dir.mkdirs();
         return new File(dir, APK_NAME);
     }
