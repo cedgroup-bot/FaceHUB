@@ -15,6 +15,7 @@ test('extracts a bounded JPEG frame and revokes its object URL', async () => {
 });
 test('Feed and Reels preserve persisted posters', async () => {
  const html=await readFile(new URL('../www/index.html',import.meta.url),'utf8');
+ const backend=await readFile(new URL('../www/src/backend.js',import.meta.url),'utf8');
  assert.match(html,/function captureFaceHubVideoThumbnail\(player\)[\s\S]*?if \(!player \|\| player\.dataset\.thumbnailAttempted === 'true' \|\| player\.poster\) return;/);
  assert.match(html,/media\.thumbnailUrl \? `poster="\$\{esc\(media\.thumbnailUrl\)\}"/);
  assert.match(html,/v\.thumbnailUrl \? `poster="\$\{esc\(v\.thumbnailUrl\)\}"/);
