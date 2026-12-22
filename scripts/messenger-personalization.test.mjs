@@ -55,3 +55,15 @@ test('stale WebRTC callbacks cannot publish signals into a later call', () => {
   assert.match(calls, /if \(active\?\.id !== callId \|\| active\.pc !== pc\) return;/,
     'late peer-connection state events must not mutate a different call');
 });
+
+test('late getUserMedia results cannot overwrite a newer call stream', () => {
+  assert.match(calls, /let stream;[\\s\\S]*?stream = await navigator\\.mediaDevices\\.getUserMedia/);
+  assert.match(calls, /if \(active\?\.id !== callId \|\| active\.pc !== pc\) \{[\\s\\S]*?stream\.getTracks\(\)\.forEach\(track => track\.stop\(\)\)/);
+  assert.match(calls, /localStream = stream;/);
+  assert.doesNotMatch(calls, /localStream = await navigator\.mediaDevices\.getUserMedia/);
+});
+
+test('local chat notices do not rebuild unchanged DOM on every render', () => {
+  assert.match(source, /if\(current===key\)return;/);
+  assert.match(source, /data-fh-notice-id/);
+});
