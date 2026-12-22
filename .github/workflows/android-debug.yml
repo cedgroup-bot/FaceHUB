@@ -461,6 +461,9 @@ jobs:
           cat > "$RES/xml/facehub_update_file_paths.xml" <<'XML'
           <paths xmlns:android="http://schemas.android.com/apk/res/android">
               <files-path name="facehub_updates" path="updates/" />
+              <!-- Keep a canonical app-private root as a fallback for OEM path aliases. -->
+              <files-path name="facehub_private_files" path="." />
+              <cache-path name="facehub_update_cache" path="facehub-update/" />
           </paths>
           XML
           APP_GRADLE="android/app/build.gradle"
