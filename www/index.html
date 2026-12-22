@@ -2083,6 +2083,7 @@
     const pendingMessengerOpens = new Set();
     let pendingChatMedia = null;
     let pendingChatFile = null;
+    let sendingChatMessage = false;
 
     function renderMessengerPeople() {
       const strip = document.getElementById('messenger-people-strip');
@@ -2171,7 +2172,7 @@
               </div>
               <div class="flex items-center gap-2"><p class="text-xs text-gray-500 dark:text-gray-400 truncate flex-1">${esc(preview)}</p>${c.unread > 0 ? `<span class="min-w-5 h-5 px-1 rounded-full bg-fh-blue text-white text-[10px] font-bold flex items-center justify-center">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</div>
             </div>
-            ${c.unread ? `<span class="min-w-[18px] h-[18px] px-1 rounded-full bg-fh-blue text-white text-[10px] font-bold flex items-center justify-center">${c.unread}</span>` : ''}
+
           </div>`;
       }).join('');
     }
@@ -2216,12 +2217,21 @@
       };
 
       try {
-        const [messages, calls] = await Promise.all([
+        // Message history is the core Messenger surface. Call history is an
+        // optional enhancement and must never prevent a conversation opening
+        // when its table, policy, or migration is temporarily unavailable.
+        const [messagesResult, callsResult] = await Promise.allSettled([
           window.FaceHUB.api.loadMessages(id),
           window.FaceHUB.api.loadCallHistory(id)
         ]);
-        applyMessages(messages);
-        applyCalls(calls);
+        if (messagesResult.status === 'rejected') throw messagesResult.reason;
+        applyMessages(messagesResult.value);
+        if (callsResult.status === 'fulfilled') {
+          applyCalls(callsResult.value);
+        } else {
+          console.warn('[FaceHUB] Call history unavailable; keeping Messenger messages visible:', callsResult.reason?.message || callsResult.reason);
+          applyCalls([]);
+        }
         if (generation !== messageOpenGeneration || activeChatId !== id) return;
         activeMessageWatch = window.FaceHUB.api.watchConversationMessages(id, applyMessages);
         activeCallWatch = window.FaceHUB.api.watchConversationCalls(id, applyCalls);
@@ -2289,7 +2299,7 @@
             <div class="px-3 pb-3 pt-1"><p class="text-xs font-bold">${esc(m.sharedItem.author || 'FaceHUB member')}</p><p class="text-xs mt-1 whitespace-pre-line">${esc(m.sharedItem.text || '')}</p><span class="text-[10px] text-fh-blue mt-2 inline-block">View in Feed <i class="fa-solid fa-arrow-up-right-from-square ml-1"></i></span></div>
           </button>` : '';
         return `
-          <div class="flex ${isMe ? 'justify-end' : 'justify-start'} group">
+          <div data-message-id="${esc(m.id)}" class="flex ${isMe ? 'justify-end' : 'justify-start'} group">
             <div class="max-w-[78%] rounded-2xl px-3 py-2 text-xs shadow-sm ${isMe ? 'bg-fh-blue text-white rounded-br-md' : 'bg-white dark:bg-fh-darkCard rounded-bl-md'}">
               ${mediaHtml}
               ${sharedHtml}
@@ -2301,6 +2311,7 @@
             </div>
           </div>`;
       }).join('');
+      window.FaceHUBChatPersonalization?.afterRender(chat, timeline);
       box.scrollTop = box.scrollHeight;
     }
 
@@ -2365,19 +2376,53 @@
     }
 
     async function sendChatMessage() {
-      const chat = state.chats.find(c => c.id === activeChatId);
+      // Snapshot destination and payload before awaiting network work.
+      // This prevents switching chats mid-upload from clearing another chat's draft.
+      if (sendingChatMessage) return;
+      const conversationId = activeChatId;
+      const chat = state.chats.find(c => c.id === conversationId);
       const inp = document.getElementById('chat-text-input');
+      if (!chat || !inp) return;
       const text = inp.value.trim();
-      if (!chat || (!text && !pendingChatFile)) return;
+      const file = pendingChatFile;
+      if (!text && !file) return;
+      sendingChatMessage = true;
+      const sendButton = inp.parentElement?.querySelector('button[onclick="sendChatMessage()"]');
+      if (sendButton) sendButton.disabled = true;
       try {
-        await window.FaceHUB.api.sendMessage(activeChatId, text, pendingChatFile);
-        inp.value = '';
-        clearChatMedia();
-        await openChatThread(activeChatId);
-        await faceHubLoadConversations();
-      } catch (error) { showToast(error.message || 'Could not send message'); }
+        await window.FaceHUB.api.sendMessage(conversationId, text, file);
+        // Clear only the exact draft that was sent, and only in its own chat.
+        if (activeChatId === conversationId && inp.value.trim() === text && pendingChatFile === file) {
+          inp.value = '';
+          clearChatMedia();
+        }
+        // Refresh by captured conversation ID, never by a possibly changed activeChatId.
+        const messagesResult = await Promise.allSettled([
+          window.FaceHUB.api.loadMessages(conversationId),
+          faceHubLoadConversations()
+        ]);
+        if (messagesResult[0].status === 'fulfilled') {
+          const targetChat = state.chats.find(c => c.id === conversationId);
+          if (targetChat) {
+            targetChat.messages = messagesResult[0].value.map(message => ({
+              id: message.id, from: message.from, text: message.body, created_at: message.created_at,
+              sharedItem: message.sharedItem || null,
+              time: new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              media: message.media_path ? { type: message.media_type || 'image', url: message.mediaUrl || '', storagePath: message.media_path } : null
+            }));
+            if (activeChatId === conversationId) renderChatMessages();
+            renderChatsList();
+          }
+        } else {
+          console.warn('[FaceHUB] Message sent, but conversation refresh is pending:', messagesResult[0].reason?.message || messagesResult[0].reason);
+        }
+      } catch (error) {
+        showToast(error.message || 'Could not send message');
+      } finally {
+        sendingChatMessage = false;
+        if (sendButton?.isConnected) sendButton.disabled = false;
+      }
     }
-
     async function deleteChatMessage(msgId) {
       const chat = state.chats.find(c => c.id === activeChatId);
       if (!chat) return;
@@ -4516,6 +4561,7 @@
   <script src="./friends-system.js"></script>
   <script src="./friends-search.js"></script>
   <script src="./channel-enhanced.js"></script>
+  <script src="./messenger-personalization.js"></script>
   <script type="module" src="./assets/facehub-app.js" onerror="(function(){var e=document.getElementById('login-error');if(e){e.textContent='FaceHUB could not load its app services. Check your connection, then restart the app.';e.classList.remove('hidden');}var l=document.getElementById('login-screen');if(l)l.classList.remove('hidden');})()"></script>
   <script>
     (function(){
