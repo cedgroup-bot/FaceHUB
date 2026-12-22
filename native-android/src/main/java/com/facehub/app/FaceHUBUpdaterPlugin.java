@@ -370,8 +370,10 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                                 !appContext.getPackageManager().canRequestPackageInstalls()) {
                             Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                     Uri.parse("package:" + appContext.getPackageName()));
-                            settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                            appContext.startActivity(settings);
+                            // Launch settings from the same live Activity that initiated
+                            // the update. This keeps Android's permission round-trip tied
+                            // to FaceHUB's foreground task on API 26+.
+                            activity.startActivity(settings);
                             JSObject permission = new JSObject();
                             permission.put("permissionRequired", true);
                             call.resolve(permission);
@@ -382,8 +384,11 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                         // Keep the URI in ClipData as well as data: Android 7/8 package
                         // installer implementations differ in how they propagate grants.
                         intent.setClipData(ClipData.newRawUri("FaceHUB update APK", uri));
-                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                        appContext.startActivity(intent);
+                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        // Use the captured foreground Activity rather than starting the
+                        // installer from an application-context NEW_TASK. Android 8's
+                        // package installer then receives the URI grant in the caller task.
+                        activity.startActivity(intent);
                         JSObject result = new JSObject();
                         result.put("installerLaunched", true);
                         call.resolve(result);
