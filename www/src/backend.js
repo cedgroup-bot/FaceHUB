@@ -1313,12 +1313,25 @@ export async function loadMessages(conversationId, limit = 100, before = null) {
   // Fetch the newest page first so long-running conversations do not appear
   // empty merely because their oldest 100 messages were loaded. Reverse the
   // selected page for chronological bubble rendering.
-  const validBefore = before && Number.isFinite(Date.parse(before)) ? new Date(before).toISOString() : null;
+  // Use a composite (created_at, id) cursor. Timestamp-only pagination can
+  // skip messages when multiple rows share the same timestamp at a page edge.
+  const cursorTime = before && typeof before === 'object' ? before.created_at : null;
+  const cursorId = before && typeof before === 'object' ? before.id : null;
+  const validBefore = cursorTime && Number.isFinite(Date.parse(cursorTime))
+    ? new Date(cursorTime).toISOString() : null;
+  const validCursorId = typeof cursorId === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cursorId);
   let historyQuery = supabase.from('messages')
     .select('id, conversation_id, sender_id, body, media_path, media_type, shared_item, created_at')
     .eq('conversation_id', conversationId);
-  if (before && !validBefore) throw new Error('The message history cursor is invalid.');
-  if (validBefore) historyQuery = historyQuery.lt('created_at', validBefore);
+  if (before && (!validBefore || !validCursorId)) {
+    throw new Error('The message history cursor is invalid.');
+  }
+  if (validBefore && validCursorId) {
+    historyQuery = historyQuery.or(
+      'created_at.lt.' + validBefore + ',and(created_at.eq.' + validBefore + ',id.lt.' + validCursorId + ')'
+    );
+  }
   const { data: newestMessages, error } = await historyQuery
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
