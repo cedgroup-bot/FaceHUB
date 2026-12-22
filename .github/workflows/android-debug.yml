@@ -540,11 +540,11 @@ jobs:
             exit 1
           fi
           echo "APK identity, SDK levels, signing certificate, and DUMP permission audit passed."
-      # Production signing is deliberately opt-in: ordinary push/PR builds remain debug-only.
-      # A manual dispatch can create a release only when all signing secrets are configured.
+      # Production signing runs on trusted main pushes and manual dispatches; pull requests remain debug-only.
+      # Every main build can therefore produce the signed artifact required by the official publish gate.
       - name: Check production signing configuration
         id: release_signing
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
         shell: bash
         env:
           FACEHUB_KEYSTORE_BASE64: ${{ secrets.FACEHUB_KEYSTORE_BASE64 }}
