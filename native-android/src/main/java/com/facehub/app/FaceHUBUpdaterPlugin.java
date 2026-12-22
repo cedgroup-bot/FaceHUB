@@ -46,9 +46,18 @@ public class FaceHUBUpdaterPlugin extends Plugin {
             boolean downloaded = pending != null &&
                     getContext().getPackageName().equals(pending.packageName) &&
                     versionCode(pending) > installedCode;
-            // After a successful in-place update, the retained APK is no longer newer.
-            // Remove it so resume never offers an already-installed package again.
-            if (apk.exists() && !downloaded) apk.delete();
+            // Never delete a saved update merely because package parsing failed.
+            // A transient PackageManager/read failure must not destroy the user's
+            // verified download or break "Retry install without downloading again".
+            // Delete only when PackageManager positively identifies this as a FaceHUB
+            // APK and confirms its version is already installed or older.
+            boolean conclusivelyInstalledOrOlder = pending != null &&
+                    getContext().getPackageName().equals(pending.packageName) &&
+                    versionCode(pending) <= installedCode;
+            if (apk.isFile() && conclusivelyInstalledOrOlder) {
+                // Successful in-place update: the retained APK is no longer needed.
+                apk.delete();
+            }
             JSObject out = new JSObject();
             out.put("downloaded", downloaded);
             out.put("size", downloaded ? apk.length() : 0);
