@@ -6,6 +6,7 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -138,17 +139,24 @@ public class AdMobBannerPlugin extends Plugin {
 
     private boolean ensureNativeContainer() {
         // Native Feed ads must work independently of whether the banner is shown.
-        // Refresh the WebView reference on every placement because banner cleanup
-        // and Activity recreation can invalidate the previous reference.
-        webView = getBridge() == null ? null : getBridge().getWebView();
+        // Refresh both the WebView and the Activity content root: an Activity
+        // recreation can leave a previously created container attached to the old root.
+        Activity activity = getActivity();
+        if (activity == null || activity.isFinishing() || getBridge() == null) return false;
+        webView = getBridge().getWebView();
         if (webView == null) return false;
-        if (nativeAdContainer != null) return true;
-        View content = getActivity().findViewById(android.R.id.content);
+        View content = activity.findViewById(android.R.id.content);
         if (!(content instanceof FrameLayout)) return false;
         FrameLayout root = (FrameLayout) content;
-        nativeAdContainer = new FrameLayout(getActivity());
-        nativeAdContainer.setBackgroundColor(Color.WHITE);
-        nativeAdContainer.setVisibility(View.INVISIBLE);
+        if (nativeAdContainer == null) {
+            nativeAdContainer = new FrameLayout(activity);
+            nativeAdContainer.setBackgroundColor(Color.WHITE);
+            nativeAdContainer.setVisibility(View.INVISIBLE);
+        }
+        if (nativeAdContainer.getParent() == root) return true;
+        if (nativeAdContainer.getParent() instanceof ViewGroup) {
+            ((ViewGroup) nativeAdContainer.getParent()).removeView(nativeAdContainer);
+        }
         root.addView(nativeAdContainer, new FrameLayout.LayoutParams(1, 1));
         return true;
     }
