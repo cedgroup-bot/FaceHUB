@@ -419,9 +419,9 @@ jobs:
           # Firebase runtime services are not exercised by this startup smoke test.
           target: default
           arch: x86_64
-          profile: Nexus 5
-          emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          profile: pixel_2
+          emulator-boot-timeout: 1200
+          emulator-options: -no-window -no-audio -no-boot-anim
           disable-animations: true
           script: bash "$GITHUB_WORKSPACE/.github/scripts/android-api24-smoke.sh"
 
@@ -433,9 +433,9 @@ jobs:
           api-level: 25
           target: default
           arch: x86_64
-          profile: Nexus 5
-          emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          profile: pixel_2
+          emulator-boot-timeout: 1200
+          emulator-options: -no-window -no-audio -no-boot-anim
           disable-animations: true
           script: bash "$GITHUB_WORKSPACE/.github/scripts/android-api24-smoke.sh"
 
