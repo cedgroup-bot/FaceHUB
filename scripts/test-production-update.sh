@@ -17,9 +17,9 @@ test -x "$AAPT"
 test -x "$APKSIGNER"
 
 badging() { "$AAPT" dump badging "$1"; }
-version_code() { badging "$1" | sed -nE "s/^package:.*versionCode='([0-9]+)'.*/\\1/p" | head -1; }
-version_name() { badging "$1" | sed -nE "s/^package:.*versionName='([^']*)'.*/\\1/p" | head -1; }
-package_name() { badging "$1" | sed -nE "s/^package: name='([^']*)'.*/\\1/p" | head -1; }
+version_code() { badging "$1" | sed -nE "s/^package:.*versionCode='([0-9]+)'.*/\1/p" | head -1; }
+version_name() { badging "$1" | sed -nE "s/^package:.*versionName='([^']*)'.*/\1/p" | head -1; }
+package_name() { badging "$1" | sed -nE "s/^package: name='([^']*)'.*/\1/p" | head -1; }
 cert_sha() {
   "$APKSIGNER" verify --print-certs "$1" |
     sed -n 's/.*certificate SHA-256 digest: //p' |
@@ -61,7 +61,7 @@ BASELINE_DATA_DIR="$(adb shell dumpsys package "$PACKAGE" | sed -n 's/^[[:space:
 [ -n "$BASELINE_DATA_DIR" ] || { echo "Could not read baseline app data directory." | tee -a "$RESULTS"; exit 1; }
 
 adb install -r "$UPDATE_APK" | tee -a "$RESULTS"
-UPDATED_CODE="$(adb shell dumpsys package "$PACKAGE" | sed -nE 's/.*versionCode=([0-9]+).*/\\1/p' | head -1 | tr -d '\r')"
+UPDATED_CODE="$(adb shell dumpsys package "$PACKAGE" | sed -nE 's/.*versionCode=([0-9]+).*/\1/p' | head -1 | tr -d '\r')"
 UPDATED_DATA_DIR="$(adb shell dumpsys package "$PACKAGE" | sed -n 's/^[[:space:]]*dataDir=//p' | head -1 | tr -d '\r')"
 [ "$UPDATED_CODE" = "$UPDATE_CODE" ] || { echo "Installed versionCode does not match update APK." | tee -a "$RESULTS"; exit 1; }
 [ "$UPDATED_DATA_DIR" = "$BASELINE_DATA_DIR" ] || { echo "App data directory changed during in-place update." | tee -a "$RESULTS"; exit 1; }
