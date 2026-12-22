@@ -1,6 +1,8 @@
 package com.facehub.app;
 
+import android.app.Activity;
 import android.content.ClipData;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -224,6 +226,14 @@ public class FaceHUBUpdaterPlugin extends Plugin {
 
     @PluginMethod
     public void install(PluginCall call) {
+        // Capture lifecycle-bound objects before dispatching background work. Capacitor may
+        // detach the plugin while the APK is being hashed or staged.
+        final Activity activity = getActivity();
+        final Context appContext = appContext;
+        if (activity == null || appContext == null) {
+            call.reject("FaceHUB is not attached to an active screen. Reopen the app and retry installation.");
+            return;
+        }
         // All APK disk I/O, package parsing and hashing must stay off Android's UI thread.
         IO.execute(() -> {
             File apk = savedApk();
@@ -234,11 +244,11 @@ public class FaceHUBUpdaterPlugin extends Plugin {
             try {
                 int signatureFlags = Build.VERSION.SDK_INT >= 28
                         ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
-                PackageInfo candidate = getContext().getPackageManager()
+                PackageInfo candidate = appContext.getPackageManager()
                         .getPackageArchiveInfo(apk.getAbsolutePath(), signatureFlags);
-                PackageInfo installed = getContext().getPackageManager()
-                        .getPackageInfo(getContext().getPackageName(), signatureFlags);
-                if (candidate == null || !getContext().getPackageName().equals(candidate.packageName) ||
+                PackageInfo installed = appContext.getPackageManager()
+                        .getPackageInfo(appContext.getPackageName(), signatureFlags);
+                if (candidate == null || !appContext.getPackageName().equals(candidate.packageName) ||
                         !hasSameSigningIdentity(candidate, installed) ||
                         versionCode(candidate) <= versionCode(installed)) {
                     call.reject("The saved APK is not a newer FaceHUB update.");
@@ -246,7 +256,7 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                 }
 
                 // Preserve the verified source in files/updates for retry after cancellation/failure.
-                File stagingDir = new File(getContext().getCacheDir(), "facehub-update");
+                File stagingDir = new File(appContext.getCacheDir(), "facehub-update");
                 if (!stagingDir.exists() && !stagingDir.mkdirs()) {
                     throw new IllegalStateException("Could not create the private installer staging directory.");
                 }
@@ -273,14 +283,14 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                     }
                 }
 
-                PackageInfo installedForStaging = getContext().getPackageManager()
-                        .getPackageInfo(getContext().getPackageName(), signatureFlags);
-                PackageInfo originalForStaging = getContext().getPackageManager()
+                PackageInfo installedForStaging = appContext.getPackageManager()
+                        .getPackageInfo(appContext.getPackageName(), signatureFlags);
+                PackageInfo originalForStaging = appContext.getPackageManager()
                         .getPackageArchiveInfo(apk.getAbsolutePath(), signatureFlags);
-                PackageInfo staged = getContext().getPackageManager()
+                PackageInfo staged = appContext.getPackageManager()
                         .getPackageArchiveInfo(stagedTemp.getAbsolutePath(), signatureFlags);
                 if (originalForStaging == null || staged == null ||
-                        !getContext().getPackageName().equals(staged.packageName) ||
+                        !appContext.getPackageName().equals(staged.packageName) ||
                         !hasSameSigningIdentity(originalForStaging, installedForStaging) ||
                         !hasSameSigningIdentity(staged, installedForStaging) ||
                         versionCode(staged) != versionCode(originalForStaging)) {
@@ -302,10 +312,10 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                     stagedApk.delete();
                     throw new SecurityException("Installer staging copy checksum does not match the saved verified APK.");
                 }
-                Uri uri = FileProvider.getUriForFile(getContext(),
-                        getContext().getPackageName() + ".updates.fileprovider", stagedApk);
+                Uri uri = FileProvider.getUriForFile(appContext,
+                        appContext.getPackageName() + ".updates.fileprovider", stagedApk);
                 String providerDigest;
-                try (InputStream providerStream = getContext().getContentResolver().openInputStream(uri)) {
+                try (InputStream providerStream = appContext.getContentResolver().openInputStream(uri)) {
                     if (providerStream == null) {
                         throw new IllegalStateException("Android could not open the private installer content URI.");
                     }
@@ -317,14 +327,19 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                 }
 
                 // Only UI/navigation work is posted back to the Android main thread.
-                getActivity().runOnUiThread(() -> {
+                activity.runOnUiThread(() -> {
+                    // Do not launch Android's installer from a stale/destroyed Activity.
+                    if (activity.isFinishing() || (Build.VERSION.SDK_INT >= 17 && activity.isDestroyed())) {
+                        call.reject("FaceHUB closed before the installer could open. Your verified APK is saved; tap Retry install.");
+                        return;
+                    }
                     try {
                         if (Build.VERSION.SDK_INT >= 26 &&
-                                !getContext().getPackageManager().canRequestPackageInstalls()) {
+                                !appContext.getPackageManager().canRequestPackageInstalls()) {
                             Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                    Uri.parse("package:" + getContext().getPackageName()));
+                                    Uri.parse("package:" + appContext.getPackageName()));
                             settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                            getContext().startActivity(settings);
+                            appContext.startActivity(settings);
                             JSObject permission = new JSObject();
                             permission.put("permissionRequired", true);
                             call.resolve(permission);
@@ -336,7 +351,7 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                         // installer implementations differ in how they propagate grants.
                         intent.setClipData(ClipData.newRawUri("FaceHUB update APK", uri));
                         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                        getContext().startActivity(intent);
+                        appContext.startActivity(intent);
                         JSObject result = new JSObject();
                         result.put("installerLaunched", true);
                         call.resolve(result);
