@@ -654,6 +654,7 @@ jobs:
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "sdkVersion:'24'"
           echo "Verified production APK package and pinned signing certificate SHA-256: $ACTUAL"
       - name: Download latest published production APK for update test
+        id: production_baseline
         if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -663,8 +664,10 @@ jobs:
           gh release download v1.1.2 --pattern 'FaceHUB-v1.1.2-release.apk' --dir "${{ runner.temp }}/facehub-baseline"
           test -s "${{ runner.temp }}/facehub-baseline/FaceHUB-v1.1.2-release.apk"
           mv "${{ runner.temp }}/facehub-baseline/FaceHUB-v1.1.2-release.apk" "${{ runner.temp }}/facehub-baseline/app-release.apk"
+          test -s "${{ runner.temp }}/facehub-baseline/app-release.apk"
+          echo "available=true" >> "$GITHUB_OUTPUT"
       - name: Install previous release and update in place on Android 8 (API 26)
-        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request') && steps.release_signing.outputs.available == 'true'
+        if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true' && steps.production_baseline.outputs.available == 'true'
         uses: reactivecircus/android-emulator-runner@v2
         env:
           # Enable software TCG acceleration on hosted Android emulator runners.
