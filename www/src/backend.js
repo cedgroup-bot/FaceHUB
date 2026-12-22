@@ -915,11 +915,15 @@ export async function loadStoryEngagement(storyId) {
     ...(replies.data || []).map(row => row.user_id),
     ...(views.data || []).map(row => row.viewer_id)
   ])];
-  const byId = await loadOptionalProfiles(ids, 'Story engagement');
+  const byId = await loadOptionalProfiles(ids, 'Story engagement', 'id, display_name, username, avatar_url');
+  const personName = id => {
+    const profile = byId.get(id);
+    return profile?.display_name?.trim() || profile?.username?.trim() || 'Unknown user';
+  };
   return {
-    reactions: (reactions.data || []).map(row => ({ ...row, name: byId.get(row.user_id)?.display_name || 'FaceHUB member' })),
-    replies: (replies.data || []).map(row => ({ ...row, name: byId.get(row.user_id)?.display_name || 'FaceHUB member' })),
-    views: (views.data || []).map(row => ({ ...row, name: byId.get(row.viewer_id)?.display_name || 'FaceHUB member' }))
+    reactions: (reactions.data || []).map(row => ({ ...row, name: personName(row.user_id) })),
+    replies: (replies.data || []).map(row => ({ ...row, name: personName(row.user_id) })),
+    views: (views.data || []).map(row => ({ ...row, name: personName(row.viewer_id) }))
   };
 }
 
@@ -2743,8 +2747,9 @@ export async function getFriendHubProfile(targetUserId) {
   if (!authData.user?.id) throw new Error('Sign in to view profiles.');
   if (!targetUserId) throw new Error('Profile not found.');
   if (targetUserId !== authData.user.id) {
+    // Visitor history is optional; a tracking outage must not prevent opening a profile.
     const { error: viewError } = await supabase.rpc('record_profile_view', { target_profile_id: targetUserId });
-    if (viewError) throw viewError;
+    if (viewError) console.warn('[FaceHUB] Profile visit recording skipped:', viewError.message || viewError);
   }
   const { data, error } = await supabase.from('profiles')
     .select('id, display_name, username, bio, avatar_url, cover_url, location, work, education, hometown, created_at')
@@ -2779,6 +2784,13 @@ export async function loadFriendProfilePosts(targetUserId, limit = 30) {
       commentCount: (post.comments || []).length, isOwn: post.author_id === currentUserId };
   }));
 }
+export async function recordProfileView(profileId) {
+  const targetId = String(profileId || '').trim();
+  if (!targetId) throw new Error('Profile ID is missing.');
+  const { error } = await supabase.rpc('record_profile_view', { target_profile_id: targetId });
+  if (error) throw error;
+}
+
 export async function getProfileViewSettings() {
   const { data: authData, error: authError } = await supabase.auth.getUser();
   if (authError) throw authError;
@@ -2790,21 +2802,37 @@ export async function getProfileViewSettings() {
   return data || { history_enabled: false, share_visits: false };
 }
 
+const profileViewSettingsUpdates = new Map();
+
 export async function updateProfileViewSettings(changes) {
   const { data: authData, error: authError } = await supabase.auth.getUser();
   if (authError) throw authError;
   const userId = authData.user?.id;
   if (!userId) throw new Error('Sign in to manage profile privacy.');
-  const current = await getProfileViewSettings();
-  const next = {
-    user_id: userId,
-    history_enabled: changes?.history_enabled ?? current.history_enabled,
-    share_visits: changes?.share_visits ?? current.share_visits,
-    updated_at: new Date().toISOString()
-  };
-  const { error } = await supabase.from('profile_view_settings').upsert(next, { onConflict: 'user_id' });
-  if (error) throw error;
-  return { history_enabled: next.history_enabled, share_visits: next.share_visits };
+
+  // Serialize rapid checkbox changes for this account. Without this queue,
+  // two overlapping read/modify/upsert calls can overwrite each other's flag.
+  const previous = profileViewSettingsUpdates.get(userId) || Promise.resolve();
+  const pending = previous.catch(() => {}).then(async () => {
+    const current = await getProfileViewSettings();
+    const next = {
+      user_id: userId,
+      history_enabled: changes?.history_enabled ?? current.history_enabled,
+      share_visits: changes?.share_visits ?? current.share_visits,
+      updated_at: new Date().toISOString()
+    };
+    const { error } = await supabase.from('profile_view_settings').upsert(next, { onConflict: 'user_id' });
+    if (error) throw error;
+    return { history_enabled: next.history_enabled, share_visits: next.share_visits };
+  });
+  profileViewSettingsUpdates.set(userId, pending);
+  try {
+    return await pending;
+  } finally {
+    if (profileViewSettingsUpdates.get(userId) === pending) {
+      profileViewSettingsUpdates.delete(userId);
+    }
+  }
 }
 
 export async function getProfileViewHistory() {
@@ -2814,11 +2842,11 @@ export async function getProfileViewHistory() {
   if (error) throw error;
   const ids = [...new Set((data || []).map(row => row.viewer_id))];
   if (!ids.length) return [];
-  const byId = await loadOptionalProfiles(ids, 'Profile view history');
+  const byId = await loadOptionalProfiles(ids, 'Profile view history', 'id, display_name, username, avatar_url');
   return (data || []).map(row => ({
     ...row,
     profile: byId.get(row.viewer_id) || {
-      id: row.viewer_id, display_name: 'FaceHUB member', avatar_url: ''
+      id: row.viewer_id, display_name: '', username: '', avatar_url: ''
     }
   }));
 }
