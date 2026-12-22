@@ -35,8 +35,36 @@ cert_sha() {
 }
 fail() { echo "FAIL: $*" | tee -a "$RESULTS"; exit 1; }
 installed_version() {
-  "$ADB" shell dumpsys package "$PACKAGE" |
-    sed -nE 's/.*versionName=([^[:space:]]+).*/\\1/p' | head -1 | tr -d '\r'
+  # dumpsys output differs across API levels; extract the field independently
+  # of the surrounding package-record formatting and CRLF behavior.
+  "$ADB" shell dumpsys package "$PACKAGE" 2>/dev/null |
+    tr -d '\r' |
+    awk '
+      /versionName=/ {
+        sub(/^.*versionName=/, "")
+        sub(/[[:space:]].*$/, "")
+        print
+        exit
+      }
+    '
+}
+package_is_installed() {
+  "$ADB" shell pm path "$PACKAGE" 2>/dev/null | tr -d '\r' | grep -q '^package:'
+}
+wait_for_package() {
+  local expected="$1" attempt actual
+  for attempt in $(seq 1 45); do
+    if package_is_installed; then
+      actual="$(installed_version || true)"
+      [ "$actual" = "$expected" ] && return 0
+    fi
+    sleep 2
+  done
+  echo "Diagnostic: pm path:" >&2
+  "$ADB" shell pm path "$PACKAGE" >&2 || true
+  echo "Diagnostic: package dump version fields:" >&2
+  "$ADB" shell dumpsys package "$PACKAGE" 2>&1 | grep -E 'Package \[|versionCode=|versionName=|firstInstallTime=' >&2 || true
+  return 1
 }
 first_install_time() {
   "$ADB" shell dumpsys package "$PACKAGE" |
