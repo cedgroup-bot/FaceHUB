@@ -2821,6 +2821,7 @@
         const profile = await window.FaceHUB.api.uploadProfileImage(file, kind);
         state.profile.avatar = profile.avatar_url || state.profile.avatar;
         state.profile.cover = profile.cover_url || state.profile.cover;
+        if (kind === 'cover') cacheProfileCover(window.FaceHUB.runtime?.session?.user?.id, profile.cover_url || state.profile.cover);
         syncProfileRefs(); renderProfileView();
         showToast(kind === 'avatar' ? 'Avatar updated online' : 'Cover updated online');
       } catch (error) { showToast(error.message || 'Could not upload profile image'); }
@@ -4274,6 +4275,24 @@
       }
     }
 
+    // Keep the last known cover per signed-in account so a temporary profile
+    // read failure or cold-start network delay cannot replace it with the default.
+    function readCachedProfileCover(userId) {
+      if (!userId) return '';
+      try { return localStorage.getItem('facehub_profile_cover_v1_' + userId) || ''; }
+      catch (error) { return ''; }
+    }
+    function cacheProfileCover(userId, coverUrl) {
+      if (!userId) return;
+      try {
+        const key = 'facehub_profile_cover_v1_' + userId;
+        if (coverUrl) localStorage.setItem(key, coverUrl);
+        else localStorage.removeItem(key);
+      } catch (error) {
+        console.warn('[FaceHUB] Could not cache profile cover:', error?.message || error);
+      }
+    }
+
     let faceHubActiveSessionId = undefined;
     let faceHubSessionGeneration = 0;
     let messengerInboxError = null;
@@ -4311,8 +4330,10 @@
       messengerInboxLoadGeneration++;
       faceHubCloudRecoveryGeneration++;
       const generation = ++faceHubSessionGeneration;
+      const cachedProfileCover = readCachedProfileCover(userId);
       messengerInboxError = null;
       Object.assign(state, createDefaultState());
+      if (userId && cachedProfileCover) state.profile.cover = cachedProfileCover;
       followedPages = [];
       // The legacy shared state key is not account-scoped; never leave the prior
       // account's serialized profile/feed data available after an identity change.
@@ -4365,6 +4386,7 @@
         state.profile.username = profile.username || '';
         state.profile.avatar = profile.avatar_url || DEFAULT_AVATAR;
         state.profile.cover = profile.cover_url || DEFAULT_COVER;
+        cacheProfileCover(user.id, profile.cover_url || '');
         state.profile.bio = profile.bio || '';
         state.profile.statusNote = profile.status_note || '';
         state.profile.work = profile.work || '';
@@ -4378,7 +4400,8 @@
         console.error('[FaceHUB] Profile load failed after authentication:', profileError);
         state.profile.name = user.user_metadata?.display_name || user.email?.split('@')[0] || 'FaceHUB member';
         state.profile.avatar = DEFAULT_AVATAR;
-        state.profile.cover = DEFAULT_COVER;
+        // Keep this account's last confirmed cover on transient profile/RLS/network errors.
+        state.profile.cover = cachedProfileCover || DEFAULT_COVER;
       }
 
       if (!stillCurrent()) return;
