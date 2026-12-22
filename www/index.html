@@ -1869,7 +1869,7 @@
       }
       cont.innerHTML = filtered.flatMap((v, index) => [`
         <div class="snap-item relative w-full h-full bg-black flex items-center justify-center overflow-hidden">
-          <video data-vid="${v.id}" src="${v.url}" ${videoMuted ? 'muted' : ''} loop playsinline controls preload="none" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="w-full h-full object-cover"></video>
+          <video data-vid="${v.id}" src="${v.url}" ${v.thumbnailUrl ? `poster="${esc(v.thumbnailUrl)}"` : ''} ${videoMuted ? 'muted' : ''} loop playsinline controls preload="none" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="w-full h-full object-cover"></video>
           <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30"></div>
           <!-- Bottom Info -->
           <div class="absolute bottom-16 left-3 right-16 text-white space-y-1.5 z-10">
