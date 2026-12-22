@@ -23,6 +23,45 @@ let updatePanelAction;
 let activeUpdateKey = null;
 let dismissedUpdateKey = null;
 
+let updateButton;
+function ensureUpdateButton() {
+  if (updateButton || !document.body) return;
+  updateButton = document.createElement('button');
+  updateButton.type = 'button';
+  updateButton.id = 'facehub-check-updates';
+  updateButton.textContent = 'Update';
+  updateButton.setAttribute('aria-label', 'Check for FaceHUB updates');
+  Object.assign(updateButton.style, {
+    position: 'fixed',
+    right: '14px',
+    bottom: 'calc(88px + env(safe-area-inset-bottom))',
+    zIndex: '2147482998',
+    border: '0',
+    borderRadius: '999px',
+    padding: '11px 16px',
+    background: '#0755df',
+    color: '#fff',
+    boxShadow: '0 4px 18px rgba(0,0,0,.24)',
+    font: '700 13px Arial,sans-serif',
+    cursor: 'pointer'
+  });
+  updateButton.addEventListener('click', async () => {
+    updateButton.disabled = true;
+    const original = updateButton.textContent;
+    updateButton.textContent = 'Checking…';
+    try {
+      await checkForUpdates({ force: true });
+    } catch (error) {
+      showUpdatePanel(error?.message || 'Could not check for updates. Check your connection and try again.', 'Check again',
+        () => checkForUpdates({ force: true }), 'update-check-error');
+    } finally {
+      updateButton.disabled = false;
+      updateButton.textContent = original;
+    }
+  });
+  document.body.appendChild(updateButton);
+}
+
 function ensureUpdatePanel() {
   if (updatePanel || !document.body) return;
   updatePanel = document.createElement('section');
@@ -116,6 +155,7 @@ async function latestRelease() {
 
 export async function checkForUpdates({ force = false } = {}) {
   if (inFlightCheck) return inFlightCheck;
+  if (force) dismissedUpdateKey = null;
   inFlightCheck = (async () => {
     const release = await latestRelease();
     const installed = await NativeUpdater.status();
@@ -179,6 +219,7 @@ export async function discardDownloadedUpdate() {
 }
 
 export function initializeFaceHUBUpdater() {
+  ensureUpdateButton();
   App.addListener('appStateChange', ({ isActive }) => {
     if (!isActive) return;
     // Resume only checks availability. It never reopens the installer automatically.

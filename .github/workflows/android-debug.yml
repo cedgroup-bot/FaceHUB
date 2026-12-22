@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, feat/background-push-notifications, fix/android-firebase-fcm-ci, integration/pr88-pr89-social, fix/pr90-social-publishing-hardening]
+    branches: [main, feat/native-in-app-updater, feat/background-push-notifications, fix/android-firebase-fcm-ci, integration/pr88-pr89-social, fix/pr90-social-publishing-hardening]
 
 concurrency:
   group: android-debug-${{ github.ref }}
@@ -356,6 +356,17 @@ jobs:
             ].join('\n');
             const closeAt = xml.indexOf('</activity>', activityStart);
             xml = xml.slice(0, closeAt) + filter + '\n        ' + xml.slice(closeAt);
+          }
+          const updateAction = 'com.facehub.app.OPEN_APP_UPDATE';
+          if (!xml.includes('android:name="' + updateAction + '"')) {
+            const actionFilter = [
+              '            <intent-filter>',
+              '                <action android:name="' + updateAction + '" />',
+              '                <category android:name="android.intent.category.DEFAULT" />',
+              '            </intent-filter>'
+            ].join('\n');
+            const mainEnd = xml.indexOf('</activity>', activityStart);
+            xml = xml.slice(0, mainEnd) + actionFilter + '\n        ' + xml.slice(mainEnd);
           }
           if (!xml.includes('com.facehub.app.FaceHubMessagingService')) {
             const serviceConfig = [
@@ -709,3 +720,26 @@ jobs:
           else
             gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber
           fi
+
+  notify-release:
+    needs: [build, publish-release]
+    if: github.event_name == 'workflow_dispatch' && needs.publish-release.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify Android users about the new FaceHUB release
+        env:
+          SUPABASE_URL: ${{ secrets.FACEHUB_SUPABASE_URL }}
+          FACEHUB_PUSH_WEBHOOK_SECRET: ${{ secrets.FACEHUB_PUSH_WEBHOOK_SECRET }}
+          VERSION: ${{ needs.build.outputs.app_version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_URL:-}" ] || [ -z "${FACEHUB_PUSH_WEBHOOK_SECRET:-}" ]; then
+            echo "::warning::Release published, but update push was skipped. Configure FACEHUB_SUPABASE_URL and FACEHUB_PUSH_WEBHOOK_SECRET in GitHub Actions secrets."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error --max-time 45 \
+            -X POST "${SUPABASE_URL%/}/functions/v1/send-app-update-notification" \
+            -H "Content-Type: application/json" \
+            -H "x-facehub-hook-secret: ${FACEHUB_PUSH_WEBHOOK_SECRET}" \
+            --data "{\"version\":\"${VERSION}\",\"release_url\":\"https://github.com/cedgroup-bot/FaceHUB/releases/tag/v${VERSION}\"}"

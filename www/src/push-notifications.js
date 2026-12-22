@@ -33,6 +33,11 @@ async function installListeners() {
   if (listenerInstallInFlight) return listenerInstallInFlight;
   listenerInstallInFlight = (async () => {
     const listeners = [
+      // Register the tap handler first: Capacitor may replay a cold-start
+      // notification action as soon as this listener is attached.
+      ['pushNotificationActionPerformed', action => {
+        window.dispatchEvent(new CustomEvent('facehub:push-opened', { detail: action.notification }));
+      }],
       ['registration', async token => {
         currentToken = token.value;
         try { await queueTokenRegistration(); }
@@ -45,9 +50,6 @@ async function installListeners() {
       }],
       ['pushNotificationReceived', notification => {
         window.dispatchEvent(new CustomEvent('facehub:push-received', { detail: notification }));
-      }],
-      ['pushNotificationActionPerformed', action => {
-        window.dispatchEvent(new CustomEvent('facehub:push-opened', { detail: action.notification }));
       }]
     ];
 
@@ -64,6 +66,15 @@ async function installListeners() {
   } finally {
     listenerInstallInFlight = null;
   }
+}
+
+// Install action listeners before authentication/session restoration. A user
+// tapping an update notification must not have to wait for Supabase to confirm
+// the account before the native action event has a JavaScript listener.
+export async function initializePushListeners() {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return false;
+  await installListeners();
+  return true;
 }
 
 export async function syncPushRegistration(userId) {
