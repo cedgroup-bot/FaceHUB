@@ -60,7 +60,11 @@ public class FaceHUBUpdaterPlugin extends Plugin {
             }
             JSObject out = new JSObject();
             out.put("downloaded", downloaded);
-            out.put("size", downloaded ? apk.length() : 0);
+            // Presence is distinct from parseability: retain a verified saved APK
+            // through transient PackageManager failures and still expose a retry path.
+            out.put("savedUpdatePresent", apk.isFile() && apk.length() > 0);
+            out.put("pendingMetadataAvailable", pending != null);
+            out.put("size", apk.isFile() ? apk.length() : 0);
             out.put("currentVersionName", installed.versionName);
             out.put("currentVersionCode", installedCode);
             out.put("pendingVersionName", downloaded ? pending.versionName : "");
