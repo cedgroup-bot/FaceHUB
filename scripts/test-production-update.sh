@@ -4,8 +4,8 @@ set -euo pipefail
 BASELINE_APK="${1:?Usage: test-production-update.sh BASELINE_APK UPDATE_APK}"
 UPDATE_APK="${2:?Usage: test-production-update.sh BASELINE_APK UPDATE_APK}"
 PACKAGE="com.facehub.app"
-EXPECTED_BASELINE_VERSION="${FACEHUB_EXPECTED_BASELINE_VERSION:-1.1.0}"
-EXPECTED_UPDATE_VERSION="${FACEHUB_EXPECTED_UPDATE_VERSION:-1.1.1}"
+EXPECTED_BASELINE_VERSION="${FACEHUB_EXPECTED_BASELINE_VERSION:?FACEHUB_EXPECTED_BASELINE_VERSION must come from the selected stable release}"
+EXPECTED_UPDATE_VERSION="${FACEHUB_EXPECTED_UPDATE_VERSION:?FACEHUB_EXPECTED_UPDATE_VERSION must come from the requested APK version}"
 RESULTS="${FACEHUB_UPDATE_RESULTS:-facehub-android8-update-validation.txt}"
 SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 [ -n "$SDK_ROOT" ] || { echo "Android SDK path is not configured."; exit 1; }
