@@ -104,7 +104,7 @@ jobs:
             exit 1
           fi
 
-          sdkmanager "build-tools;36.0.0"
+          # Build-tools were installed in the preceding step using the resolved SDKMANAGER path.
           BT="$ANDROID_HOME/build-tools/36.0.0"
           "$BT/apksigner" verify --verbose "$APK"
           BADGING="$("$BT/aapt" dump badging "$APK")"
