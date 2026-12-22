@@ -33,6 +33,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Check out FaceHUB validation scripts
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
       - name: Validate source build run and successful APK build job
         id: source
         env:
