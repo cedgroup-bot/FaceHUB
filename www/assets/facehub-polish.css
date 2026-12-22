@@ -264,3 +264,18 @@ input,textarea,select { font-size:16px; }
   #menu-sub-channel article, #menu-sub-page article { animation: fh-social-enter .18s ease-out both; }
 }
 @keyframes fh-social-enter { from { opacity:.65; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
+
+
+/* Compact inline media only. Scope to actual Feed/Profile media nodes, not avatars.
+   Preserve each asset's intrinsic ratio and show the complete frame without cropping. */
+#feed-list [data-storage-path]:is(img, video),
+#menu-sub-profile > .space-y-2\\.5.mt-2\\.5 [data-storage-path]:is(img, video) {
+  display:block;
+  width:100%;
+  height:auto !important;
+  max-height:min(58vh, 340px) !important;
+  aspect-ratio:auto !important;
+  object-fit:contain !important;
+  object-position:center;
+  background:#e9edf3;
+}
