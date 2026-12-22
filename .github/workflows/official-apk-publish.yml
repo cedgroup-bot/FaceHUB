@@ -124,7 +124,6 @@ jobs:
           ANDROID_I_WANT_MY_TCG: 'yes'
           FACEHUB_EXPECTED_BASELINE_VERSION: "1.1.1"
           FACEHUB_EXPECTED_UPDATE_VERSION: ${{ inputs.version }}
-          ANDROID_BUILD_TOOLS: ${{ env.ANDROID_HOME }}/build-tools/36.0.0
         with:
           api-level: 26
           target: default
