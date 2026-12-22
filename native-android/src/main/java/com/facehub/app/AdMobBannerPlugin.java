@@ -351,9 +351,7 @@ public class AdMobBannerPlugin extends Plugin {
     }
 
     private void destroyBanner() {
-        // A late native-ad callback must not recreate views after this cleanup.
-        nativeAdRequestGeneration++;
-        nativeAdLoading = false;
+        // Banner cleanup must not cancel or mutate an independent Feed native-ad request.
         restoreWebViewBottomPadding();
         if (adView != null) {
             if (adView.getParent() instanceof ViewGroup) {
