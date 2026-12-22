@@ -653,11 +653,11 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
-      - name: Download existing production v1.0.30 baseline APK
+      - name: Download official production v1.1.0 baseline APK
         uses: actions/download-artifact@v4
         with:
-          name: FaceHUB-v1.0.30-release
-          run-id: 50714280095
+          name: FaceHUB-v1.1.0-release
+          run-id: 50917969908
           github-token: ${{ github.token }}
           path: baseline
       - name: Download newly signed release APK
@@ -667,6 +667,9 @@ jobs:
           path: update
       - name: Validate production in-place update on Android 8/API 26
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Enable software TCG acceleration on hosted Android emulator runners.
+          ANDROID_I_WANT_MY_TCG: 'yes'
         with:
           api-level: 26
           arch: x86_64
