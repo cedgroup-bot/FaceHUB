@@ -1795,6 +1795,32 @@
     // ==================== VIDEO FEED ====================
     let videoMuted = true;
     let videoObserver = null;
+    const videoVisibilityRatios = new Map();
+
+    // Keep only observer-reported visibility. Avoid querying every video and
+    // forcing layout reads with getBoundingClientRect() on each scroll update.
+    function fhUpdateVideoVisibility(entries, visibility) {
+      entries.forEach(entry => {
+        if (entry.isIntersecting && entry.intersectionRatio > 0) {
+          visibility.set(entry.target, entry.intersectionRatio);
+        } else {
+          visibility.delete(entry.target);
+        }
+      });
+    }
+
+    function fhGetActiveVisibleVideo(visibility, tab, saverMode) {
+      if (tab !== 'videos' || saverMode) return null;
+      let active = null;
+      let highestRatio = 0;
+      visibility.forEach((ratio, player) => {
+        if (ratio > highestRatio) {
+          highestRatio = ratio;
+          active = player;
+        }
+      });
+      return highestRatio >= 0.65 ? active : null;
+    }
     // A native-controls pause is a user decision; visibility callbacks must not undo it.
     const manuallyPausedVideos = new WeakSet();
     const videoPauseIntents = new WeakMap();
@@ -1917,22 +1943,19 @@
           <span class="absolute bottom-10 text-white/70 text-[10px]">Sponsored</span>
         </div>`] : [])]).join('');
 
+      videoVisibilityRatios.clear();
       videoObserver = new IntersectionObserver(entries => {
-        const visible = [...cont.querySelectorAll('video')].map(vid => {
-          const rect = vid.getBoundingClientRect();
-          const area = Math.max(0, Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0));
-          return { vid, ratio: rect.height > 0 ? area / rect.height : 0 };
-        }).sort((a, b) => b.ratio - a.ratio);
-        const active = activeTab === 'videos' && !dataSaverMode && visible[0]?.ratio >= 0.65
-          ? visible[0].vid : null;
-        visible.forEach(({ vid }) => {
-          if (vid === active && fhShouldAutoPlayVideo(vid)) {
-            if (fhActiveVideo !== vid) fhPauseOtherVideos(vid);
-            vid.play().catch(() => {});
-          } else {
-            vid.pause();
+        fhUpdateVideoVisibility(entries, videoVisibilityRatios);
+        const active = fhGetActiveVisibleVideo(videoVisibilityRatios, activeTab, dataSaverMode);
+        if (active && fhShouldAutoPlayVideo(active)) {
+          if (fhActiveVideo !== active) fhPauseOtherVideos(active);
+          active.play().catch(() => {});
+          for (const player of videoVisibilityRatios.keys()) {
+            if (player !== active) player.pause();
           }
-        });
+        } else {
+          for (const player of videoVisibilityRatios.keys()) player.pause();
+        }
       }, { threshold: [0, 0.25, 0.5, 0.65, 0.85, 1] });
       cont.querySelectorAll('video').forEach(v => videoObserver.observe(v));
     }
