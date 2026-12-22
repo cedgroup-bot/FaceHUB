@@ -653,15 +653,16 @@ jobs:
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "package: name='com.facehub.app'"
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "sdkVersion:'24'"
           echo "Verified production APK package and pinned signing certificate SHA-256: $ACTUAL"
-      - name: Download previous production APK for update test
-        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request') && steps.release_signing.outputs.available == 'true'
-        uses: actions/download-artifact@v4
-        with:
-          name: FaceHUB-v1.0.30-release
-          path: ${{ runner.temp }}/facehub-baseline
-          repository: ${{ github.repository }}
-          run-id: '50714280095'
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download latest published production APK for update test
+        if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${{ runner.temp }}/facehub-baseline"
+          gh release download v1.1.2 --pattern 'FaceHUB-v1.1.2-release.apk' --dir "${{ runner.temp }}/facehub-baseline"
+          test -s "${{ runner.temp }}/facehub-baseline/FaceHUB-v1.1.2-release.apk"
+          mv "${{ runner.temp }}/facehub-baseline/FaceHUB-v1.1.2-release.apk" "${{ runner.temp }}/facehub-baseline/app-release.apk"
       - name: Install previous release and update in place on Android 8 (API 26)
         if: (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request') && steps.release_signing.outputs.available == 'true'
         uses: reactivecircus/android-emulator-runner@v2
@@ -709,13 +710,14 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
-      - name: Download official production v1.1.0 baseline APK
-        uses: actions/download-artifact@v4
-        with:
-          name: FaceHUB-v1.1.0-release
-          run-id: 50917969908
-          github-token: ${{ github.token }}
-          path: baseline
+      - name: Download latest published production v1.1.2 baseline APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p baseline
+          gh release download v1.1.2 --pattern 'FaceHUB-v1.1.2-release.apk' --dir baseline
+          mv baseline/FaceHUB-v1.1.2-release.apk baseline/app-release.apk
       - name: Download newly signed release APK
         uses: actions/download-artifact@v4
         with:
@@ -726,7 +728,7 @@ jobs:
         env:
           # Enable software TCG acceleration on hosted Android emulator runners.
           ANDROID_I_WANT_MY_TCG: 'yes'
-          FACEHUB_EXPECTED_BASELINE_VERSION: "1.1.0"
+          FACEHUB_EXPECTED_BASELINE_VERSION: "1.1.2"
           FACEHUB_EXPECTED_UPDATE_VERSION: ${{ needs.build.outputs.app_version }}
         with:
           api-level: 26
