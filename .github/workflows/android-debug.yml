@@ -645,7 +645,7 @@ jobs:
           retention-days: 7
   validate-production-update:
     needs: build
-    if: github.event_name == 'workflow_dispatch' && needs.build.outputs.release_available == 'true'
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request') && needs.build.outputs.release_available == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
