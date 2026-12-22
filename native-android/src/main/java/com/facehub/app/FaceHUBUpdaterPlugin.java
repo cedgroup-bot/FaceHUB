@@ -236,8 +236,44 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                 call.resolve(result);
                 return;
             }
+            // Stage the already-verified APK under the dedicated cache root. This avoids
+            // relying on OEM-specific canonical aliases for files/updates and never downloads again.
+            File stagingDir = new File(getContext().getCacheDir(), "facehub-update");
+            if (!stagingDir.exists() && !stagingDir.mkdirs()) {
+                throw new IllegalStateException("Could not create the private installer staging directory.");
+            }
+            File stagedTemp = new File(stagingDir, APK_NAME + ".part");
+            File stagedApk = new File(stagingDir, APK_NAME);
+            try (InputStream in = new java.io.FileInputStream(apk);
+                 FileOutputStream out = new FileOutputStream(stagedTemp)) {
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                long copied = 0;
+                while ((count = in.read(buffer)) != -1) {
+                    copied += count;
+                    if (copied > MAX_APK_BYTES) throw new IllegalStateException("Saved update exceeds the APK safety limit.");
+                    out.write(buffer, 0, count);
+                }
+                out.getFD().sync();
+                if (copied != apk.length()) throw new IllegalStateException("Installer staging copy is incomplete.");
+            }
+            PackageInfo staged = getContext().getPackageManager()
+                    .getPackageArchiveInfo(stagedTemp.getAbsolutePath(), signatureFlags);
+            if (staged == null || !getContext().getPackageName().equals(staged.packageName) ||
+                    !hasSameSigningIdentity(staged, installed) || versionCode(staged) != versionCode(candidate)) {
+                stagedTemp.delete();
+                throw new SecurityException("Installer staging copy failed APK identity verification.");
+            }
+            if (stagedApk.exists() && !stagedApk.delete()) {
+                stagedTemp.delete();
+                throw new IllegalStateException("Could not replace the previous installer staging file.");
+            }
+            if (!stagedTemp.renameTo(stagedApk)) {
+                stagedTemp.delete();
+                throw new IllegalStateException("Could not finalize the private installer staging copy.");
+            }
             Uri uri = FileProvider.getUriForFile(getContext(),
-                    getContext().getPackageName() + ".updates.fileprovider", apk);
+                    getContext().getPackageName() + ".updates.fileprovider", stagedApk);
             Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
             intent.setDataAndType(uri, "application/vnd.android.package-archive");
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
