@@ -203,6 +203,14 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/feed_post_creation.sql
 
+      - name: Run Feed related metadata visibility tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/feed_related_metadata_visibility.sql
+
       - name: Run Feed and Story media Storage visibility tests
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
@@ -258,6 +266,14 @@ jobs:
           set -euo pipefail
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f supabase/tests/advisor_security_and_fk_indexes.sql
+
+      - name: Verify SECURITY DEFINER search_path hardening
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/security_definer_search_path.sql
 
       - name: Run Page media cleanup queue authorization tests
         env:
