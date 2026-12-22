@@ -70,7 +70,7 @@ window.addEventListener('facehub:push-received', event => {
 
 // Install the native notification-tap listener before waiting for Supabase
 // session restoration; otherwise a cold-start update tap can be missed.
-await initializePushListeners().catch(error => {
+initializePushListeners().catch(error => {
   console.warn('[FaceHUB] Early push listener setup deferred:', error.message || error);
 });
 
