@@ -2311,10 +2311,7 @@
       if (activeCallWatch) { activeCallWatch(); activeCallWatch = null; }
       activeChatId = null;
       document.getElementById('messenger-thread-view').classList.add('hidden');
-      const threadView = document.getElementById('messenger-thread-view');
-      if (activeTab === 'messenger' && (!threadView || threadView.classList.contains('hidden'))) {
-        renderChatsList();
-      }
+      renderChatsList();
     }
 
     function renderChatMessages() {
@@ -4580,7 +4577,10 @@
         });
         return chat;
       });
-      renderChatsList();
+      const threadView = document.getElementById('messenger-thread-view');
+      if (activeTab === 'messenger' && (!threadView || threadView.classList.contains('hidden'))) {
+        renderChatsList();
+      }
     }
 
     async function faceHubRefreshCloudData() {
