@@ -2346,7 +2346,9 @@
       const chat = state.chats.find(item => item.id === activeChatId);
       const button = document.getElementById('chat-load-older');
       if (!chat || !button || button.dataset.loading === 'true' || !chat.messages?.length) return;
-      const cursor = chat.messages[0].created_at;
+      const firstMessage = chat.messages[0];
+      const cursor = firstMessage?.created_at && firstMessage?.id
+        ? { created_at: firstMessage.created_at, id: firstMessage.id } : null;
       if (!cursor) return;
       const box = document.getElementById('chat-messages');
       const previousHeight = box?.scrollHeight || 0;
