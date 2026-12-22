@@ -23,6 +23,7 @@ assert.match(render, /updateNativeAdPosition\(\)/);
 const bannerCleanup = section('private void destroyBanner()', 'private void destroyNativeFeedAd()');
 assert.doesNotMatch(bannerCleanup, /nativeAd\.destroy\(\)/);
 assert.doesNotMatch(bannerCleanup, /nativeAdContainer/);
+assert.doesNotMatch(bannerCleanup, /nativeAdRequestGeneration|nativeAdLoading/);
 
 const nativeCleanup = section('private void destroyNativeFeedAd()', '@Override\n    protected void handleOnDestroy()');
 assert.match(nativeCleanup, /nativeAdContainer/);
