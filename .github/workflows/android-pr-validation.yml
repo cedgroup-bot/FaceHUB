@@ -440,7 +440,7 @@ jobs:
           target: default
           arch: x86_64
           profile: pixel_2
-          emulator-boot-timeout: 1200
+          emulator-boot-timeout: 300
           emulator-options: -no-window -no-audio -no-boot-anim
           disable-animations: true
           script: bash "$GITHUB_WORKSPACE/.github/scripts/android-api24-smoke.sh"
