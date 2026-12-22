@@ -189,6 +189,15 @@ jobs:
           gh release download v1.1.2 --pattern 'FaceHUB-v1.1.2-release.apk' --dir baseline
           test -s baseline/FaceHUB-v1.1.2-release.apk
 
+      - name: Verify generated APK updater integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="release-apk/app-release.apk"
+          # The publish artifact is checked again after download, but this validates
+          # the actual packaged manifest/resources/classes rather than source templates.
+          bash scripts/verify-updater-apk.sh "$APK"
+
       - name: Validate in-place update on Android 8/API 26
         uses: reactivecircus/android-emulator-runner@v2
         env:
