@@ -458,14 +458,11 @@ jobs:
           RES="android/app/src/main/res"
           mkdir -p "$JAVA_DIR" "$RES/xml"
           cp native-android/src/main/java/com/facehub/app/FaceHUBUpdaterPlugin.java "$JAVA_DIR/FaceHUBUpdaterPlugin.java"
-          cat > "$RES/xml/facehub_update_file_paths.xml" <<'XML'
-          <paths xmlns:android="http://schemas.android.com/apk/res/android">
-              <files-path name="facehub_updates" path="updates/" />
-              <!-- Keep a canonical app-private root as a fallback for OEM path aliases. -->
-              <files-path name="facehub_private_files" path="." />
-              <cache-path name="facehub_update_cache" path="facehub-update/" />
-          </paths>
-          XML
+          cp native-android/src/main/res/xml/facehub_update_file_paths.xml "$RES/xml/facehub_update_file_paths.xml"
+          test -s "$RES/xml/facehub_update_file_paths.xml"
+          grep -Fq 'name="facehub_updates" path="updates/"' "$RES/xml/facehub_update_file_paths.xml"
+          grep -Fq 'name="facehub_update_cache" path="facehub-update/"' "$RES/xml/facehub_update_file_paths.xml"
+          echo "Staged tracked FileProvider XML resource at $RES/xml/facehub_update_file_paths.xml"
           APP_GRADLE="android/app/build.gradle"
           if ! grep -q "androidx.core:core" "$APP_GRADLE"; then
             cat >> "$APP_GRADLE" <<'GRADLE'
