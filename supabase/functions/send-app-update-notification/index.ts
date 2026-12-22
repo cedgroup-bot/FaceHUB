@@ -21,7 +21,7 @@ Deno.serve(async req => {
     if (!url || !serviceKey) return json({ error: "Push service is not configured" }, 503);
     const service = createClient(url, serviceKey, { auth: { persistSession: false } });
     const authorization = req.headers.get("authorization") || "";
-    const oidcToken = authorization.match(/^Bearer\\s+(.+)$/i)?.[1] || "";
+    const oidcToken = authorization.match(/^Bearer\s+(.+)$/i)?.[1] || "";
     if (!oidcToken) return json({ error: "Missing GitHub Actions OIDC token" }, 401);
 
     let claims: Record<string, unknown>;
