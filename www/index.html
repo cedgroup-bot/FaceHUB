@@ -4481,39 +4481,39 @@
         }
       };
 
-      await safeLoad('Feed', () => faceHubRefreshFeed(), null);
-      await safeLoad('Stories', () => window.FaceHUB.api.loadStories(), value => { state.stories = value; renderStories(); });
-      await safeLoad('Notifications', () => window.FaceHUB.api.loadNotifications(), value => {
-        state.notifications = value.map(n => ({
-          id: n.id, text: `${n.actor} ${n.body}`, time: n.time, read: n.read,
-          target: n.kind === 'message' ? 'messenger' : 'feed'
-        }));
-        renderNotifView();
-      });
-      if (stillCurrent()) {
-        activeNotificationWatch = window.FaceHUB.api.watchNotifications(userId, value => {
-          if (!stillCurrent()) return;
+      // Independent feature queries run concurrently. This removes the previous
+      // serial network wait while preserving per-feature error isolation.
+      await Promise.all([
+        safeLoad('Feed', () => faceHubRefreshFeed(), null),
+        safeLoad('Stories', () => window.FaceHUB.api.loadStories(), value => { state.stories = value; renderStories(); }),
+        safeLoad('Notifications', () => window.FaceHUB.api.loadNotifications(), value => {
           state.notifications = value.map(n => ({
             id: n.id, text: `${n.actor} ${n.body}`, time: n.time, read: n.read,
             target: n.kind === 'message' ? 'messenger' : 'feed'
           }));
           renderNotifView();
-          updateBadges();
-        });
-      }
-      if (stillCurrent()) {
-        activeInboxWatch = window.FaceHUB.api.watchMessengerInbox(userId, conversations => {
-          if (!stillCurrent()) return;
-          faceHubLoadConversations(conversations).catch(error => {
-            console.warn('[FaceHUB] Live Messenger inbox refresh failed:', error.message || error);
-          });
-        });
-      }
-      await safeLoad('Conversations', () => faceHubLoadConversations(), null);
-      await safeLoad('Pages', () => window.FaceHUB.api.loadPageDashboard(), value => { state.page = value; });
-      await safeLoad('Followed Pages', () => window.FaceHUB.api.loadFollowedPages(), value => { followedPages = value; });
-      await safeLoad('Channels', () => window.FaceHUB.api.loadChannelDashboard(), value => { state.channel = value; });
+        }),
+        safeLoad('Conversations', () => faceHubLoadConversations(), null),
+        safeLoad('Pages', () => window.FaceHUB.api.loadPageDashboard(), value => { state.page = value; }),
+        safeLoad('Followed Pages', () => window.FaceHUB.api.loadFollowedPages(), value => { followedPages = value; }),
+        safeLoad('Channels', () => window.FaceHUB.api.loadChannelDashboard(), value => { state.channel = value; })
+      ]);
       if (!stillCurrent()) return;
+      activeNotificationWatch = window.FaceHUB.api.watchNotifications(userId, value => {
+        if (!stillCurrent()) return;
+        state.notifications = value.map(n => ({
+          id: n.id, text: `${n.actor} ${n.body}`, time: n.time, read: n.read,
+          target: n.kind === 'message' ? 'messenger' : 'feed'
+        }));
+        renderNotifView();
+        updateBadges();
+      });
+      activeInboxWatch = window.FaceHUB.api.watchMessengerInbox(userId, conversations => {
+        if (!stillCurrent()) return;
+        faceHubLoadConversations(conversations).catch(error => {
+          console.warn('[FaceHUB] Live Messenger inbox refresh failed:', error.message || error);
+        });
+      });
       renderStories();
       renderNotifView();
       renderChatsList();
