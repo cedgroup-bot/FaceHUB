@@ -653,7 +653,7 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
-      - name: Download existing production v1.0.30 baseline APK
+      - name: Download official production v1.1.0 baseline APK
         uses: actions/download-artifact@v4
         with:
           name: FaceHUB-v1.1.0-release
