@@ -7,12 +7,12 @@ on:
         description: Successful FaceHUB Android APK build run containing the signed release artifact
         type: string
         required: true
-        default: "50998758605"
+        default: ""
       version:
         description: APK version to publish (must match the APK itself)
         type: string
         required: true
-        default: "1.1.2"
+        default: "1.1.3"
       confirm_publish:
         description: I confirm this will create the public GitHub release and publish the APK
         type: boolean
@@ -147,14 +147,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p baseline
-          gh release download v1.1.1 --pattern 'FaceHUB-v1.1.1-release.apk' --dir baseline
-          test -s baseline/FaceHUB-v1.1.1-release.apk
+          gh release download v1.1.2 --pattern 'FaceHUB-v1.1.2-release.apk' --dir baseline
+          test -s baseline/FaceHUB-v1.1.2-release.apk
 
       - name: Validate in-place update on Android 8/API 26
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
-          FACEHUB_EXPECTED_BASELINE_VERSION: "1.1.1"
+          FACEHUB_EXPECTED_BASELINE_VERSION: "1.1.2"
           FACEHUB_EXPECTED_UPDATE_VERSION: ${{ inputs.version }}
         with:
           api-level: 26
@@ -166,7 +166,7 @@ jobs:
           disable-animations: true
           script: |
             chmod +x scripts/test-production-update.sh
-            bash scripts/test-production-update.sh baseline/FaceHUB-v1.1.1-release.apk release-apk/app-release.apk
+            bash scripts/test-production-update.sh baseline/FaceHUB-v1.1.2-release.apk release-apk/app-release.apk
 
       - name: Upload Android 8 update validation log
         if: always()
