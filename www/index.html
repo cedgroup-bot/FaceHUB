@@ -1945,6 +1945,13 @@
 
       videoVisibilityRatios.clear();
       videoObserver = new IntersectionObserver(entries => {
+        // An item that leaves the viewport must stop immediately, even though
+        // it is removed from the visible-ratio map below.
+        entries.forEach(entry => {
+          if (!entry.isIntersecting || entry.intersectionRatio <= 0) {
+            try { entry.target.pause(); } catch (_) {}
+          }
+        });
         fhUpdateVideoVisibility(entries, videoVisibilityRatios);
         const active = fhGetActiveVisibleVideo(videoVisibilityRatios, activeTab, dataSaverMode);
         if (active && fhShouldAutoPlayVideo(active)) {
