@@ -65,5 +65,5 @@ test('late getUserMedia results cannot overwrite a newer call stream', () => {
 
 test('local chat notices do not rebuild unchanged DOM on every render', () => {
   assert.match(source, /if\(current===key\)return;/);
-  assert.match(source, /data-fh-notice-id/);
+  assert.match(source, /fhNoticeId/);
 });
