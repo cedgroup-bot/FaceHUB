@@ -728,21 +728,37 @@ jobs:
     needs: [build, publish-release]
     if: github.event_name == 'workflow_dispatch' && needs.publish-release.result == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
+      - name: Request a short-lived GitHub Actions identity token
+        id: oidc
+        shell: bash
+        run: |
+          set -euo pipefail
+          TOKEN_RESPONSE="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            --get --data-urlencode "audience=facehub-release-notify" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL")"
+          OIDC_TOKEN="$(printf '%s' "$TOKEN_RESPONSE" | jq -er '.value')"
+          test -n "$OIDC_TOKEN"
+          echo "::add-mask::$OIDC_TOKEN"
+          echo "token=$OIDC_TOKEN" >> "$GITHUB_OUTPUT"
       - name: Notify Android users about the new FaceHUB release
         env:
           SUPABASE_URL: ${{ secrets.FACEHUB_SUPABASE_URL }}
-          FACEHUB_PUSH_WEBHOOK_SECRET: ${{ secrets.FACEHUB_PUSH_WEBHOOK_SECRET }}
+          OIDC_TOKEN: ${{ steps.oidc.outputs.token }}
           VERSION: ${{ needs.build.outputs.app_version }}
         shell: bash
         run: |
           set -euo pipefail
-          if [ -z "${SUPABASE_URL:-}" ] || [ -z "${FACEHUB_PUSH_WEBHOOK_SECRET:-}" ]; then
-            echo "::warning::Release published, but update push was skipped. Configure FACEHUB_SUPABASE_URL and FACEHUB_PUSH_WEBHOOK_SECRET in GitHub Actions secrets."
-            exit 0
+          if [ -z "${SUPABASE_URL:-}" ]; then
+            echo "::error::FACEHUB_SUPABASE_URL is not configured."
+            exit 1
           fi
           curl --fail-with-body --silent --show-error --max-time 45 \
             -X POST "${SUPABASE_URL%/}/functions/v1/send-app-update-notification" \
+            -H "Authorization: Bearer ${OIDC_TOKEN}" \
             -H "Content-Type: application/json" \
-            -H "x-facehub-hook-secret: ${FACEHUB_PUSH_WEBHOOK_SECRET}" \
             --data "{\"version\":\"${VERSION}\",\"release_url\":\"https://github.com/cedgroup-bot/FaceHUB/releases/tag/v${VERSION}\"}"
