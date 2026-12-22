@@ -447,10 +447,13 @@ jobs:
         with:
           api-level: 25
           target: default
-          arch: x86_64
+          # API 25 x86_64 images have been unstable on hosted runners (system_server
+          # dies before the package manager becomes available). Use the x86 image
+          # for this API-level compatibility check; it still exercises Android 7.1.
+          arch: x86
           profile: pixel_2
-          emulator-boot-timeout: 300
-          emulator-options: -no-window -no-audio -no-boot-anim
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 2048 -cores 2
           disable-animations: true
           script: bash "$GITHUB_WORKSPACE/.github/scripts/android-api24-smoke.sh"
 
