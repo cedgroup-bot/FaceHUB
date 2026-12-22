@@ -243,6 +243,7 @@ jobs:
             --notes "Official signed FaceHUB Android APK. Package: com.facehub.app. Production signing certificate and APK identity were verified by the FaceHUB Official APK Publish workflow. SHA-256 checksum is attached."
 
       - name: Notify FaceHUB users about the published update
+        continue-on-error: true
         env:
           SUPABASE_URL: ${{ secrets.FACEHUB_SUPABASE_URL }}
           VERSION: ${{ inputs.version }}
