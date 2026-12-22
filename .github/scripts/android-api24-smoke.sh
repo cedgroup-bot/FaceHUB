@@ -44,7 +44,7 @@ for service in package activity; do
   [ "$ready" = true ] || { echo "::error::Android service $service did not become ready."; exit 1; }
 done
 
-DEVICE_API="$(adb shell getprop ro.build.version.sdk | tr -d '\\r')"
+DEVICE_API="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
 if [ "$DEVICE_API" != "$EXPECTED_API_LEVEL" ]; then
   echo "::error::Expected Android API $EXPECTED_API_LEVEL but emulator reports API $DEVICE_API."
   exit 1
