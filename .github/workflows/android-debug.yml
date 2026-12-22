@@ -732,23 +732,9 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - name: Request a short-lived GitHub Actions identity token
-        id: oidc
-        shell: bash
-        run: |
-          set -euo pipefail
-          TOKEN_RESPONSE="$(curl --fail-with-body --silent --show-error \
-            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            --get --data-urlencode "audience=facehub-release-notify" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL")"
-          OIDC_TOKEN="$(printf '%s' "$TOKEN_RESPONSE" | jq -er '.value')"
-          test -n "$OIDC_TOKEN"
-          echo "::add-mask::$OIDC_TOKEN"
-          echo "token=$OIDC_TOKEN" >> "$GITHUB_OUTPUT"
-      - name: Notify Android users about the new FaceHUB release
+      - name: Send update notification using GitHub OIDC
         env:
           SUPABASE_URL: ${{ secrets.FACEHUB_SUPABASE_URL }}
-          OIDC_TOKEN: ${{ steps.oidc.outputs.token }}
           VERSION: ${{ needs.build.outputs.app_version }}
         shell: bash
         run: |
@@ -757,6 +743,12 @@ jobs:
             echo "::error::FACEHUB_SUPABASE_URL is not configured."
             exit 1
           fi
+          TOKEN_RESPONSE="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            --get --data-urlencode "audience=facehub-release-notify" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL")"
+          OIDC_TOKEN="$(printf '%s' "$TOKEN_RESPONSE" | jq -er '.value')"
+          test -n "$OIDC_TOKEN"
           curl --fail-with-body --silent --show-error --max-time 45 \
             -X POST "${SUPABASE_URL%/}/functions/v1/send-app-update-notification" \
             -H "Authorization: Bearer ${OIDC_TOKEN}" \
