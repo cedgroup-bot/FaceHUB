@@ -41,6 +41,7 @@ UPDATE_CERT="$(cert_sha "$UPDATE_APK")"
 
 [ "$(package_name "$BASELINE_APK")" = "$PACKAGE" ] || { echo "Baseline package mismatch." | tee -a "$RESULTS"; exit 1; }
 [ "$(package_name "$UPDATE_APK")" = "$PACKAGE" ] || { echo "Update package mismatch." | tee -a "$RESULTS"; exit 1; }
+[ "$(version_name "$BASELINE_APK")" = "1.1.0" ] || { echo "Baseline must be the official FaceHUB v1.1.0 APK." | tee -a "$RESULTS"; exit 1; }
 [ -n "$BASELINE_CODE" ] && [ -n "$UPDATE_CODE" ] || { echo "Could not read APK version codes." | tee -a "$RESULTS"; exit 1; }
 [ "$UPDATE_CODE" -gt "$BASELINE_CODE" ] || { echo "Update versionCode must be greater than baseline." | tee -a "$RESULTS"; exit 1; }
 [ -n "$BASELINE_CERT" ] && [ "$BASELINE_CERT" = "$UPDATE_CERT" ] || { echo "Production signing certificate mismatch." | tee -a "$RESULTS"; exit 1; }
