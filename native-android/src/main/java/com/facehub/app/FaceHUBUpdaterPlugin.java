@@ -37,15 +37,19 @@ public class FaceHUBUpdaterPlugin extends Plugin {
     @PluginMethod
     public void status(PluginCall call) {
         try {
-            PackageInfo installed = getContext().getPackageManager()
-                    .getPackageInfo(getContext().getPackageName(), 0);
+            Context appContext = getContext();
+            PackageManager packageManager = appContext.getPackageManager();
+            int signatureFlags = Build.VERSION.SDK_INT >= 28
+                    ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+            PackageInfo installed = packageManager.getPackageInfo(appContext.getPackageName(), signatureFlags);
             long installedCode = versionCode(installed);
             File apk = savedApk();
-            PackageInfo pending = apk.isFile() ? getContext().getPackageManager()
-                    .getPackageArchiveInfo(apk.getAbsolutePath(), 0) : null;
-            boolean downloaded = pending != null &&
-                    getContext().getPackageName().equals(pending.packageName) &&
-                    versionCode(pending) > installedCode;
+            PackageInfo pending = apk.isFile() ? packageManager.getPackageArchiveInfo(
+                    apk.getAbsolutePath(), signatureFlags) : null;
+            boolean pendingIdentityValid = pending != null &&
+                    appContext.getPackageName().equals(pending.packageName) &&
+                    hasSameSigningIdentity(pending, installed);
+            boolean downloaded = pendingIdentityValid && versionCode(pending) > installedCode;
             // Never delete a saved update merely because package parsing failed.
             // A transient PackageManager/read failure must not destroy the user's
             // verified download or break "Retry install without downloading again".
@@ -63,7 +67,9 @@ public class FaceHUBUpdaterPlugin extends Plugin {
             // Presence is distinct from parseability: retain a verified saved APK
             // through transient PackageManager failures and still expose a retry path.
             out.put("savedUpdatePresent", apk.isFile() && apk.length() > 0);
+            out.put("savedUpdateVerified", downloaded);
             out.put("pendingMetadataAvailable", pending != null);
+            out.put("pendingIdentityValid", pendingIdentityValid);
             out.put("size", apk.isFile() ? apk.length() : 0);
             out.put("currentVersionName", installed.versionName);
             out.put("currentVersionCode", installedCode);
