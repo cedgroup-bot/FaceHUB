@@ -1011,8 +1011,23 @@
 
     // Keep the active-player reference accurate when a player is paused by
     // native controls, navigation, or an observer (not only by our own helper).
+    // Media pause events are trusted even when pause() was called by script.
+    // Record a recent user gesture on a Video Feed player before treating pause as manual.
+    document.addEventListener('pointerdown', event => {
+      fhRecordVideoPauseIntent(event);
+      fhRecordVideoPlayIntent(event);
+    }, true);
+    document.addEventListener('keydown', event => {
+      fhRecordVideoPauseIntent(event);
+      fhRecordVideoPlayIntent(event);
+    }, true);
     document.addEventListener('pause', event => {
+      fhMarkManualVideoPause(event);
       if (event.target === fhActiveVideo) fhActiveVideo = null;
+    }, true);
+    document.addEventListener('play', event => {
+      videoPauseIntents.delete(event.target);
+      fhClearManualVideoPause(event);
     }, true);
 
     // ==================== FEED & STORIES ====================
@@ -1778,6 +1793,46 @@
     // ==================== VIDEO FEED ====================
     let videoMuted = true;
     let videoObserver = null;
+    // A native-controls pause is a user decision; visibility callbacks must not undo it.
+    const manuallyPausedVideos = new WeakSet();
+    const videoPauseIntents = new WeakMap();
+    const videoPlayIntents = new WeakMap();
+    function fhIsVideoFeedPlayer(player) {
+      return player?.tagName === 'VIDEO' && !!player.closest('#video-feed-container');
+    }
+    function fhRecordVideoPauseIntent(event) {
+      const player = event.target;
+      if (event.isTrusted && fhIsVideoFeedPlayer(player) && !player.paused) {
+        videoPauseIntents.set(player, Date.now());
+      }
+    }
+    function fhRecordVideoPlayIntent(event) {
+      const player = event.target;
+      if (event.isTrusted && fhIsVideoFeedPlayer(player) && player.paused) {
+        videoPlayIntents.set(player, Date.now());
+      }
+    }
+    function fhMarkManualVideoPause(event) {
+      const player = event.target;
+      const intentAt = player && videoPauseIntents.get(player);
+      videoPauseIntents.delete(player);
+      if (event.isTrusted && intentAt && Date.now() - intentAt < 1500 &&
+          fhIsVideoFeedPlayer(player)) {
+        manuallyPausedVideos.add(player);
+      }
+    }
+    function fhClearManualVideoPause(event) {
+      const player = event.target;
+      const intentAt = player && videoPlayIntents.get(player);
+      videoPlayIntents.delete(player);
+      if (event.isTrusted && intentAt && Date.now() - intentAt < 1500 &&
+          fhIsVideoFeedPlayer(player)) {
+        manuallyPausedVideos.delete(player);
+      }
+    }
+    function fhShouldAutoPlayVideo(player) {
+      return !manuallyPausedVideos.has(player);
+    }
     let pendingVideoFileUrl = '';
     let pendingVideoFile = null;
 
@@ -1869,7 +1924,7 @@
         const active = activeTab === 'videos' && !dataSaverMode && visible[0]?.ratio >= 0.65
           ? visible[0].vid : null;
         visible.forEach(({ vid }) => {
-          if (vid === active) {
+          if (vid === active && fhShouldAutoPlayVideo(vid)) {
             if (fhActiveVideo !== vid) fhPauseOtherVideos(vid);
             vid.play().catch(() => {});
           } else {
