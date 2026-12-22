@@ -336,6 +336,59 @@ jobs:
           NODE
           echo "Installed and registered the native Messenger bubble bridge."
 
+      - name: Install and register native verified APK updater
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAVA_DIR="android/app/src/main/java/com/facehub/app"
+          RES="android/app/src/main/res"
+          mkdir -p "$JAVA_DIR" "$RES/xml"
+          cp native-android/src/main/java/com/facehub/app/FaceHUBUpdaterPlugin.java "$JAVA_DIR/FaceHUBUpdaterPlugin.java"
+          cat > "$RES/xml/facehub_update_file_paths.xml" <<'XML'
+          <paths xmlns:android="http://schemas.android.com/apk/res/android">
+              <files-path name="facehub_updates" path="updates/" />
+          </paths>
+          XML
+          APP_GRADLE="android/app/build.gradle"
+          if ! grep -q "androidx.core:core" "$APP_GRADLE"; then
+            cat >> "$APP_GRADLE" <<'GRADLE'
+
+          dependencies {
+              implementation 'androidx.core:core:1.15.0'
+          }
+          GRADLE
+          fi
+          node <<'NODE'
+          const fs = require('fs');
+          const main = 'android/app/src/main/java/com/facehub/app/MainActivity.java';
+          let source = fs.readFileSync(main, 'utf8');
+          if (!source.includes('registerPlugin(FaceHUBUpdaterPlugin.class)')) {
+            const anchor = 'registerPlugin(ChatBubblePlugin.class);';
+            if (!source.includes(anchor)) throw new Error('Could not find ChatBubblePlugin registration in MainActivity.');
+            source = source.replace(anchor, anchor + '\\n                  registerPlugin(FaceHUBUpdaterPlugin.class);');
+          }
+          fs.writeFileSync(main, source);
+          const manifest = 'android/app/src/main/AndroidManifest.xml';
+          let xml = fs.readFileSync(manifest, 'utf8');
+          if (!xml.includes('android.permission.REQUEST_INSTALL_PACKAGES')) {
+            xml = xml.replace(/<manifest\\b[^>]*>/, m => m + '\\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />');
+          }
+          if (!xml.includes('com.facehub.app.fileprovider')) {
+            const provider = [
+              '        <provider',
+              '            android:name="androidx.core.content.FileProvider"',
+              '            android:authorities="${applicationId}.fileprovider"',
+              '            android:exported="false"',
+              '            android:grantUriPermissions="true">',
+              '            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/facehub_update_file_paths" />',
+              '        </provider>'
+            ].join('\\n');
+            xml = xml.replace('</application>', provider + '\\n    </application>');
+          }
+          fs.writeFileSync(manifest, xml);
+          console.log('Registered the native updater, FileProvider, and package-install permission.');
+          NODE
+
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace
