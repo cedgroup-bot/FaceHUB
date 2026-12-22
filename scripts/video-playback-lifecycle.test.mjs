@@ -141,3 +141,41 @@ test('manual-pause detection ignores non-video event targets', () => {
   assert.equal(ctx.fhShouldAutoPlayVideo(button), true);
 });
 
+
+
+function loadVideoVisibilityHelpers() {
+  const helpers = source.match(/function fhUpdateVideoVisibility\(entries, visibility\) \{[\s\S]*?\n    \}/)?.[0]
+    + '\n' + source.match(/function fhGetActiveVisibleVideo\(visibility, tab, saverMode\) \{[\s\S]*?\n    \}/)?.[0];
+  assert.ok(helpers.includes('fhUpdateVideoVisibility'));
+  assert.ok(helpers.includes('fhGetActiveVisibleVideo'));
+  const context = { Map };
+  vm.createContext(context);
+  vm.runInContext(helpers, context);
+  return context;
+}
+
+test('video visibility tracking uses observer ratios and removes offscreen players', () => {
+  const ctx = loadVideoVisibilityHelpers();
+  const first = { id: 'first' };
+  const second = { id: 'second' };
+  const visibility = new Map();
+  ctx.fhUpdateVideoVisibility([
+    { target: first, isIntersecting: true, intersectionRatio: 0.72 },
+    { target: second, isIntersecting: true, intersectionRatio: 0.31 }
+  ], visibility);
+  assert.equal(ctx.fhGetActiveVisibleVideo(visibility, 'videos', false), first);
+  ctx.fhUpdateVideoVisibility([
+    { target: first, isIntersecting: false, intersectionRatio: 0 }
+  ], visibility);
+  assert.equal(visibility.has(first), false);
+  assert.equal(ctx.fhGetActiveVisibleVideo(visibility, 'videos', false), null);
+});
+
+test('video visibility tracking respects inactive tab and data saver mode', () => {
+  const ctx = loadVideoVisibilityHelpers();
+  const player = { id: 'visible' };
+  const visibility = new Map([[player, 0.95]]);
+  assert.equal(ctx.fhGetActiveVisibleVideo(visibility, 'feed', false), null);
+  assert.equal(ctx.fhGetActiveVisibleVideo(visibility, 'videos', true), null);
+  assert.equal(ctx.fhGetActiveVisibleVideo(visibility, 'videos', false), player);
+});
