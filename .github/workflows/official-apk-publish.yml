@@ -79,7 +79,16 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Install Android build tools
-        uses: android-actions/setup-android@v3
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${ANDROID_HOME:?ANDROID_HOME is not configured on the GitHub runner}"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+          test -x "$SDKMANAGER" || { echo "::error::Android SDK command-line tools (sdkmanager) were not found."; exit 1; }
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "build-tools;36.0.0"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
 
       - name: Verify APK package, version, minimum SDK, and production signature
         env:
