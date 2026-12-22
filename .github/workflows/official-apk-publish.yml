@@ -161,7 +161,6 @@ jobs:
             exit 1
           fi
 
-          # Build-tools were installed in the preceding step using the resolved SDKMANAGER path.
           BT="$ANDROID_HOME/build-tools/36.0.0"
           "$BT/apksigner" verify --verbose "$APK"
           BADGING="$("$BT/aapt" dump badging "$APK")"
@@ -189,7 +188,7 @@ jobs:
         run: |
           set -euo pipefail
           RELEASES="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -s 'add')"
-          BASELINE_TAG="$(jq -r '[.[] | select(.draft == false and .prerelease == false and (.assets | any(.name | test("^FaceHUB-v[0-9]+\.[0-9]+\.[0-9]+-release\.apk$")))] | sort_by(.published_at) | last | .tag_name // empty' <<<"$RELEASES")"
+          BASELINE_TAG="$(jq -r '[.[] | select(.draft == false and .prerelease == false and (.assets | any(.name | test("^FaceHUB-v[0-9]+[.][0-9]+[.][0-9]+-release[.]apk$"))))] | sort_by(.published_at) | last | .tag_name // empty' <<<"$RELEASES")"
           [[ "$BASELINE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::No stable FaceHUB release with a signed APK is available as an update baseline."; exit 1; }
           BASELINE_VERSION="${BASELINE_TAG#v}"
           BASELINE_APK="FaceHUB-${BASELINE_TAG}-release.apk"
