@@ -727,6 +727,8 @@ jobs:
         env:
           # Enable software TCG acceleration on hosted Android emulator runners.
           ANDROID_I_WANT_MY_TCG: 'yes'
+          FACEHUB_EXPECTED_BASELINE_VERSION: "1.1.0"
+          FACEHUB_EXPECTED_UPDATE_VERSION: ${{ needs.build.outputs.app_version }}
         with:
           api-level: 26
           arch: x86_64
