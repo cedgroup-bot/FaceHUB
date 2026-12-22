@@ -1,0 +1,141 @@
+name: FaceHUB Official APK Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful FaceHUB Android APK build run containing the signed release artifact
+        type: string
+        required: true
+        default: "50998758605"
+      version:
+        description: APK version to publish (must match the APK itself)
+        type: string
+        required: true
+        default: "1.1.2"
+      confirm_publish:
+        description: I confirm this will create the public GitHub release and publish the APK
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: facehub-official-publish-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: inputs.confirm_publish == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Validate source build run and successful APK build job
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::Source run ID must be numeric."; exit 1; }
+          [[ "$EXPECTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Version must use MAJOR.MINOR.PATCH."; exit 1; }
+
+          RUN="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")"
+          BRANCH="$(jq -r '.head_branch' <<<"$RUN")"
+          SHA="$(jq -r '.head_sha' <<<"$RUN")"
+          WORKFLOW="$(jq -r '.path' <<<"$RUN")"
+          EVENT="$(jq -r '.event' <<<"$RUN")"
+          if [[ "$BRANCH" != "main" || "$WORKFLOW" != ".github/workflows/android-debug.yml" || "$EVENT" != "workflow_dispatch" || -z "$SHA" ]]; then
+            echo "::error::Source must be a manually dispatched FaceHUB Android APK workflow run on main."
+            exit 1
+          fi
+
+          JOBS="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/jobs?per_page=100" | jq -s '[.[].jobs[]]')"
+          BUILD_CONCLUSION="$(jq -r '[.[] | select(.name == "build")][0].conclusion // empty' <<<"$JOBS")"
+          if [[ "$BUILD_CONCLUSION" != "success" ]]; then
+            echo "::error::The source run's APK build job did not succeed (conclusion: ${BUILD_CONCLUSION:-missing})."
+            exit 1
+          fi
+
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "Validated source run $SOURCE_RUN_ID, main@$SHA, build job success."
+
+      - name: Download signed release APK from source run
+        uses: actions/download-artifact@v4
+        with:
+          name: FaceHUB-v${{ inputs.version }}-release
+          path: release-apk
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Install Android build tools
+        uses: android-actions/setup-android@v3
+
+      - name: Verify APK package, version, minimum SDK, and production signature
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+          EXPECTED_CERT_SHA256: ${{ secrets.FACEHUB_RELEASE_CERT_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="release-apk/app-release.apk"
+          test -s "$APK" || { echo "::error::Expected release-apk/app-release.apk was not found."; exit 1; }
+          if [[ ! "$EXPECTED_CERT_SHA256" =~ ^[0-9A-Fa-f:]{64,95}$ ]]; then
+            echo "::error::FACEHUB_RELEASE_CERT_SHA256 is missing or malformed."
+            exit 1
+          fi
+
+          sdkmanager "build-tools;36.0.0"
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          "$BT/apksigner" verify --verbose "$APK"
+          BADGING="$("$BT/aapt" dump badging "$APK")"
+          grep -q "package: name='com.facehub.app'" <<<"$BADGING"
+          grep -q "versionName='$EXPECTED_VERSION'" <<<"$BADGING"
+          grep -q "sdkVersion:'24'" <<<"$BADGING"
+
+          ACTUAL_CERT="$("$BT/apksigner" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_CERT="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [[ ! "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ || "$ACTUAL_CERT" != "$EXPECTED_CERT" ]]; then
+            echo "::error::APK signing certificate does not match the pinned production certificate."
+            exit 1
+          fi
+
+          cp "$APK" "FaceHUB-v${EXPECTED_VERSION}-release.apk"
+          sha256sum "FaceHUB-v${EXPECTED_VERSION}-release.apk" > "FaceHUB-v${EXPECTED_VERSION}-release.apk.sha256"
+          echo "APK identity, version, min SDK, signature, and SHA-256 checks passed."
+
+      - name: Refuse to overwrite an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "::error::Release v$VERSION already exists. This workflow will not overwrite an official release."
+            exit 1
+          fi
+
+      - name: Publish official GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "v$VERSION" \
+            "FaceHUB-v$VERSION-release.apk" \
+            "FaceHUB-v$VERSION-release.apk.sha256" \
+            --target "$SOURCE_SHA" \
+            --title "FaceHUB v$VERSION" \
+            --notes "Official signed FaceHUB Android APK. Package: com.facehub.app. Production signing certificate and APK identity were verified by the FaceHUB Official APK Publish workflow. SHA-256 checksum is attached."
+
+      - name: Report release URL
+        env:
+          VERSION: ${{ inputs.version }}
+        run: echo "Official release published at https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
