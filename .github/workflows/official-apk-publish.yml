@@ -70,6 +70,24 @@ jobs:
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "Validated source run $SOURCE_RUN_ID, main@$SHA, build job success."
 
+      - name: Verify signed release artifact exists in source run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          EXPECTED_ARTIFACT: FaceHUB-v${{ inputs.version }}-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARTIFACTS="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100" | jq -s '[.[].artifacts[]]')"
+          MATCH="$(jq --arg name "$EXPECTED_ARTIFACT" '[.[] | select(.name == $name and .expired == false)] | length' <<<"$ARTIFACTS")"
+          if [[ "$MATCH" != "1" ]]; then
+            echo "::error::Source run $SOURCE_RUN_ID does not contain the required non-expired signed artifact '$EXPECTED_ARTIFACT'. Re-run FaceHUB Android APK on main with production signing secrets configured; do not use a push/PR debug-only build."
+            echo "Available artifacts:"
+            jq -r '.[].name + (if .expired then " (expired)" else "" end)' <<<"$ARTIFACTS"
+            exit 1
+          fi
+          echo "Verified required signed release artifact: $EXPECTED_ARTIFACT"
+
       - name: Download signed release APK from source run
         uses: actions/download-artifact@v4
         with:
