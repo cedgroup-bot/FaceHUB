@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+WORKSPACE="${GITHUB_WORKSPACE:?GITHUB_WORKSPACE is required}"
+PACKAGE="com.facehub.app"
+APK="$(find "$WORKSPACE" -type f -path '*/outputs/apk/debug/*.apk' -print -quit)"
+
+diagnostics() {
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    echo "::error::Android 7 smoke test failed (exit $status)"
+    echo "::group::Android 7 emulator diagnostics"
+    echo "APK path: ${APK:-<not found>}"
+    if [ -n "${APK:-}" ]; then ls -l "$(dirname "$APK")" || true; fi
+    adb devices -l || true
+    adb shell getprop sys.boot_completed || true
+    adb shell service check package || true
+    adb shell service check activity || true
+    adb shell dumpsys activity activities | tail -n 100 || true
+    adb shell dumpsys package "$PACKAGE" | tail -n 100 || true
+    adb logcat -d -b all -v threadtime -t 500 || true
+    echo "::endgroup::"
+  fi
+  exit "$status"
+}
+trap diagnostics EXIT
+
+if [ -z "$APK" ] || [ ! -s "$APK" ]; then
+  echo "::error::Debug APK was not found or is empty under $WORKSPACE."
+  find "$WORKSPACE/android" -maxdepth 9 -type f -name '*.apk' -print || true
+  exit 1
+fi
+
+for service in package activity; do
+  ready=false
+  for attempt in $(seq 1 90); do
+    if adb shell service check "$service" 2>/dev/null | grep -q found; then
+      ready=true
+      break
+    fi
+    sleep 2
+  done
+  [ "$ready" = true ] || { echo "::error::Android service $service did not become ready."; exit 1; }
+done
+
+BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
+printf '%s\n' "$BADGING" | grep -q "package: name='$PACKAGE'"
+printf '%s\n' "$BADGING" | grep -q "sdkVersion:'24'"
+printf '%s\n' "$BADGING" | grep -q "targetSdkVersion:'36'"
+
+adb install -r "$APK"
+adb shell am force-stop "$PACKAGE"
+adb logcat -c || true
+adb shell monkey -p "$PACKAGE" 1
+APP_PID=""
+for attempt in $(seq 1 30); do
+  APP_PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' | awk '{print $1}')"
+  if [ -n "$APP_PID" ]; then break; fi
+  sleep 2
+done
+[ -n "$APP_PID" ] || { echo "::error::FaceHUB process did not start."; exit 1; }
+
+echo "FaceHUB started with PID $APP_PID; checking startup stability."
+sleep 15
+CURRENT_PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' | awk '{print $1}')"
+[ "$CURRENT_PID" = "$APP_PID" ] || { echo "::error::FaceHUB process did not remain stable for 15 seconds."; exit 1; }
+
+echo "PASS: FaceHUB installed, launched, and remained alive on Android 7/API 24 (PID $CURRENT_PID)."
