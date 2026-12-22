@@ -53,9 +53,9 @@ test('extracts a bounded JPEG frame and revokes its object URL', async () => {
 test('video poster generation, private persistence, and Feed rendering are wired', async () => {
   const html = await readFile(new URL('../www/index.html', import.meta.url), 'utf8');
   const backend = await readFile(new URL('../www/src/backend.js', import.meta.url), 'utf8');
-  assert.match(html, /media\\.thumbnailUrl \\? `poster="/);
-  assert.match(backend, /createVideoThumbnailBlob\\(file\\)/);
-  assert.match(backend, /storage_path: thumbnailPath/);
-  assert.match(backend, /posterPathByPost/);
-  assert.match(backend, /signedSocialMediaBatch\\(feedMediaPaths\\)/);
+  assert.ok(html.includes("media.thumbnailUrl ? `poster="));
+  assert.ok(backend.includes("createVideoThumbnailBlob(file)"));
+  assert.ok(backend.includes("storage_path: thumbnailPath"));
+  assert.ok(backend.includes("posterPathByPost"));
+  assert.ok(backend.includes("signedSocialMediaBatch(feedMediaPaths)"));
 });
