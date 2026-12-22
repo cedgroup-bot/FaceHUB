@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { selectProfileReposts, sortProfileReposts } from '../www/src/profile-reposts.js';
 
 test('profile Reposts includes only reposts created by the profile owner', () => {
@@ -36,4 +37,10 @@ test('profile Reposts place missing or invalid timestamps last without throwing'
   ];
   assert.deepEqual(sortProfileReposts(reposts).map(post => post.id), ['valid', 'invalid', 'missing']);
   assert.deepEqual(sortProfileReposts(null), []);
+});
+
+test('profile Reposts selector is imported and exposed to the profile renderer', () => {
+  const source = readFileSync(new URL('../www/src/main.js', import.meta.url), 'utf8');
+  assert.match(source, /import\s+\{\s*selectProfileReposts\s*\}\s+from\s+['"]\.\/profile-reposts\.js['"]/);
+  assert.match(source, /window\.FaceHUB\.api\s*=\s*\{[\s\S]*?\bselectProfileReposts\b/);
 });
