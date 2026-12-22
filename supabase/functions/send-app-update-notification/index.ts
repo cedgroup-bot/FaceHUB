@@ -35,11 +35,16 @@ Deno.serve(async req => {
       return json({ error: "Invalid GitHub Actions OIDC token" }, 401);
     }
 
-    // Restrict privileged push fan-out to manual releases from this repository's main workflow.
+    // Restrict privileged push fan-out to explicitly allowlisted manual workflows on main.
+    const allowedWorkflows = new Set([
+      "cedgroup-bot/FaceHUB/.github/workflows/android-debug.yml@refs/heads/main",
+      "cedgroup-bot/FaceHUB/.github/workflows/notify-existing-release.yml@refs/heads/main"
+    ]);
     if (
       claims.repository !== "cedgroup-bot/FaceHUB" ||
       claims.ref !== "refs/heads/main" ||
-      claims.workflow_ref !== "cedgroup-bot/FaceHUB/.github/workflows/android-debug.yml@refs/heads/main" ||
+      typeof claims.workflow_ref !== "string" ||
+      !allowedWorkflows.has(claims.workflow_ref) ||
       claims.event_name !== "workflow_dispatch"
     ) {
       return json({ error: "GitHub Actions identity is not authorized to publish app updates" }, 403);
