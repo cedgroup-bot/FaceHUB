@@ -6,6 +6,8 @@ This is the release runbook for the official, production-signed Android APK. The
 
 Open **GitHub → Actions → FaceHUB Official APK Publish → Run workflow**:
 
+The workflow deploys through the GitHub Environment named `facehub-production`. In **Settings → Environments → facehub-production**, configure required reviewers and deployment branch restrictions if you want GitHub to require an additional human approval before the publish job proceeds. The workflow references this environment; the approval policy itself must be configured in repository settings.
+
 - Repository: `cedgroup-bot/FaceHUB`
 - Workflow file: `.github/workflows/official-apk-publish.yml`
 - Branch: `main` (the publisher checks out the main-branch validation scripts)
