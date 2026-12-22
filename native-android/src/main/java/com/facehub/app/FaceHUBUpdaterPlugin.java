@@ -379,15 +379,19 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                             call.resolve(permission);
                             return;
                         }
-                        Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+                        // ACTION_VIEW with the APK MIME type is broadly handled by OEM
+                        // package installers, including Samsung's installer.
+                        // ACTION_INSTALL_PACKAGE is not consistently routed by OEM
+                        // installers when the APK is supplied through a content:// URI.
+                        Intent intent = new Intent(Intent.ACTION_VIEW);
                         intent.setDataAndType(uri, "application/vnd.android.package-archive");
-                        // Keep the URI in ClipData as well as data: Android 7/8 package
-                        // installer implementations differ in how they propagate grants.
                         intent.setClipData(ClipData.newRawUri("FaceHUB update APK", uri));
                         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                        // Use the captured foreground Activity rather than starting the
-                        // installer from an application-context NEW_TASK. Android 8's
-                        // package installer then receives the URI grant in the caller task.
+                        // Keep launch in the foreground Activity task so Android receives
+                        // the temporary FileProvider read grant for the exact content URI.
+                        if (intent.resolveActivity(appContext.getPackageManager()) == null) {
+                            throw new IllegalStateException("No Android package installer can handle an APK content URI.");
+                        }
                         activity.startActivity(intent);
                         JSObject result = new JSObject();
                         result.put("installerLaunched", true);
