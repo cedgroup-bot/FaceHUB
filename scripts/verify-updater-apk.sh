@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# Inspect the generated APK artifact. Source-template checks alone cannot detect
-# missing Capacitor registration, merged manifest entries, or packaged XML.
+# Validate updater integration in the final APK, including builds where AGP
+# resource shrinking has collapsed/obfuscated physical res/ filenames.
 set -euo pipefail
 APK="${1:?Usage: verify-updater-apk.sh path/to/app.apk}"
 SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 [ -n "$SDK_ROOT" ] || { echo "::error::Android SDK path is not configured."; exit 1; }
 BT="${ANDROID_BUILD_TOOLS:-$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)}"
 AAPT="$BT/aapt"
-AAPT2="$BT/aapt2"
 [ -x "$AAPT" ] || { echo "::error::aapt was not found in $BT."; exit 1; }
-[ -x "$AAPT2" ] || { echo "::error::aapt2 was not found in $BT."; exit 1; }
 test -s "$APK"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# Inspect the merged manifest and resolve the FileProvider resource reference.
-"$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml > "$TMP/manifest.txt"
+# Decode the final merged binary manifest. The manifest's resource ID, not a
+# ZIP filename, is the authoritative link to the FileProvider XML resource.
+"$AAPT" dump xmltree "$APK" AndroidManifest.xml > "$TMP/manifest.txt"
 grep -Fq 'androidx.core.content.FileProvider' "$TMP/manifest.txt" || { echo "::error::FileProvider class missing from merged APK manifest."; exit 1; }
 grep -Fq 'com.facehub.app.updates.fileprovider' "$TMP/manifest.txt" || { echo "::error::Updater FileProvider authority missing or incorrect."; exit 1; }
 grep -Fq 'android.permission.REQUEST_INSTALL_PACKAGES' "$TMP/manifest.txt" || { echo "::error::REQUEST_INSTALL_PACKAGES missing."; exit 1; }
+grep -Fq 'android.support.FILE_PROVIDER_PATHS' "$TMP/manifest.txt" || { echo "::error::FileProvider paths metadata missing from merged APK manifest."; exit 1; }
 
 # D8 may split the application into multiple dex files; inspect every dex entry.
 unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\.dex$' > "$TMP/dex-list.txt" || true
@@ -30,27 +30,35 @@ done < "$TMP/dex-list.txt"
 grep -Fq 'FaceHUBUpdaterPlugin' "$TMP/dex-strings.txt" || { echo "::error::FaceHUBUpdaterPlugin is absent from all DEX files."; exit 1; }
 grep -Fq 'FaceHUBUpdater' "$TMP/dex-strings.txt" || { echo "::error::Capacitor updater plugin name is absent from all DEX files."; exit 1; }
 
-# Do not infer resource presence from ZIP member names. Android's resource table
-# is authoritative and aapt resolves compiled binary XML through that table.
-RESOURCE_NAME='com.facehub.app:xml/facehub_update_file_paths'
+# Resource shrinking can rename physical APK members (for example res/-8.xml)
+# while retaining the logical resource name/ID in resources.arsc. Never use
+# unzip -Z1 | grep 'res/xml/facehub_update_file_paths.xml' as a presence test.
 "$AAPT" dump resources "$APK" > "$TMP/resources.txt"
-if ! grep -Fq "$RESOURCE_NAME" "$TMP/resources.txt"; then
-  echo "::error::Updater FileProvider XML is not registered in the packaged Android resource table."
-  echo "Resource-table entries matching FaceHUB/updater/xml:"
-  grep -Ei 'facehub|updater|xml/' "$TMP/resources.txt" | head -80 || true
-  echo "APK XML ZIP members:"
-  unzip -Z1 "$APK" | grep -E '(^|/)res/xml/|resources\.arsc' || true
+RESOURCE_LINE="$(grep -F 'com.facehub.app:xml/facehub_update_file_paths' "$TMP/resources.txt" | head -1 || true)"
+if [ -z "$RESOURCE_LINE" ]; then
+  echo "::error::Updater XML logical resource is absent from the packaged Android resource table."
+  echo "Relevant packaged resource-table entries:"
+  grep -Ei 'facehub|file_provider|xml/' "$TMP/resources.txt" | head -100 || true
+  echo "Physical XML members (may be renamed by resource shrinking):"
+  unzip -Z1 "$APK" | grep -E '^res/.*\.xml$' | head -100 || true
   exit 1
 fi
 
-# Decode through aapt's resource-aware XML dumper. This works with compiled
-# binary XML and avoids depending on a particular ZIP member layout.
-if ! "$AAPT" dump xmltree "$APK" res/xml/facehub_update_file_paths.xml > "$TMP/paths.txt" 2>"$TMP/paths-error.txt"; then
-  echo "::error::Updater XML is present in resources.arsc but could not be decoded by aapt."
-  cat "$TMP/paths-error.txt" || true
-  grep -F "$RESOURCE_NAME" "$TMP/resources.txt" || true
+# Resolve the resource ID from resources.arsc and confirm the merged manifest
+# references that same ID. The source XML's exact contents are checked before
+# compilation by the native-updater staging step in android-debug.yml.
+RESOURCE_ID="$(awk -v name='com.facehub.app:xml/facehub_update_file_paths' '
+  $1 == "resource" && index($0, name) { print $2; exit }
+' "$TMP/resources.txt")"
+if [ -z "$RESOURCE_ID" ]; then
+  echo "::error::Could not resolve updater XML resource ID from resources.arsc."
+  echo "$RESOURCE_LINE"
   exit 1
 fi
-grep -Fq 'facehub_update_cache' "$TMP/paths.txt" || { echo "::error::Packaged cache FileProvider root missing."; cat "$TMP/paths.txt"; exit 1; }
-grep -Fq 'facehub_updates' "$TMP/paths.txt" || { echo "::error::Packaged saved-update FileProvider root missing."; cat "$TMP/paths.txt"; exit 1; }
-echo "PASS: generated APK includes updater bytecode, merged provider authority, install permission, and both resource-table-resolved FileProvider roots."
+if ! grep -Fq "$RESOURCE_ID" "$TMP/manifest.txt"; then
+  echo "::error::Merged FileProvider manifest does not reference the packaged updater XML resource ID $RESOURCE_ID."
+  grep -A12 -B5 'FILE_PROVIDER_PATHS' "$TMP/manifest.txt" || true
+  exit 1
+fi
+
+echo "PASS: final APK contains updater plugin bytecode and a FileProvider manifest reference to the logical updater XML resource ($RESOURCE_ID). Physical resource filename obfuscation is supported."
