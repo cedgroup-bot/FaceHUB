@@ -29,7 +29,7 @@ function queueTokenRegistration() {
   return operation;
 }
 
-async function installListeners() {
+export async function initializePushListeners() {
   if (listenerInstallInFlight) return listenerInstallInFlight;
   listenerInstallInFlight = (async () => {
     const listeners = [
@@ -81,7 +81,7 @@ export async function syncPushRegistration(userId) {
   }
 
   activeUserId = nextUserId;
-  await installListeners();
+  await initializePushListeners();
 
   // Reassign an already-known native token immediately on account switch.
   // Do this before permission checks: permission denial must not leave the
