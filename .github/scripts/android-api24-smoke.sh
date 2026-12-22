@@ -44,10 +44,16 @@ for service in package activity; do
   [ "$ready" = true ] || { echo "::error::Android service $service did not become ready."; exit 1; }
 done
 
+DEVICE_API="$(adb shell getprop ro.build.version.sdk | tr -d '\\r')"
+if [ "$DEVICE_API" != "$EXPECTED_API_LEVEL" ]; then
+  echo "::error::Expected Android API $EXPECTED_API_LEVEL but emulator reports API $DEVICE_API."
+  exit 1
+fi
+
 BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
 BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
 printf '%s\n' "$BADGING" | grep -q "package: name='$PACKAGE'"
-printf '%s\n' "$BADGING" | grep -q "sdkVersion:'$EXPECTED_API_LEVEL'"
+printf '%s\n' "$BADGING" | grep -q "sdkVersion:'24'"
 printf '%s\n' "$BADGING" | grep -q "targetSdkVersion:'36'"
 
 adb install -r "$APK"
