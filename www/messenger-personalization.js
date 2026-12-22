@@ -28,9 +28,14 @@
   }
   function renderNotices(){
     const box=document.getElementById('chat-messages');if(!box||!activeId)return;
-    box.querySelectorAll('[data-fh-local-notice]').forEach(n=>n.remove());
-    (prefs().notices||[]).slice(-8).forEach(item=>{
-      const n=document.createElement('div');n.dataset.fhLocalNotice='1';n.className='mx-auto my-2 max-w-[90%] rounded-full px-3 py-1 text-center text-[10px]';n.style.cssText='background:rgba(100,116,139,.14);color:inherit';n.textContent=item.text;box.appendChild(n);
+    const notices=(prefs().notices||[]).slice(-8);
+    const key=notices.map(item=>String(item.id||'')+'|'+String(item.text||'')).join('\n');
+    const existing=Array.from(box.querySelectorAll('[data-fh-local-notice]'));
+    const current=existing.map(node=>(node.dataset.fhNoticeId||'')+'|'+(node.textContent||'')).join('\n');
+    if(current===key)return;
+    existing.forEach(node=>node.remove());
+    notices.forEach(item=>{
+      const n=document.createElement('div');n.dataset.fhLocalNotice='1';n.dataset.fhNoticeId=String(item.id||'');n.className='mx-auto my-2 max-w-[90%] rounded-full px-3 py-1 text-center text-[10px]';n.style.cssText='background:rgba(100,116,139,.14);color:inherit';n.textContent=String(item.text||'');box.appendChild(n);
     });
   }
   function applyTheme(){
