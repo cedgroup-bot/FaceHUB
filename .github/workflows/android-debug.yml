@@ -555,9 +555,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${FACEHUB_KEYSTORE_BASE64:-}" ] || [ -z "${FACEHUB_KEYSTORE_PASSWORD:-}" ] || [ -z "${FACEHUB_KEY_ALIAS:-}" ] || [ -z "${FACEHUB_KEY_PASSWORD:-}" ] || [ -z "${FACEHUB_RELEASE_CERT_SHA256:-}" ]; then
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Production APK not built: production keystore/signing secrets are not all configured."
-            exit 0
+            echo "::error::Manual release build requires all production signing secrets: FACEHUB_KEYSTORE_BASE64, FACEHUB_KEYSTORE_PASSWORD, FACEHUB_KEY_ALIAS, FACEHUB_KEY_PASSWORD, and FACEHUB_RELEASE_CERT_SHA256. Configure the missing GitHub Actions secrets before retrying."
+            exit 1
           fi
           KEYSTORE="$RUNNER_TEMP/facehub-production.jks"
           printf '%s' "$FACEHUB_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
@@ -654,17 +653,21 @@ jobs:
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "package: name='com.facehub.app'"
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "sdkVersion:'24'"
           echo "Verified production APK package and pinned signing certificate SHA-256: $ACTUAL"
-      - name: Download previous production APK for update test
-        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request') && steps.release_signing.outputs.available == 'true'
-        uses: actions/download-artifact@v4
-        with:
-          name: FaceHUB-v1.0.30-release
-          path: ${{ runner.temp }}/facehub-baseline
-          repository: ${{ github.repository }}
-          run-id: '50714280095'
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download latest published production APK for update test
+        id: production_baseline
+        if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${{ runner.temp }}/facehub-baseline"
+          gh release download v1.1.2 --pattern 'FaceHUB-v1.1.2-release.apk' --dir "${{ runner.temp }}/facehub-baseline"
+          test -s "${{ runner.temp }}/facehub-baseline/FaceHUB-v1.1.2-release.apk"
+          mv "${{ runner.temp }}/facehub-baseline/FaceHUB-v1.1.2-release.apk" "${{ runner.temp }}/facehub-baseline/app-release.apk"
+          test -s "${{ runner.temp }}/facehub-baseline/app-release.apk"
+          echo "available=true" >> "$GITHUB_OUTPUT"
       - name: Install previous release and update in place on Android 8 (API 26)
-        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request') && steps.release_signing.outputs.available == 'true'
+        if: github.event_name == 'workflow_dispatch' && steps.release_signing.outputs.available == 'true' && steps.production_baseline.outputs.available == 'true'
         uses: reactivecircus/android-emulator-runner@v2
         env:
           # Enable software TCG acceleration on hosted Android emulator runners.
@@ -700,116 +703,3 @@ jobs:
             android/app/build/outputs/apk/debug/facehub-build-audit.txt
           if-no-files-found: error
           retention-days: 7
-  validate-production-update:
-    needs: build
-    if: github.event_name == 'workflow_dispatch' && needs.build.outputs.release_available == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-      - name: Download official production v1.1.0 baseline APK
-        uses: actions/download-artifact@v4
-        with:
-          name: FaceHUB-v1.1.0-release
-          run-id: 50917969908
-          github-token: ${{ github.token }}
-          path: baseline
-      - name: Download newly signed release APK
-        uses: actions/download-artifact@v4
-        with:
-          name: FaceHUB-v${{ needs.build.outputs.app_version }}-release
-          path: update
-      - name: Validate production in-place update on Android 8/API 26
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          # Enable software TCG acceleration on hosted Android emulator runners.
-          ANDROID_I_WANT_MY_TCG: 'yes'
-          FACEHUB_EXPECTED_BASELINE_VERSION: "1.1.0"
-          FACEHUB_EXPECTED_UPDATE_VERSION: ${{ needs.build.outputs.app_version }}
-        with:
-          api-level: 26
-          arch: x86_64
-          profile: pixel_2
-          script: |
-            chmod +x scripts/test-production-update.sh
-            scripts/test-production-update.sh baseline/app-release.apk update/app-release.apk
-      - name: Upload Android 8 update validation log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: FaceHUB-Android8-Production-Update-Validation
-          path: facehub-android8-update-validation.txt
-          if-no-files-found: ignore
-          retention-days: 14
-  publish-release:
-    needs: [build, validate-production-update]
-    if: github.event_name == 'workflow_dispatch' && needs.build.outputs.release_available == 'true' && needs.validate-production-update.result == 'success'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: package.json
-      - id: app_version
-        shell: bash
-        run: |
-          VERSION="$(node -p "require('./package.json').version")"
-          echo "name=$VERSION" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
-        with:
-          name: FaceHUB-v${{ steps.app_version.outputs.name }}-release
-          path: release
-      - name: Publish signed APK and checksum as stable release assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION="${{ steps.app_version.outputs.name }}"
-          TAG="v${VERSION}"
-          ASSET="FaceHUB-v${VERSION}-release.apk"
-          mv release/app-release.apk "$ASSET"
-          sha256sum "$ASSET" > "$ASSET.sha256"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" "$ASSET" "$ASSET.sha256" \
-              --title "FaceHUB v${VERSION}" \
-              --notes "Stable FaceHUB Android release. Android verifies the existing production signing identity during in-place installation."
-          else
-            gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber
-          fi
-
-  notify-release:
-    needs: [build, publish-release]
-    if: github.event_name == 'workflow_dispatch' && needs.publish-release.result == 'success'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Send update notification using GitHub OIDC
-        env:
-          SUPABASE_URL: ${{ secrets.FACEHUB_SUPABASE_URL }}
-          VERSION: ${{ needs.build.outputs.app_version }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -z "${SUPABASE_URL:-}" ]; then
-            echo "::error::FACEHUB_SUPABASE_URL is not configured."
-            exit 1
-          fi
-          TOKEN_RESPONSE="$(curl --fail-with-body --silent --show-error \
-            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            --get --data-urlencode "audience=facehub-release-notify" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL")"
-          OIDC_TOKEN="$(printf '%s' "$TOKEN_RESPONSE" | jq -er '.value')"
-          test -n "$OIDC_TOKEN"
-          curl --fail-with-body --silent --show-error --max-time 45 \
-            -X POST "${SUPABASE_URL%/}/functions/v1/send-app-update-notification" \
-            -H "Authorization: Bearer ${OIDC_TOKEN}" \
-            -H "Content-Type: application/json" \
-            --data "{\"version\":\"${VERSION}\",\"release_url\":\"https://github.com/cedgroup-bot/FaceHUB/releases/tag/v${VERSION}\"}"

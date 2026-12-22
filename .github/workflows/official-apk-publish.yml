@@ -1,4 +1,5 @@
 name: FaceHUB Official APK Publish
+run-name: "FaceHUB v${{ inputs.version }} official publish · source run ${{ inputs.source_run_id }}"
 
 on:
   workflow_dispatch:
@@ -7,12 +8,12 @@ on:
         description: Successful FaceHUB Android APK build run containing the signed release artifact
         type: string
         required: true
-        default: "50998758605"
+        default: ""
       version:
         description: APK version to publish (must match the APK itself)
         type: string
         required: true
-        default: "1.1.2"
+        default: "1.1.3"
       confirm_publish:
         description: I confirm this will create the public GitHub release and publish the APK
         type: boolean
@@ -22,6 +23,7 @@ on:
 permissions:
   contents: write
   actions: read
+  id-token: write
 
 concurrency:
   group: facehub-official-publish-${{ inputs.version }}
@@ -29,10 +31,19 @@ concurrency:
 
 jobs:
   publish:
-    if: inputs.confirm_publish == true
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment:
+      name: facehub-production
+      url: https://github.com/${{ github.repository }}/releases/tag/v${{ inputs.version }}
     steps:
+      - name: Require explicit publish confirmation
+        if: inputs.confirm_publish != true
+        run: |
+          echo "::error::Publishing was not confirmed. Enable the confirmation checkbox and dispatch again."
+          exit 1
+
       - name: Check out FaceHUB validation scripts
         uses: actions/checkout@v4
         with:
@@ -54,9 +65,16 @@ jobs:
           BRANCH="$(jq -r '.head_branch' <<<"$RUN")"
           SHA="$(jq -r '.head_sha' <<<"$RUN")"
           WORKFLOW="$(jq -r '.path' <<<"$RUN")"
+          WORKFLOW="${WORKFLOW%%@*}"
           EVENT="$(jq -r '.event' <<<"$RUN")"
+          RUN_STATUS="$(jq -r '.status' <<<"$RUN")"
+          RUN_CONCLUSION="$(jq -r '.conclusion // empty' <<<"$RUN")"
           if [[ "$BRANCH" != "main" || "$WORKFLOW" != ".github/workflows/android-debug.yml" || "$EVENT" != "workflow_dispatch" || -z "$SHA" ]]; then
             echo "::error::Source must be a manually dispatched FaceHUB Android APK workflow run on main."
+            exit 1
+          fi
+          if [[ "$RUN_STATUS" != "completed" || "$RUN_CONCLUSION" != "success" ]]; then
+            echo "::error::Source workflow run must be completed successfully (status=$RUN_STATUS, conclusion=${RUN_CONCLUSION:-missing})."
             exit 1
           fi
 
@@ -67,8 +85,35 @@ jobs:
             exit 1
           fi
 
+          SOURCE_PACKAGE_VERSION="$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$SHA" | jq -r '.content' | base64 --decode | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(JSON.parse(s).version||''))")"
+          if [[ "$SOURCE_PACKAGE_VERSION" != "$EXPECTED_VERSION" ]]; then
+            echo "::error::Source run commit package.json is v$SOURCE_PACKAGE_VERSION, but requested publish version is v$EXPECTED_VERSION."
+            exit 1
+          fi
+
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-          echo "Validated source run $SOURCE_RUN_ID, main@$SHA, build job success."
+          echo "Validated source run $SOURCE_RUN_ID, main@$SHA, package v$SOURCE_PACKAGE_VERSION, build job success."
+
+      - name: Verify signed release artifact exists in source run
+        id: artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          EXPECTED_ARTIFACT: FaceHUB-v${{ inputs.version }}-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARTIFACTS="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100" | jq -s '[.[].artifacts[]]')"
+          MATCH="$(jq --arg name "$EXPECTED_ARTIFACT" '[.[] | select(.name == $name and .expired == false and (.size_in_bytes // 0) > 0)] | length' <<<"$ARTIFACTS")"
+          if [[ "$MATCH" != "1" ]]; then
+            echo "::error::Source run $SOURCE_RUN_ID does not contain the required non-expired signed artifact '$EXPECTED_ARTIFACT'. Re-run FaceHUB Android APK on main with production signing secrets configured; do not use a push/PR debug-only build."
+            echo "Available artifacts:"
+            jq -r '.[].name + (if .expired then " (expired)" else "" end)' <<<"$ARTIFACTS"
+            exit 1
+          fi
+          ARTIFACT_ID="$(jq -r --arg name "$EXPECTED_ARTIFACT" '[.[] | select(.name == $name and .expired == false and (.size_in_bytes // 0) > 0)][0].id // empty' <<<"$ARTIFACTS")"
+          echo "artifact_id=$ARTIFACT_ID" >> "$GITHUB_OUTPUT"
+          echo "Verified exactly one non-empty, non-expired signed release artifact: $EXPECTED_ARTIFACT (id $ARTIFACT_ID)"
 
       - name: Download signed release APK from source run
         uses: actions/download-artifact@v4
@@ -77,6 +122,18 @@ jobs:
           path: release-apk
           run-id: ${{ inputs.source_run_id }}
           github-token: ${{ github.token }}
+
+      - name: Verify downloaded artifact contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t APKS < <(find release-apk -maxdepth 1 -type f -name '*.apk' -print)
+          if [[ "${#APKS[@]}" -ne 1 || "${APKS[0]}" != "release-apk/app-release.apk" ]]; then
+            echo "::error::Expected exactly one APK named release-apk/app-release.apk in the selected source artifact."
+            find release-apk -maxdepth 2 -type f -printf '%p (%s bytes)\\n' || true
+            exit 1
+          fi
+          test -s "${APKS[0]}"
 
       - name: Install Android build tools
         shell: bash
@@ -129,14 +186,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p baseline
-          gh release download v1.1.1 --pattern 'FaceHUB-v1.1.1-release.apk' --dir baseline
-          test -s baseline/FaceHUB-v1.1.1-release.apk
+          gh release download v1.1.2 --pattern 'FaceHUB-v1.1.2-release.apk' --dir baseline
+          test -s baseline/FaceHUB-v1.1.2-release.apk
 
       - name: Validate in-place update on Android 8/API 26
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
-          FACEHUB_EXPECTED_BASELINE_VERSION: "1.1.1"
+          FACEHUB_EXPECTED_BASELINE_VERSION: "1.1.2"
           FACEHUB_EXPECTED_UPDATE_VERSION: ${{ inputs.version }}
         with:
           api-level: 26
@@ -148,7 +205,7 @@ jobs:
           disable-animations: true
           script: |
             chmod +x scripts/test-production-update.sh
-            bash scripts/test-production-update.sh baseline/FaceHUB-v1.1.1-release.apk release-apk/app-release.apk
+            bash scripts/test-production-update.sh baseline/FaceHUB-v1.1.2-release.apk release-apk/app-release.apk
 
       - name: Upload Android 8 update validation log
         if: always()
@@ -184,6 +241,23 @@ jobs:
             --target "$SOURCE_SHA" \
             --title "FaceHUB v$VERSION" \
             --notes "Official signed FaceHUB Android APK. Package: com.facehub.app. Production signing certificate and APK identity were verified by the FaceHUB Official APK Publish workflow. SHA-256 checksum is attached."
+
+      - name: Notify FaceHUB users about the published update
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.FACEHUB_SUPABASE_URL }}
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${SUPABASE_URL:-}" ]]; then
+            echo "::warning::FACEHUB_SUPABASE_URL is not configured; release is published but push notification was skipped."
+            exit 0
+          fi
+          TOKEN_RESPONSE="$(curl --fail-with-body --silent --show-error -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" --get --data-urlencode "audience=facehub-release-notify" "$ACTIONS_ID_TOKEN_REQUEST_URL")"
+          OIDC_TOKEN="$(printf '%s' "$TOKEN_RESPONSE" | jq -er '.value')"
+          PAYLOAD="$(jq -n --arg version "$VERSION" --arg url "https://github.com/cedgroup-bot/FaceHUB/releases/tag/v$VERSION" '{version:$version,release_url:$url}')"
+          curl --fail-with-body --silent --show-error --max-time 45 -X POST "${SUPABASE_URL%/}/functions/v1/send-app-update-notification" -H "Authorization: Bearer ${OIDC_TOKEN}" -H "Content-Type: application/json" --data "$PAYLOAD"
 
       - name: Report release URL
         env:
