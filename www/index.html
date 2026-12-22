@@ -2311,7 +2311,10 @@
       if (activeCallWatch) { activeCallWatch(); activeCallWatch = null; }
       activeChatId = null;
       document.getElementById('messenger-thread-view').classList.add('hidden');
-      renderChatsList();
+      const threadView = document.getElementById('messenger-thread-view');
+      if (activeTab === 'messenger' && (!threadView || threadView.classList.contains('hidden'))) {
+        renderChatsList();
+      }
     }
 
     function renderChatMessages() {
@@ -4297,7 +4300,15 @@
             followed: post.followed, comments: post.comments
           }));
           faceHubMemories = memories;
-          renderFeed();
+          // Only render the surface the user can currently see. Rebuilding hidden
+          // Feed/Stories/Video DOM on every Realtime refresh wastes WebView work
+          // and can repeatedly tear down video players and observers.
+          if (activeTab === 'feed') {
+            renderFeed();
+            renderStories();
+          } else if (activeTab === 'videos') {
+            renderVideos();
+          }
           // Feed can finish loading after Profile was opened. Refresh the
           // visible profile so its Posts/Reposts tabs do not remain stale.
           const profilePanel = document.getElementById('menu-sub-profile');
@@ -4305,8 +4316,6 @@
             try { renderProfileView(); }
             catch (error) { console.error('[FaceHUB] Profile feed refresh failed:', error); }
           }
-          renderStories();
-          renderVideos();
           updateBadges();
         } while (faceHubFeedRefreshRequested &&
                  window.FaceHUB.runtime.session?.user?.id === userId);
