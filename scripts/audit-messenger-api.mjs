@@ -66,4 +66,14 @@ const cloudRecovery = [
 for (const [label, pattern] of cloudRecovery) {
   if (!pattern.test(html)) throw new Error('Missing cloud recovery behavior: ' + label);
 }
+const realtimeRecovery = [
+  ['Messenger Realtime channels reconnect after terminal failures', /function createResilientMessengerChannel\([\s\S]*?CHANNEL_ERROR[\s\S]*?TIMED_OUT[\s\S]*?CLOSED[\s\S]*?setTimeout/],
+  ['Messenger Realtime reconnect uses bounded exponential backoff', /Math\.min\(30000,\s*1000\s*\*\s*\(2\s*\*\*\s*retryAttempt\)\)/],
+  ['conversation watcher uses resilient channel lifecycle', /watchConversationMessages\([\s\S]*?createResilientMessengerChannel/],
+  ['inbox watcher uses resilient channel lifecycle', /watchMessengerInbox\([\s\S]*?createResilientMessengerChannel/]
+];
+for (const [label, pattern] of realtimeRecovery) {
+  if (!pattern.test(backend)) throw new Error('Missing Messenger Realtime recovery: ' + label);
+}
+
 console.log('Messenger API audit passed: ' + required.join(', '));

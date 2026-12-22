@@ -1335,6 +1335,61 @@ export function watchConversationCalls(conversationId, onCalls) {
   };
 }
 
+// Realtime channels can enter terminal error states after network changes or
+// token refreshes. Recreate failed Messenger channels with bounded backoff;
+// callers still reload authoritative rows through their normal RLS-protected queries.
+function createResilientMessengerChannel(channelName, configure, onSubscribed, onStatusError) {
+  let active = true;
+  let channel = null;
+  let retryTimer = null;
+  let retryAttempt = 0;
+
+  const connect = () => {
+    if (!active) return;
+    const nextChannel = supabase.channel(channelName);
+    channel = nextChannel;
+    configure(nextChannel);
+    nextChannel.subscribe(status => {
+      if (!active || channel !== nextChannel) return;
+      if (status === 'SUBSCRIBED') {
+        retryAttempt = 0;
+        onSubscribed();
+        return;
+      }
+      if (status !== 'CHANNEL_ERROR' && status !== 'TIMED_OUT' && status !== 'CLOSED') return;
+      onStatusError(status);
+      if (retryTimer !== null) return;
+      const delay = Math.min(30000, 1000 * (2 ** retryAttempt));
+      retryAttempt = Math.min(retryAttempt + 1, 5);
+      retryTimer = setTimeout(async () => {
+        retryTimer = null;
+        if (!active || channel !== nextChannel) return;
+        channel = null;
+        try {
+          await supabase.removeChannel(nextChannel);
+        } catch (error) {
+          console.warn('[FaceHUB] Could not remove failed Messenger channel:', error.message || error);
+        }
+        if (active) connect();
+      }, delay);
+    });
+  };
+
+  connect();
+  return () => {
+    active = false;
+    if (retryTimer !== null) clearTimeout(retryTimer);
+    retryTimer = null;
+    const current = channel;
+    channel = null;
+    if (current) {
+      supabase.removeChannel(current).catch(error => {
+        console.warn('[FaceHUB] Could not close Messenger channel:', error.message || error);
+      });
+    }
+  };
+}
+
 export function watchConversationMessages(conversationId, onMessages) {
   if (!conversationId || typeof onMessages !== 'function') return () => {};
   let active = true;
@@ -1350,45 +1405,34 @@ export function watchConversationMessages(conversationId, onMessages) {
     }
   };
 
-  const channel = supabase.channel('facehub:conversation-messages:' + conversationId)
-    // INSERT and UPDATE support a conversation filter. Postgres Changes cannot
-    // filter DELETE events, so handle DELETE separately and reconcile through
-    // the membership-protected SELECT query in loadMessages().
-    .on('postgres_changes', {
-      event: 'INSERT',
-      schema: 'public',
-      table: 'messages',
-      filter: 'conversation_id=eq.' + conversationId
-    }, () => { refresh(); })
-    .on('postgres_changes', {
-      event: 'UPDATE',
-      schema: 'public',
-      table: 'messages',
-      filter: 'conversation_id=eq.' + conversationId
-    }, () => { refresh(); })
-    .on('postgres_changes', {
-      event: 'DELETE',
-      schema: 'public',
-      table: 'messages'
-    }, () => { refresh(); })
-    .subscribe(status => {
-      if (status === 'SUBSCRIBED') {
-        // Reconcile messages sent before the Realtime channel finished joining.
-        refresh();
-      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-        console.warn('[FaceHUB] Messenger message channel status:', status);
-      }
-    });
+  const stopChannel = createResilientMessengerChannel(
+    'facehub:conversation-messages:' + conversationId,
+    channel => {
+      // DELETE events cannot be filtered by conversation_id in Postgres Changes.
+      // Reconcile through loadMessages(), whose SELECT is membership-protected by RLS.
+      channel
+        .on('postgres_changes', {
+          event: 'INSERT', schema: 'public', table: 'messages',
+          filter: 'conversation_id=eq.' + conversationId
+        }, refresh)
+        .on('postgres_changes', {
+          event: 'UPDATE', schema: 'public', table: 'messages',
+          filter: 'conversation_id=eq.' + conversationId
+        }, refresh)
+        .on('postgres_changes', {
+          event: 'DELETE', schema: 'public', table: 'messages'
+        }, refresh);
+    },
+    refresh,
+    status => console.warn('[FaceHUB] Messenger message channel status:', status)
+  );
 
   return () => {
     active = false;
     refreshGeneration++;
-    supabase.removeChannel(channel).catch(error => {
-      console.warn('[FaceHUB] Could not close Messenger message channel:', error.message || error);
-    });
+    stopChannel();
   };
 }
-
 
 // Keep the Messenger inbox live even when the recipient has not opened a thread.
 // Event payloads are wake-up signals only; conversation data is reloaded through RLS.
@@ -1416,38 +1460,27 @@ export function watchMessengerInbox(userId, onConversations) {
     }, 180);
   };
 
-  const channel = supabase.channel('facehub:messenger-inbox:' + userId)
-    .on('postgres_changes', {
-      event: 'INSERT',
-      schema: 'public',
-      table: 'conversation_members',
-      filter: 'user_id=eq.' + userId
-    }, refresh)
-    .on('postgres_changes', {
-      event: 'INSERT',
-      schema: 'public',
-      table: 'messages'
-    }, refresh)
-    .on('postgres_changes', {
-      event: 'UPDATE',
-      schema: 'public',
-      table: 'messages'
-    }, refresh)
-    .subscribe(status => {
-      if (status === 'SUBSCRIBED') refresh();
-      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-        console.warn('[FaceHUB] Messenger inbox channel status:', status);
-      }
-    });
+  const stopChannel = createResilientMessengerChannel(
+    'facehub:messenger-inbox:' + userId,
+    channel => {
+      channel
+        .on('postgres_changes', {
+          event: 'INSERT', schema: 'public', table: 'conversation_members',
+          filter: 'user_id=eq.' + userId
+        }, refresh)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, refresh)
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, refresh);
+    },
+    refresh,
+    status => console.warn('[FaceHUB] Messenger inbox channel status:', status)
+  );
 
   return () => {
     active = false;
     refreshGeneration++;
     if (timer) clearTimeout(timer);
     timer = null;
-    supabase.removeChannel(channel).catch(error => {
-      console.warn('[FaceHUB] Could not close Messenger inbox channel:', error.message || error);
-    });
+    stopChannel();
   };
 }
 
