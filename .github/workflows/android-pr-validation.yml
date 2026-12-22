@@ -414,6 +414,13 @@ jobs:
           echo "Found debug APK: $APK"
           test -s "$APK"
 
+      - name: Verify generated debug APK updater integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          bash scripts/verify-updater-apk.sh "$APK"
+
       - name: Install and cold-start on Android 7 (API 24)
         timeout-minutes: 12
         uses: reactivecircus/android-emulator-runner@v2
