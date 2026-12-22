@@ -409,7 +409,7 @@
       </div>
       <div class="p-3 border-t"><button onclick="publishLocalStory()" class="w-full rounded-xl bg-blue-600 text-white font-bold py-3">Share to Story</button></div>
     </div>
-    <div id="story-viewers-sheet" class="hidden absolute inset-0 z-[70] bg-black/50 flex items-end" onclick="if(event.target===this)this.classList.add('hidden')"><div class="fh-story-sheet w-full p-4"><div class="font-bold mb-3">Story viewers</div><div id="story-viewers-list" class="space-y-3 text-sm"></div></div></div>
+    <div id="story-viewers-sheet" class="hidden absolute inset-0 z-[70] bg-black/50 flex items-end" onclick="if(event.target===this)this.classList.add('hidden')"><div class="fh-story-sheet w-full p-4"><div class="font-bold mb-3">Story engagement</div><div id="story-viewers-list" class="space-y-3 text-sm"></div></div></div>
     <div id="story-overflow-sheet" class="hidden absolute inset-0 z-[70] bg-black/50 flex items-end" onclick="if(event.target===this)this.classList.add('hidden')"><div class="fh-story-sheet w-full p-4 space-y-3"><button class="block w-full text-left" onclick="deleteCurrentStory()">Delete story</button><button class="block w-full text-left" onclick="archiveCurrentStory()">Save to archive</button><button class="block w-full text-left text-gray-500" onclick="document.getElementById('story-overflow-sheet').classList.add('hidden')">Cancel</button></div></div>
     <!-- Lightbox Modal -->
     <div id="lightbox-modal" onclick="if(event.target===this) closeLightbox()" class="hidden absolute inset-0 z-50 bg-black/95 flex items-center justify-center p-3">
@@ -1183,7 +1183,7 @@
     function toggleStoryMute(){const v=document.getElementById('fh-story-video');if(!v)return;v.muted=!v.muted;if(!v.muted)v.play().catch(()=>{});document.getElementById('story-mute-icon').className=v.muted?'fa-solid fa-volume-xmark':'fa-solid fa-volume-high';document.getElementById('story-mute-btn').title=v.muted?'Tap to turn video sound on':'Tap to mute video';}
     async function reactToStory(emoji){const x=fhCurrentStory();if(!x)return;if(x.isMemory){showToast('Memories are read-only.');return;}if(!x.isRemote){showToast('This legacy Story is stored only on this device and cannot accept a synced reaction.');return;}try{await window.FaceHUB.api.reactToStory(x.id,emoji);const b=document.createElement('span');b.className='fh-burst';b.textContent=emoji;document.getElementById('story-viewer-media').appendChild(b);setTimeout(()=>b.remove(),900);}catch(e){showToast(e?.message||'Could not send reaction.');}}
     async function sendStoryReply(){const input=document.getElementById('story-reply-input'),msg=input.value.trim();if(!msg)return;const x=fhCurrentStory();if(!x)return;if(x.isMemory){showToast('Memories are read-only.');return;}if(!x.isRemote){showToast('This legacy Story is stored only on this device and cannot accept a synced reply.');return;}try{await window.FaceHUB.api.replyToStory(x.id,msg);input.value='';showToast('Reply sent.');}catch(e){showToast(e?.message||'Could not send story reply.');}}
-    async function showStoryViewers(){const x=fhCurrentStory();if(!x)return;const list=document.getElementById('story-viewers-list');list.innerHTML='<p class="text-gray-500">Loading…</p>';document.getElementById('story-viewers-sheet').classList.remove('hidden');try{const engagement=x.isRemote?await window.FaceHUB.api.loadStoryEngagement(x.id):{views:x.views||[]};const views=engagement.views||[];document.getElementById('story-viewer-count').textContent=views.length;list.innerHTML=views.length?views.map(v=>'<div class="py-2">'+esc(v.name||'FaceHUB member')+'</div>').join(''):'<p class="text-gray-500">No viewers yet.</p>';}catch(e){list.innerHTML='<p class="text-red-500">'+esc(e?.message||'Could not load viewers.')+'</p>';}}
+    async function showStoryViewers(){const x=fhCurrentStory();if(!x)return;const list=document.getElementById('story-viewers-list');list.innerHTML='<p class="text-gray-500">Loading…</p>';document.getElementById('story-viewers-sheet').classList.remove('hidden');try{const engagement=x.isRemote?await window.FaceHUB.api.loadStoryEngagement(x.id):{views:x.views||[],reactions:[],replies:[]};const views=engagement.views||[],reactions=engagement.reactions||[],replies=engagement.replies||[];document.getElementById('story-viewer-count').textContent=views.length;const row=(name,detail='')=>'<div class="flex items-center justify-between gap-3 py-2 border-b border-gray-100 dark:border-gray-700"><span class="font-semibold">'+esc(name||'Unknown user')+'</span><span class="text-xs text-gray-500">'+esc(detail)+'</span></div>';list.innerHTML='<section><h4 class="font-bold text-xs mb-1">Viewers · '+views.length+'</h4>'+(views.length?views.map(v=>row(v.name,new Date(v.viewed_at).toLocaleString())).join(''):'<p class="text-gray-500 py-2">No viewers yet.</p>')+'</section><section class="pt-3"><h4 class="font-bold text-xs mb-1">Reactions · '+reactions.length+'</h4>'+(reactions.length?reactions.map(v=>row(v.name,v.emoji+' · '+new Date(v.created_at).toLocaleString())).join(''):'<p class="text-gray-500 py-2">No reactions yet.</p>')+'</section><section class="pt-3"><h4 class="font-bold text-xs mb-1">Replies · '+replies.length+'</h4>'+(replies.length?replies.map(v=>row(v.name,v.body)).join(''):'<p class="text-gray-500 py-2">No replies yet.</p>')+'</section>';}catch(e){list.innerHTML='<p class="text-red-500">'+esc(e?.message||'Could not load Story engagement.')+'</p>';}}
     function storyOverflow(){
       const x=fhCurrentStory();
       if(!x||x.isMemory||!fhMe().id||x.userId!==fhMe().id){showToast('Only the person who posted this Story can manage it.');return;}
@@ -2467,6 +2467,36 @@
       </div>`;
     }
 
+    async function renderProfileViews() {
+      const host = document.getElementById('profile-views-panel');
+      if (!host) return;
+      const generation = (window.__fhProfileViewsGeneration || 0) + 1;
+      window.__fhProfileViewsGeneration = generation;
+      host.innerHTML = '<p class="text-xs text-gray-500">Loading your profile-view settings…</p>';
+      try {
+        const [settings, visitors] = await Promise.all([window.FaceHUB.api.getProfileViewSettings(), window.FaceHUB.api.getProfileViewHistory()]);
+        if (generation !== window.__fhProfileViewsGeneration || !document.getElementById('profile-views-panel')) return;
+        host.innerHTML = `<div><h3 class="font-extrabold text-sm"><i class="fa-solid fa-eye text-fh-blue mr-1"></i> Profile views</h3><p class="text-[11px] text-gray-500 mt-1">See people who viewed your profile when both you and the visitor allow visit sharing.</p></div>
+          <label class="flex items-start justify-between gap-3 py-2 border-b border-gray-100 dark:border-fh-darkBorder"><span><b class="block text-xs">Show who viewed my profile</b><small class="text-[10px] text-gray-500">When enabled, eligible visits can appear in your history.</small></span><input type="checkbox" ${settings.history_enabled ? 'checked' : ''} onchange="saveProfileViewSetting('history_enabled',this.checked)" aria-label="Show who viewed my profile"></label>
+          <label class="flex items-start justify-between gap-3 py-2 border-b border-gray-100 dark:border-fh-darkBorder"><span><b class="block text-xs">Share my profile visits</b><small class="text-[10px] text-gray-500">Your visits are recorded only when the profile owner also enables history.</small></span><input type="checkbox" ${settings.share_visits ? 'checked' : ''} onchange="saveProfileViewSetting('share_visits',this.checked)" aria-label="Share my profile visits"></label>
+          <div class="flex items-center justify-between pt-1"><b class="text-xs">Recent visitors (${visitors.length})</b><button onclick="clearProfileViews()" class="text-[10px] font-bold text-red-500" ${visitors.length ? '' : 'disabled'}>Clear history</button></div>
+          <div class="space-y-2">${visitors.length ? visitors.map(row => `<div class="flex items-center gap-3 py-2"><img src="${esc(row.profile?.avatar_url || DEFAULT_AVATAR)}" onerror="this.src='${DEFAULT_AVATAR}'" class="w-9 h-9 rounded-full object-cover"><div class="min-w-0 flex-1"><b class="block text-xs truncate">${esc(row.profile?.display_name || row.profile?.username || 'Unknown visitor')}</b><span class="text-[10px] text-gray-500">${Number.isNaN(Date.parse(row.last_viewed_at)) ? 'Date unavailable' : new Date(row.last_viewed_at).toLocaleString()} · ${Number(row.view_count || 1)} visit(s)</span></div></div>`).join('') : '<p class="text-xs text-gray-500 py-3">No eligible profile visits recorded yet.</p>'}</div>
+          <p class="text-[10px] text-gray-500">Turning off either setting removes the affected visit records. This is opt-in visitor history, not a list of anonymous viewers.</p>`;
+      } catch (error) {
+        if (generation !== window.__fhProfileViewsGeneration) return;
+        host.innerHTML = `<p class="text-xs text-red-500">${esc(error?.message || 'Could not load profile-view history.')}</p><button onclick="renderProfileViews()" class="text-xs text-fh-blue font-bold">Retry</button>`;
+      }
+    }
+
+    async function saveProfileViewSetting(key, value) {
+      try { await window.FaceHUB.api.updateProfileViewSettings({ [key]: !!value }); showToast('Profile-view privacy updated.'); await renderProfileViews(); }
+      catch (error) { showToast(error?.message || 'Could not update profile-view privacy.'); await renderProfileViews(); }
+    }
+    async function clearProfileViews() {
+      if (!confirm('Clear your profile-view history?')) return;
+      try { await window.FaceHUB.api.clearProfileViewHistory(); showToast('Profile-view history cleared.'); await renderProfileViews(); }
+      catch (error) { showToast(error?.message || 'Could not clear profile-view history.'); }
+    }
     // ---- PROFILE VIEW ----
     function renderProfileCover(url) {
       if (!url) return '';
@@ -2505,6 +2535,7 @@
           <div id="profile-affinity-content" class="text-xs text-gray-500">Loading Affinity…</div>
         </section>`;
       if (profileTab === 'photos') tabBody = photos.length ? `<div class="p-3 grid grid-cols-3 gap-1.5">${photos.map(u => `<img src="${u}" onclick="openLightbox('${u}')" class="aspect-square w-full object-cover rounded-xl cursor-pointer" />`).join('')}</div>` : `<p class="p-6 text-center text-xs text-gray-500">No photos yet.</p>`;
+      if (profileTab === 'views') tabBody = `<section id="profile-views-panel" class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-4 shadow-sm space-y-3"><p class="text-xs text-gray-500">Loading profile-view privacy and visitor history…</p></section>`;
 
       document.getElementById('menu-sub-profile').innerHTML = `
         ${subHeader(p.name, `<button onclick="openEditProfileModal()" class="px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-900/20 text-fh-blue text-xs font-bold">Edit</button>`)}
@@ -2530,11 +2561,12 @@
             <div id="profile-follow-counts" class="flex items-center gap-4 text-xs font-semibold"><span>Followers —</span><span>Following —</span></div>
           </div>
           <div class="flex border-t border-gray-100 dark:border-fh-darkBorder text-xs font-bold overflow-x-auto no-scrollbar">
-            ${['posts','reposts','saved','about','photos'].map(t => `<button onclick="profileTab='${t}'; renderProfileView()" class="flex-1 py-2.5 px-3 capitalize border-b-2 ${profileTab===t ? 'border-fh-blue text-fh-blue' : 'border-transparent text-gray-500'}">${t}</button>`).join('')}
+            ${['posts','reposts','saved','about','photos','views'].map(t => `<button onclick="profileTab='${t}'; renderProfileView()" class="flex-1 py-2.5 px-3 capitalize border-b-2 ${profileTab===t ? 'border-fh-blue text-fh-blue' : 'border-transparent text-gray-500'}">${t}</button>`).join('')}
           </div>
         </div>
         <div class="space-y-2.5 mt-2.5">${tabBody}</div>`;
       if (profileTab === 'about') refreshAffinityView();
+      if (profileTab === 'views') renderProfileViews();
       window.FaceHUB.api.getUserFollowCounts(window.FaceHUB.runtime?.session?.user?.id).then(counts => {
         const host = document.getElementById('profile-follow-counts');
         if (host) host.innerHTML = `<span><b>${counts.followers}</b> <span class="text-gray-500 font-normal">Followers</span></span><span><b>${counts.following}</b> <span class="text-gray-500 font-normal">Following</span></span>`;
