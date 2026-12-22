@@ -2551,17 +2551,33 @@
       ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends','menu-sub-story-archive'].forEach(id => document.getElementById(id).classList.add('hidden'));
       target.classList.remove('hidden');
       if (sub === 'profile') {
-        try {
-          renderProfileView();
-        } catch (error) {
-          console.error('[FaceHUB] Profile view render failed:', error);
-          target.innerHTML = subHeader('Profile') +
-            '<div class="m-3 rounded-xl border border-red-200 bg-white p-4 text-sm text-red-600 dark:bg-fh-darkCard dark:border-red-900">' +
-            '<p class="font-bold">Profile could not be displayed.</p>' +
-            '<p class="mt-1 text-xs text-gray-500">Rendering failed. Your profile data is preserved; try again.</p>' +
-            '<button onclick="openMenuSub(&quot;profile&quot;)" class="mt-3 rounded-lg bg-fh-blue px-4 py-2 text-xs font-bold text-white">Try again</button>' +
-            '</div>';
-        }
+        // Paint a real loading state before building the profile DOM. On slower
+        // Android WebViews the previous synchronous render could monopolize the
+        // UI thread (large Feed/repost arrays), appearing as a permanently white
+        // screen after the Menu profile card was tapped.
+        const generation = (window.__faceHubProfileRenderGeneration || 0) + 1;
+        window.__faceHubProfileRenderGeneration = generation;
+        target.setAttribute('aria-busy', 'true');
+        target.innerHTML = subHeader('Profile') +
+          '<div class="m-3 rounded-2xl bg-white dark:bg-fh-darkCard p-5 text-sm text-gray-500 shadow-sm">' +
+          '<div class="flex items-center gap-3"><span class="inline-block h-5 w-5 rounded-full border-2 border-blue-200 border-t-blue-600 animate-spin"></span><span>Loading your profile…</span></div></div>';
+        requestAnimationFrame(() => {
+          if (generation !== window.__faceHubProfileRenderGeneration ||
+              target.classList.contains('hidden') || activeTab !== 'menu') return;
+          try {
+            renderProfileView();
+            target.removeAttribute('aria-busy');
+          } catch (error) {
+            console.error('[FaceHUB] Profile view render failed:', error);
+            target.removeAttribute('aria-busy');
+            target.innerHTML = subHeader('Profile') +
+              '<div class="m-3 rounded-xl border border-red-200 bg-white p-4 text-sm text-red-600 dark:bg-fh-darkCard dark:border-red-900">' +
+              '<p class="font-bold">Profile could not be displayed.</p>' +
+              '<p class="mt-1 text-xs text-gray-500">Your profile data is preserved. Try again.</p>' +
+              '<button onclick="openMenuSub(&quot;profile&quot;)" class="mt-3 rounded-lg bg-fh-blue px-4 py-2 text-xs font-bold text-white">Try again</button>' +
+              '</div>';
+          }
+        });
       }
       if (sub === 'notif') renderNotifView();
       if (sub === 'friends') renderFriendsView();
