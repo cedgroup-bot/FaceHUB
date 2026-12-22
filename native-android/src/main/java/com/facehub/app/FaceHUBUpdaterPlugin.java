@@ -237,7 +237,7 @@ public class FaceHUBUpdaterPlugin extends Plugin {
                 return;
             }
             Uri uri = FileProvider.getUriForFile(getContext(),
-                    getContext().getPackageName() + ".fileprovider", apk);
+                    getContext().getPackageName() + ".updates.fileprovider", apk);
             Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
             intent.setDataAndType(uri, "application/vnd.android.package-archive");
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);

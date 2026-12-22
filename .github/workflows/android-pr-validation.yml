@@ -376,11 +376,11 @@ jobs:
           if (!xml.includes('android.permission.REQUEST_INSTALL_PACKAGES')) {
             xml = xml.replace(/<manifest\b[^>]*>/, m => m + '\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />');
           }
-          if (!xml.includes('com.facehub.app.fileprovider')) {
+          if (!xml.includes('${applicationId}.updates.fileprovider')) {
             const provider = [
               '        <provider',
               '            android:name="androidx.core.content.FileProvider"',
-              '            android:authorities="${applicationId}.fileprovider"',
+              '            android:authorities="${applicationId}.updates.fileprovider"',
               '            android:exported="false"',
               '            android:grantUriPermissions="true">',
               '            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/facehub_update_file_paths" />',
@@ -412,6 +412,7 @@ jobs:
           test -s "$APK"
 
       - name: Install and cold-start on Android 7 (API 24)
+        timeout-minutes: 12
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
@@ -423,21 +424,23 @@ jobs:
           target: default
           arch: x86_64
           profile: pixel_2
-          emulator-boot-timeout: 1200
+          emulator-boot-timeout: 300
           emulator-options: -no-window -no-audio -no-boot-anim
           disable-animations: true
           script: bash "$GITHUB_WORKSPACE/.github/scripts/android-api24-smoke.sh"
 
       - name: Install and cold-start on Android 7.1 (API 25)
+        timeout-minutes: 12
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
+          FACEHUB_EXPECTED_API_LEVEL: '25'
         with:
           api-level: 25
           target: default
           arch: x86_64
           profile: pixel_2
-          emulator-boot-timeout: 1200
+          emulator-boot-timeout: 300
           emulator-options: -no-window -no-audio -no-boot-anim
           disable-animations: true
           script: bash "$GITHUB_WORKSPACE/.github/scripts/android-api24-smoke.sh"

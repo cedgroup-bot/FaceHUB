@@ -3,13 +3,14 @@ set -Eeuo pipefail
 
 WORKSPACE="${GITHUB_WORKSPACE:?GITHUB_WORKSPACE is required}"
 PACKAGE="com.facehub.app"
+EXPECTED_API_LEVEL="${FACEHUB_EXPECTED_API_LEVEL:-24}"
 APK="$(find "$WORKSPACE" -type f -path '*/outputs/apk/debug/*.apk' -print -quit)"
 
 diagnostics() {
   status=$?
   if [ "$status" -ne 0 ]; then
-    echo "::error::Android 7 smoke test failed (exit $status)"
-    echo "::group::Android 7 emulator diagnostics"
+    echo "::error::Android API $EXPECTED_API_LEVEL smoke test failed (exit $status)"
+    echo "::group::Android API $EXPECTED_API_LEVEL emulator diagnostics"
     echo "APK path: ${APK:-<not found>}"
     if [ -n "${APK:-}" ]; then ls -l "$(dirname "$APK")" || true; fi
     adb devices -l || true
@@ -43,6 +44,12 @@ for service in package activity; do
   [ "$ready" = true ] || { echo "::error::Android service $service did not become ready."; exit 1; }
 done
 
+DEVICE_API="$(adb shell getprop ro.build.version.sdk | tr -d '\\r')"
+if [ "$DEVICE_API" != "$EXPECTED_API_LEVEL" ]; then
+  echo "::error::Expected Android API $EXPECTED_API_LEVEL but emulator reports API $DEVICE_API."
+  exit 1
+fi
+
 BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
 BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
 printf '%s\n' "$BADGING" | grep -q "package: name='$PACKAGE'"
@@ -72,5 +79,5 @@ case " $CURRENT_PIDS " in
   *) echo "::error::FaceHUB process $APP_PID did not remain alive for 15 seconds (current PIDs: $CURRENT_PIDS)."; exit 1 ;;
 esac
 
-echo "PASS: FaceHUB installed, launched, and remained alive on Android 7/API 24 (PID $APP_PID)."
+echo "PASS: FaceHUB installed, launched, and remained alive on Android API $EXPECTED_API_LEVEL (PID $APP_PID)."
 
