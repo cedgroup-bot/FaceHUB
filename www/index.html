@@ -2544,10 +2544,13 @@
         console.error('[FaceHUB] Unknown Menu view:', sub);
         return;
       }
-      // Render Profile before hiding Menu Home. A synchronous render exception
-      // must never leave both views hidden and produce a blank content panel.
+      if (sub === 'profile' && opt) profileTab = opt;
+      // Reveal the destination before rendering. Keep the profile panel visible
+      // even if a renderer throws, rather than leaving both menu panels hidden.
+      document.getElementById('menu-home').classList.add('hidden');
+      ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends','menu-sub-story-archive'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      target.classList.remove('hidden');
       if (sub === 'profile') {
-        if (opt) profileTab = opt;
         try {
           renderProfileView();
         } catch (error) {
@@ -2555,14 +2558,11 @@
           target.innerHTML = subHeader('Profile') +
             '<div class="m-3 rounded-xl border border-red-200 bg-white p-4 text-sm text-red-600 dark:bg-fh-darkCard dark:border-red-900">' +
             '<p class="font-bold">Profile could not be displayed.</p>' +
-            '<p class="mt-1 text-xs text-gray-500">The app caught a rendering error instead of leaving this screen blank.</p>' +
-            '<button onclick="openMenuSub(\'profile\')" class="mt-3 rounded-lg bg-fh-blue px-4 py-2 text-xs font-bold text-white">Try again</button>' +
+            '<p class="mt-1 text-xs text-gray-500">Rendering failed. Your profile data is preserved; try again.</p>' +
+            '<button onclick="openMenuSub(\\'profile\\')" class="mt-3 rounded-lg bg-fh-blue px-4 py-2 text-xs font-bold text-white">Try again</button>' +
             '</div>';
         }
       }
-      document.getElementById('menu-home').classList.add('hidden');
-      ['menu-sub-profile','menu-sub-notif','menu-sub-page','menu-sub-channel','menu-sub-friends','menu-sub-story-archive'].forEach(id => document.getElementById(id).classList.add('hidden'));
-      target.classList.remove('hidden');
       if (sub === 'notif') renderNotifView();
       if (sub === 'friends') renderFriendsView();
       if (sub === 'story-archive') loadAndRenderStoryArchive(true);
@@ -2661,17 +2661,22 @@
     }
 
     function renderProfileView() {
-      const p = state.profile;
-      const profileOwnerId = window.FaceHUB.runtime?.session?.user?.id;
-      const myPosts = state.posts.filter(x => x.isOwn && !x.repostOf);
+      const p = state.profile || {};
+      const profileOwnerId = window.FaceHUB?.runtime?.session?.user?.id || null;
+      const posts = Array.isArray(state.posts) ? state.posts : [];
+      const videos = Array.isArray(state.videos) ? state.videos : [];
+      const pagePosts = Array.isArray(state.page?.posts) ? state.page.posts : [];
+      // Resolve ownership against the authenticated user ID, never display names.
+      const myPosts = posts.filter(x => !x.repostOf && (x.isOwn === true || (!!profileOwnerId && x.authorId === profileOwnerId)));
       // Public Feed contains everybody's reposts; a profile's Reposts tab is owner-scoped.
-      const myReposts = window.FaceHUB.api.selectProfileReposts(state.posts, profileOwnerId);
+      const selectReposts = window.FaceHUB?.api?.selectProfileReposts;
+      const myReposts = typeof selectReposts === 'function' ? selectReposts(posts, profileOwnerId) : [];
       const saved = [
-        ...state.posts.filter(x => x.bookmarked).map(x => ({ kind: 'Feed', text: x.text || '(Media post)', author: x.author })),
-        ...state.videos.filter(x => x.bookmarked).map(x => ({ kind: 'Video', text: x.caption, author: x.author })),
-        ...state.page.posts.filter(x => x.bookmarked).map(x => ({ kind: 'Page', text: x.text, author: state.page.name }))
+        ...posts.filter(x => x.bookmarked).map(x => ({ kind: 'Feed', text: x.text || '(Media post)', author: x.author })),
+        ...videos.filter(x => x.bookmarked).map(x => ({ kind: 'Video', text: x.caption, author: x.author })),
+        ...pagePosts.filter(x => x.bookmarked).map(x => ({ kind: 'Page', text: x.text, author: state.page?.name || 'Page' }))
       ];
-      const photos = state.posts.filter(x => x.media && x.media.type === 'image').map(x => x.media.url);
+      const photos = posts.filter(x => x.media && x.media.type === 'image').map(x => x.media.url);
 
       let tabBody = '';
       if (profileTab === 'posts') tabBody = myPosts.length ? myPosts.map(x => renderPostCardHTML(x, 'feed')).join('') : `<p class="p-6 text-center text-xs text-gray-500">No posts yet.</p>`;
@@ -4277,6 +4282,13 @@
           }));
           faceHubMemories = memories;
           renderFeed();
+          // Feed can finish loading after Profile was opened. Refresh the
+          // visible profile so its Posts/Reposts tabs do not remain stale.
+          const profilePanel = document.getElementById('menu-sub-profile');
+          if (profilePanel && !profilePanel.classList.contains('hidden')) {
+            try { renderProfileView(); }
+            catch (error) { console.error('[FaceHUB] Profile feed refresh failed:', error); }
+          }
           renderStories();
           renderVideos();
           updateBadges();
