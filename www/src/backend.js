@@ -156,6 +156,9 @@ export function watchFeedPosts(userId, onChange) {
   };
   const channel = supabase.channel('facehub:feed-posts:' + userId)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'posts' }, notify)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'page_posts' }, notify)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'page_followers' }, notify)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'page_post_reposts' }, notify)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'post_media' }, notify)
     .subscribe(status => {
       if (status === 'SUBSCRIBED') notify();
@@ -1300,7 +1303,7 @@ export async function loadMemories({ limit = 500 } = {}) {
   return memories;
 }
 
-export async function loadMessages(conversationId, limit = 100) {
+export async function loadMessages(conversationId, limit = 100, before = null) {
   const { data: currentUserData, error: currentUserError } = await supabase.auth.getUser();
   if (currentUserError) throw currentUserError;
   const currentUserId = currentUserData.user?.id;
@@ -1310,9 +1313,13 @@ export async function loadMessages(conversationId, limit = 100) {
   // Fetch the newest page first so long-running conversations do not appear
   // empty merely because their oldest 100 messages were loaded. Reverse the
   // selected page for chronological bubble rendering.
-  const { data: newestMessages, error } = await supabase.from('messages')
+  const validBefore = before && Number.isFinite(Date.parse(before)) ? new Date(before).toISOString() : null;
+  let historyQuery = supabase.from('messages')
     .select('id, conversation_id, sender_id, body, media_path, media_type, shared_item, created_at')
-    .eq('conversation_id', conversationId)
+    .eq('conversation_id', conversationId);
+  if (before && !validBefore) throw new Error('The message history cursor is invalid.');
+  if (validBefore) historyQuery = historyQuery.lt('created_at', validBefore);
+  const { data: newestMessages, error } = await historyQuery
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
     .limit(safeLimit);
@@ -2728,7 +2735,12 @@ export async function loadFriendsHubData() {
     const id = r.requester_id === userId ? r.recipient_id : r.requester_id;
     return { ...enrich(profileById.get(id)), requestId: r.id, createdAt: r.created_at };
   };
-  const suggestions = visibleProfiles.filter(p => !friendIds.has(p.id) && !pendingIds.has(p.id)).map(enrich);
+  const suggestions = visibleProfiles
+    .filter(p => !friendIds.has(p.id) && !pendingIds.has(p.id))
+    .map(enrich)
+    .sort((a, b) => (b.mutualCount - a.mutualCount) ||
+      ((Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0)) ||
+      String(a.display_name || '').localeCompare(String(b.display_name || '')));
   return {
     userId, friends, incoming: incoming.map(mapRequest), outgoing: outgoing.map(mapRequest),
     suggestions, blocked: blocks.map(b => ({ ...enrich(profileById.get(b.blocked_id)), blockedAt: b.created_at })).filter(p => p.id),
