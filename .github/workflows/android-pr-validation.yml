@@ -412,6 +412,7 @@ jobs:
           test -s "$APK"
 
       - name: Install and cold-start on Android 7 (API 24)
+        timeout-minutes: 12
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
@@ -423,15 +424,17 @@ jobs:
           target: default
           arch: x86_64
           profile: pixel_2
-          emulator-boot-timeout: 1200
+          emulator-boot-timeout: 300
           emulator-options: -no-window -no-audio -no-boot-anim
           disable-animations: true
           script: bash "$GITHUB_WORKSPACE/.github/scripts/android-api24-smoke.sh"
 
       - name: Install and cold-start on Android 7.1 (API 25)
+        timeout-minutes: 12
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
+          FACEHUB_EXPECTED_API_LEVEL: '25'
         with:
           api-level: 25
           target: default
