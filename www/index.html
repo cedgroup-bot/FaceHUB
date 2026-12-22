@@ -2636,7 +2636,7 @@
       if (!url) return '';
       const isVideo = /\.(mp4|webm|mov)(?:[?#]|$)/i.test(String(url));
       return isVideo
-        ? `<video src="${esc(url)}" class="w-full h-full object-cover" autoplay muted loop playsinline preload="metadata"></video>`
+        ? `<video src="${esc(url)}" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="w-full h-full object-cover" autoplay muted loop playsinline preload="metadata"></video>`
         : `<img src="${esc(url)}" onerror="this.src='${DEFAULT_COVER}'" class="w-full h-full object-cover" />`;
     }
 
