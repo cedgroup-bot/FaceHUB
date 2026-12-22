@@ -1,5 +1,9 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { SignJWT, importPKCS8 } from "npm:jose@5.9.6";
+import { SignJWT, importPKCS8, createRemoteJWKSet, jwtVerify } from "npm:jose@5.9.6";
+
+const GITHUB_OIDC_ISSUER = "https://token.actions.githubusercontent.com";
+const GITHUB_OIDC_AUDIENCE = "facehub-release-notify";
+const GITHUB_OIDC_KEYS = createRemoteJWKSet(new URL("https://token.actions.githubusercontent.com/.well-known/jwks"));
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-facehub-hook-secret" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
@@ -16,14 +20,30 @@ Deno.serve(async req => {
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!url || !serviceKey) return json({ error: "Push service is not configured" }, 503);
     const service = createClient(url, serviceKey, { auth: { persistSession: false } });
-    const expectedSecret = Deno.env.get("FACEHUB_PUSH_WEBHOOK_SECRET") || "";
-    const providedSecret = req.headers.get("x-facehub-hook-secret") || "";
-    const expectedBytes = new TextEncoder().encode(expectedSecret);
-    const providedBytes = new TextEncoder().encode(providedSecret);
-    let mismatch = expectedBytes.length ^ providedBytes.length;
-    const compareLength = Math.max(expectedBytes.length, providedBytes.length);
-    for (let i = 0; i < compareLength; i++) mismatch |= (expectedBytes[i] || 0) ^ (providedBytes[i] || 0);
-    if (!expectedSecret || mismatch !== 0) return json({ error: "Unauthorized webhook" }, 401);
+    const authorization = req.headers.get("authorization") || "";
+    const oidcToken = authorization.match(/^Bearer\s+(.+)$/i)?.[1] || "";
+    if (!oidcToken) return json({ error: "Missing GitHub Actions OIDC token" }, 401);
+
+    let claims: Record<string, unknown>;
+    try {
+      const verified = await jwtVerify(oidcToken, GITHUB_OIDC_KEYS, {
+        issuer: GITHUB_OIDC_ISSUER,
+        audience: GITHUB_OIDC_AUDIENCE
+      });
+      claims = verified.payload as Record<string, unknown>;
+    } catch {
+      return json({ error: "Invalid GitHub Actions OIDC token" }, 401);
+    }
+
+    // Restrict privileged push fan-out to manual releases from this repository's main workflow.
+    if (
+      claims.repository !== "cedgroup-bot/FaceHUB" ||
+      claims.ref !== "refs/heads/main" ||
+      claims.workflow_ref !== "cedgroup-bot/FaceHUB/.github/workflows/android-debug.yml@refs/heads/main" ||
+      claims.event_name !== "workflow_dispatch"
+    ) {
+      return json({ error: "GitHub Actions identity is not authorized to publish app updates" }, 403);
+    }
 
     const payload = await req.json().catch(() => null);
     const version = typeof payload?.version === "string" ? payload.version : "";
