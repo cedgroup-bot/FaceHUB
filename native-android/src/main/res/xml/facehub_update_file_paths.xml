@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path name="facehub_updates" path="updates/" />
+    <!-- Canonical app-private root supports OEM FileProvider path aliases. -->
+    <files-path name="facehub_private_files" path="." />
+    <cache-path name="facehub_update_cache" path="facehub-update/" />
+</paths>
