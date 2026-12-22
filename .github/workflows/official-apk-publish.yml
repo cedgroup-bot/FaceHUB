@@ -109,6 +109,43 @@ jobs:
           sha256sum "FaceHUB-v${EXPECTED_VERSION}-release.apk" > "FaceHUB-v${EXPECTED_VERSION}-release.apk.sha256"
           echo "APK identity, version, min SDK, signature, and SHA-256 checks passed."
 
+      - name: Download current official release as Android 8 update baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p baseline
+          gh release download v1.1.1 --pattern 'FaceHUB-v1.1.1-release.apk' --dir baseline
+          test -s baseline/FaceHUB-v1.1.1-release.apk
+
+      - name: Validate in-place update on Android 8/API 26
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
+          FACEHUB_EXPECTED_BASELINE_VERSION: "1.1.1"
+          FACEHUB_EXPECTED_UPDATE_VERSION: ${{ inputs.version }}
+          ANDROID_BUILD_TOOLS: ${{ env.ANDROID_HOME }}/build-tools/36.0.0
+        with:
+          api-level: 26
+          target: default
+          arch: x86_64
+          profile: Nexus 5
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            chmod +x scripts/test-production-update.sh
+            bash scripts/test-production-update.sh baseline/FaceHUB-v1.1.1-release.apk release-apk/app-release.apk
+
+      - name: Upload Android 8 update validation log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FaceHUB-v${{ inputs.version }}-Android8-update-validation
+          path: facehub-android8-update-validation.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Refuse to overwrite an existing release
         env:
           GH_TOKEN: ${{ github.token }}
