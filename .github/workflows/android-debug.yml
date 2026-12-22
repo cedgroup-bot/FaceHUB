@@ -656,8 +656,8 @@ jobs:
       - name: Download existing production v1.0.30 baseline APK
         uses: actions/download-artifact@v4
         with:
-          name: FaceHUB-v1.0.30-release
-          run-id: 50714280095
+          name: FaceHUB-v1.1.0-release
+          run-id: 50917969908
           github-token: ${{ github.token }}
           path: baseline
       - name: Download newly signed release APK
