@@ -974,17 +974,19 @@
       if (!player || player.tagName !== 'VIDEO') return;
       fhPauseOtherVideos(player);
     }, true);
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) pauseAllVideos();
-    });
-    window.addEventListener('pagehide', pauseAllVideos);
-
     // Android WebView can keep media audio alive when the app is backgrounded.
+    // Register each lifecycle handler once; duplicate handlers add needless work.
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) pauseAllVideos();
     });
     window.addEventListener('pagehide', pauseAllVideos);
     window.addEventListener('blur', pauseAllVideos);
+
+    // Keep the active-player reference accurate when a player is paused by
+    // native controls, navigation, or an observer (not only by our own helper).
+    document.addEventListener('pause', event => {
+      if (event.target === fhActiveVideo) fhActiveVideo = null;
+    }, true);
 
     // ==================== FEED & STORIES ====================
     let faceHubMemories = [];
@@ -1754,6 +1756,26 @@
     function renderVideos() {
       const cont = document.getElementById('video-feed-container');
       if (!cont) return;
+
+      // Stop old feed players before replacing their DOM nodes. A detached
+      // media element can outlive the container and keep audio playing.
+      if (videoObserver) {
+        videoObserver.disconnect();
+        videoObserver = null;
+      }
+      const previousPlayers = [...cont.querySelectorAll('video')];
+      // Capture this before pause(): the document-level pause listener clears
+      // fhActiveVideo synchronously, so checking it afterwards misses rerenders
+      // that replace the currently audible player.
+      const replacingActivePlayer = previousPlayers.includes(fhActiveVideo);
+      previousPlayers.forEach(player => {
+        try { player.pause(); player.muted = true; } catch (e) {}
+      });
+      if (replacingActivePlayer) {
+        fhActiveVideo = null;
+        videoMuted = true;
+      }
+
       const filtered = state.videos.filter(v => !globalQuery || (v.caption || '').toLowerCase().includes(globalQuery) || (v.author || '').toLowerCase().includes(globalQuery));
       if (!filtered.length) {
         window.FaceHUB?.api?.hideNativeFeedAd?.().catch(() => {});
@@ -1810,7 +1832,6 @@
           <span class="absolute bottom-10 text-white/70 text-[10px]">Sponsored</span>
         </div>`] : [])]).join('');
 
-      if (videoObserver) videoObserver.disconnect();
       videoObserver = new IntersectionObserver(entries => {
         const visible = [...cont.querySelectorAll('video')].map(vid => {
           const rect = vid.getBoundingClientRect();
