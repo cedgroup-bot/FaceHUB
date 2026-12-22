@@ -667,6 +667,9 @@ jobs:
           path: update
       - name: Validate production in-place update on Android 8/API 26
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Enable software TCG acceleration on hosted Android emulator runners.
+          ANDROID_I_WANT_MY_TCG: 'yes'
         with:
           api-level: 26
           arch: x86_64
