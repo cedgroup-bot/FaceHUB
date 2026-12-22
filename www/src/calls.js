@@ -1,3 +1,4 @@
+import { addRemoteTracks, watchRemoteVideoUnmute } from './remote-media.mjs';
 import { supabase } from './backend.js';
 
 let active = null;
@@ -5,6 +6,7 @@ let signalChannel = null;
 let incomingChannel = null;
 let localStream = null;
 let remoteStream = null;
+let playbackController = new AbortController();
 let pendingIce = [];
 let turnRefreshTimer = null;
 let connectionTimer = null;
@@ -13,6 +15,16 @@ const handledSignalIds = new Set();
 let ringtoneContext = null;
 let ringtoneTimer = null;
 let ringtoneOscillators = [];
+
+function playRemoteVideo() {
+  const video = byId('fh-call-remote');
+  if (!video || !remoteStream) return;
+  if (video.srcObject !== remoteStream) video.srcObject = remoteStream;
+  video.play().catch(() => {
+    const resume = () => video.play().catch(() => {});
+    document.addEventListener('pointerdown', resume, { once: true, signal: playbackController.signal });
+  });
+}
 
 function stopCallTone() {
   if (ringtoneTimer) clearInterval(ringtoneTimer);
@@ -312,8 +324,14 @@ async function createPeerConnection() {
   remoteStream = new MediaStream();
   byId('fh-call-remote').srcObject = remoteStream;
   pc.ontrack = event => {
-    if (active?.id !== callId || active.pc !== pc) return;
-    event.streams[0]?.getTracks().forEach(track => remoteStream.addTrack(track));
+    if (active?.id !== callId || active.pc !== pc || !event.track) return;
+    const incomingTrack = event.track;
+    addRemoteTracks(remoteStream, event);
+    if (incomingTrack.kind === 'video') {
+      watchRemoteVideoUnmute(incomingTrack, playRemoteVideo, playbackController.signal);
+      if (incomingTrack.readyState === 'live' && !incomingTrack.muted) playRemoteVideo();
+    }
+    playRemoteVideo();
   };
   pc.onicecandidate = event => {
     if (event.candidate && active?.id === callId && active.pc === pc) {
@@ -366,6 +384,8 @@ async function createPeerConnection() {
 }
 async function cleanup() {
   stopCallTone();
+  playbackController.abort();
+  playbackController = new AbortController();
   if (turnRefreshTimer) clearTimeout(turnRefreshTimer);
   if (connectionTimer) clearTimeout(connectionTimer);
   connectionTimer = null;
