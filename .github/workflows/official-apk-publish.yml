@@ -246,7 +246,6 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.FACEHUB_SUPABASE_URL }}
           VERSION: ${{ inputs.version }}
-          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -254,16 +253,10 @@ jobs:
             echo "::warning::FACEHUB_SUPABASE_URL is not configured; release is published but push notification was skipped."
             exit 0
           fi
-          TOKEN_RESPONSE="$(curl --fail-with-body --silent --show-error \\
-            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \\
-            --get --data-urlencode "audience=facehub-release-notify" \\
-            "$ACTIONS_ID_TOKEN_REQUEST_URL")"
+          TOKEN_RESPONSE="$(curl --fail-with-body --silent --show-error -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" --get --data-urlencode "audience=facehub-release-notify" "$ACTIONS_ID_TOKEN_REQUEST_URL")"
           OIDC_TOKEN="$(printf '%s' "$TOKEN_RESPONSE" | jq -er '.value')"
-          curl --fail-with-body --silent --show-error --max-time 45 \\
-            -X POST "${SUPABASE_URL%/}/functions/v1/send-app-update-notification" \\
-            -H "Authorization: Bearer ${OIDC_TOKEN}" \\
-            -H "Content-Type: application/json" \\
-            --data "{\\\"version\\\":\\\"${VERSION}\\\",\\\"release_url\\\":\\\"https://github.com/cedgroup-bot/FaceHUB/releases/tag/v${VERSION}\\\"}"
+          PAYLOAD="$(jq -n --arg version "$VERSION" --arg url "https://github.com/cedgroup-bot/FaceHUB/releases/tag/v$VERSION" '{version:$version,release_url:$url}')"
+          curl --fail-with-body --silent --show-error --max-time 45 -X POST "${SUPABASE_URL%/}/functions/v1/send-app-update-notification" -H "Authorization: Bearer ${OIDC_TOKEN}" -H "Content-Type: application/json" --data "$PAYLOAD"
 
       - name: Report release URL
         env:
