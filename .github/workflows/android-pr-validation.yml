@@ -457,6 +457,22 @@ jobs:
           disable-animations: true
           script: bash "$GITHUB_WORKSPACE/.github/scripts/android-api24-smoke.sh"
 
+      - name: Install and cold-start on Android 8 (API 26)
+        timeout-minutes: 12
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
+          FACEHUB_EXPECTED_API_LEVEL: '26'
+        with:
+          api-level: 26
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -memory 2048 -cores 2
+          disable-animations: true
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/android-api24-smoke.sh"
+
       - name: Upload validation APK
         if: success()
         uses: actions/upload-artifact@v4
