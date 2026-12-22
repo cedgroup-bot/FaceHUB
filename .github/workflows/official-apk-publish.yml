@@ -1,4 +1,5 @@
 name: FaceHUB Official APK Publish
+run-name: "FaceHUB v${{ inputs.version }} official publish · source run ${{ inputs.source_run_id }}"
 
 on:
   workflow_dispatch:
@@ -29,10 +30,15 @@ concurrency:
 
 jobs:
   publish:
-    if: inputs.confirm_publish == true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Require explicit publish confirmation
+        if: inputs.confirm_publish != true
+        run: |
+          echo "::error::Publishing was not confirmed. Enable the confirmation checkbox and dispatch again."
+          exit 1
+
       - name: Check out FaceHUB validation scripts
         uses: actions/checkout@v4
         with:
@@ -54,6 +60,7 @@ jobs:
           BRANCH="$(jq -r '.head_branch' <<<"$RUN")"
           SHA="$(jq -r '.head_sha' <<<"$RUN")"
           WORKFLOW="$(jq -r '.path' <<<"$RUN")"
+          WORKFLOW="${WORKFLOW%%@*}"
           EVENT="$(jq -r '.event' <<<"$RUN")"
           RUN_STATUS="$(jq -r '.status' <<<"$RUN")"
           RUN_CONCLUSION="$(jq -r '.conclusion // empty' <<<"$RUN")"
@@ -73,10 +80,17 @@ jobs:
             exit 1
           fi
 
+          SOURCE_PACKAGE_VERSION="$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$SHA" | jq -r '.content' | base64 --decode | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(JSON.parse(s).version||''))")"
+          if [[ "$SOURCE_PACKAGE_VERSION" != "$EXPECTED_VERSION" ]]; then
+            echo "::error::Source run commit package.json is v$SOURCE_PACKAGE_VERSION, but requested publish version is v$EXPECTED_VERSION."
+            exit 1
+          fi
+
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-          echo "Validated source run $SOURCE_RUN_ID, main@$SHA, build job success."
+          echo "Validated source run $SOURCE_RUN_ID, main@$SHA, package v$SOURCE_PACKAGE_VERSION, build job success."
 
       - name: Verify signed release artifact exists in source run
+        id: artifact
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
@@ -85,14 +99,16 @@ jobs:
         run: |
           set -euo pipefail
           ARTIFACTS="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100" | jq -s '[.[].artifacts[]]')"
-          MATCH="$(jq --arg name "$EXPECTED_ARTIFACT" '[.[] | select(.name == $name and .expired == false)] | length' <<<"$ARTIFACTS")"
+          MATCH="$(jq --arg name "$EXPECTED_ARTIFACT" '[.[] | select(.name == $name and .expired == false and (.size_in_bytes // 0) > 0)] | length' <<<"$ARTIFACTS")"
           if [[ "$MATCH" != "1" ]]; then
             echo "::error::Source run $SOURCE_RUN_ID does not contain the required non-expired signed artifact '$EXPECTED_ARTIFACT'. Re-run FaceHUB Android APK on main with production signing secrets configured; do not use a push/PR debug-only build."
             echo "Available artifacts:"
             jq -r '.[].name + (if .expired then " (expired)" else "" end)' <<<"$ARTIFACTS"
             exit 1
           fi
-          echo "Verified required signed release artifact: $EXPECTED_ARTIFACT"
+          ARTIFACT_ID="$(jq -r --arg name "$EXPECTED_ARTIFACT" '[.[] | select(.name == $name and .expired == false and (.size_in_bytes // 0) > 0)][0].id // empty' <<<"$ARTIFACTS")"
+          echo "artifact_id=$ARTIFACT_ID" >> "$GITHUB_OUTPUT"
+          echo "Verified exactly one non-empty, non-expired signed release artifact: $EXPECTED_ARTIFACT (id $ARTIFACT_ID)"
 
       - name: Download signed release APK from source run
         uses: actions/download-artifact@v4
