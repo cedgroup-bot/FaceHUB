@@ -69,8 +69,8 @@ jobs:
           EVENT="$(jq -r '.event' <<<"$RUN")"
           RUN_STATUS="$(jq -r '.status' <<<"$RUN")"
           RUN_CONCLUSION="$(jq -r '.conclusion // empty' <<<"$RUN")"
-          if [[ "$BRANCH" != "main" || "$WORKFLOW" != ".github/workflows/android-debug.yml" || "$EVENT" != "workflow_dispatch" || -z "$SHA" ]]; then
-            echo "::error::Source must be a manually dispatched FaceHUB Android APK workflow run on main."
+          if [[ "$BRANCH" != "main" || "$WORKFLOW" != ".github/workflows/android-debug.yml" || ( "$EVENT" != "workflow_dispatch" && "$EVENT" != "push" ) || -z "$SHA" ]]; then
+            echo "::error::Source must be a FaceHUB Android APK workflow run on main (manual dispatch or push)."
             exit 1
           fi
           if [[ "$RUN_STATUS" != "completed" || "$RUN_CONCLUSION" != "success" ]]; then
