@@ -32,6 +32,9 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment:
+      name: facehub-production
+      url: https://github.com/${{ github.repository }}/releases/tag/v${{ inputs.version }}
     steps:
       - name: Require explicit publish confirmation
         if: inputs.confirm_publish != true
