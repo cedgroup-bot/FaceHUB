@@ -23,6 +23,7 @@ on:
 permissions:
   contents: write
   actions: read
+  id-token: write
 
 concurrency:
   group: facehub-official-publish-${{ inputs.version }}
@@ -30,6 +31,7 @@ concurrency:
 
 jobs:
   publish:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -120,6 +122,18 @@ jobs:
           path: release-apk
           run-id: ${{ inputs.source_run_id }}
           github-token: ${{ github.token }}
+
+      - name: Verify downloaded artifact contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t APKS < <(find release-apk -maxdepth 1 -type f -name '*.apk' -print)
+          if [[ "${#APKS[@]}" -ne 1 || "${APKS[0]}" != "release-apk/app-release.apk" ]]; then
+            echo "::error::Expected exactly one APK named release-apk/app-release.apk in the selected source artifact."
+            find release-apk -maxdepth 2 -type f -printf '%p (%s bytes)\\n' || true
+            exit 1
+          fi
+          test -s "${APKS[0]}"
 
       - name: Install Android build tools
         shell: bash
@@ -227,6 +241,29 @@ jobs:
             --target "$SOURCE_SHA" \
             --title "FaceHUB v$VERSION" \
             --notes "Official signed FaceHUB Android APK. Package: com.facehub.app. Production signing certificate and APK identity were verified by the FaceHUB Official APK Publish workflow. SHA-256 checksum is attached."
+
+      - name: Notify FaceHUB users about the published update
+        env:
+          SUPABASE_URL: ${{ secrets.FACEHUB_SUPABASE_URL }}
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${SUPABASE_URL:-}" ]]; then
+            echo "::warning::FACEHUB_SUPABASE_URL is not configured; release is published but push notification was skipped."
+            exit 0
+          fi
+          TOKEN_RESPONSE="$(curl --fail-with-body --silent --show-error \\
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \\
+            --get --data-urlencode "audience=facehub-release-notify" \\
+            "$ACTIONS_ID_TOKEN_REQUEST_URL")"
+          OIDC_TOKEN="$(printf '%s' "$TOKEN_RESPONSE" | jq -er '.value')"
+          curl --fail-with-body --silent --show-error --max-time 45 \\
+            -X POST "${SUPABASE_URL%/}/functions/v1/send-app-update-notification" \\
+            -H "Authorization: Bearer ${OIDC_TOKEN}" \\
+            -H "Content-Type: application/json" \\
+            --data "{\\\"version\\\":\\\"${VERSION}\\\",\\\"release_url\\\":\\\"https://github.com/cedgroup-bot/FaceHUB/releases/tag/v${VERSION}\\\"}"
 
       - name: Report release URL
         env:
