@@ -393,6 +393,52 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
+      - name: Locate and verify the debug APK output
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "APK candidates produced by Gradle:"
+          find "$GITHUB_WORKSPACE" -type f -name '*.apk' -print
+          APK="$(find "$GITHUB_WORKSPACE" -type f -path '*/outputs/apk/debug/*.apk' -print -quit)"
+          if [ -z "$APK" ]; then
+            echo "::error::Gradle completed but no debug APK exists under an outputs/apk/debug directory."
+            find "$GITHUB_WORKSPACE/android" -maxdepth 8 -type d -path '*/build/outputs/*' -print || true
+            exit 1
+          fi
+          echo "Found debug APK: $APK"
+          test -s "$APK"
+
+      - name: Install and cold-start on Android 7 (API 24)
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
+        with:
+          api-level: 24
+          # The API 24 Google APIs image is unnecessary for install/cold-start validation
+          # and can fail to provision on hosted runners. Use the base AOSP image instead;
+          # Firebase runtime services are not exercised by this startup smoke test.
+          target: default
+          arch: x86_64
+          profile: Nexus 5
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/android-api24-smoke.sh"
+
+      - name: Install and cold-start on Android 7.1 (API 25)
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
+        with:
+          api-level: 25
+          target: default
+          arch: x86_64
+          profile: Nexus 5
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/android-api24-smoke.sh"
+
       - name: Upload validation APK
         if: success()
         uses: actions/upload-artifact@v4
