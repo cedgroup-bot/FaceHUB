@@ -123,7 +123,7 @@ jobs:
         id: artifact
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SOURCE_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.source_run_id }}
           EXPECTED_ARTIFACT: FaceHUB-v${{ steps.source.outputs.version }}-release
         shell: bash
         run: |
