@@ -147,8 +147,7 @@ test('concurrent terminal events share one call termination promise', () => {
   const end = source.indexOf('\nfunction requestIncomingCallAnswer', start);
   const fn = source.slice(start, end);
   assert.ok(start >= 0 && end > start, 'finishCall must be present');
-  assert.match(fn, /if \(call\.finishPromise\) return call\.finishPromise/);
-  assert.match(fn, /call\.finishPromise = \(async \(\) => \{/);
+  assert.match(fn, /return runCallTerminationOnce\(call, async \(\) => \{/);
   assert.match(fn, /await cleanup\(call\)/);
   assert.match(fn, /return call\.finishPromise/);
   assert.match(fn, /publish\('end', \{\}, call\.id\)/);
