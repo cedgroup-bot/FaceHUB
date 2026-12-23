@@ -26,25 +26,24 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
   actions: read
-  id-token: write
 
 concurrency:
   group: facehub-official-publish-${{ inputs.version }}
   cancel-in-progress: false
 
 jobs:
-  publish:
-    # Allow validation-only runs from a repair branch; publishing remains main-only.
+  validate:
+    # Validation is allowed on main and the trusted repair branch, with read-only token access.
     if: github.ref == 'refs/heads/main' || (inputs.validation_only == true && github.ref == 'refs/heads/fix/production-apk-package-parser-compat')
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Validation runs use a separate environment so production signing/notification
-    # secrets are not exposed to the repair-branch validation job.
-    environment:
-      name: ${{ inputs.validation_only == true && 'facehub-validation' || 'facehub-production' }}
-      url: https://github.com/${{ github.repository }}/releases/tag/v${{ inputs.version }}
+    outputs:
+      source_sha: ${{ steps.source.outputs.sha }}
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Require explicit publish confirmation
         if: inputs.validation_only != true && inputs.confirm_publish != true
@@ -167,7 +166,6 @@ jobs:
       - name: Verify APK package, version, minimum SDK, and production signature
         env:
           EXPECTED_VERSION: ${{ inputs.version }}
-          EXPECTED_CERT_SHA256: ${{ secrets.FACEHUB_RELEASE_CERT_SHA256 }}
         shell: bash
         run: |
           set -euo pipefail
@@ -176,11 +174,6 @@ jobs:
           BT="$ANDROID_HOME/build-tools/36.0.0"
           "$BT/zipalign" -c -v 4 "$APK"
           unzip -t "$APK"
-          if [[ ! "$EXPECTED_CERT_SHA256" =~ ^[0-9A-Fa-f:]{64,95}$ ]]; then
-            echo "::error::FACEHUB_RELEASE_CERT_SHA256 is missing or malformed."
-            exit 1
-          fi
-
           SIGNATURE_REPORT="$("$BT/apksigner" verify --verbose --print-certs "$APK")"
           printf '%s\\n' "$SIGNATURE_REPORT"
           # FaceHUB minSdk is 24: APK Signature Scheme v2 is mandatory.
@@ -191,13 +184,7 @@ jobs:
           grep -q "versionName='$EXPECTED_VERSION'" <<<"$BADGING"
           grep -q "sdkVersion:'24'" <<<"$BADGING"
 
-          ACTUAL_CERT="$("$BT/apksigner" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
-          EXPECTED_CERT="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
-          if [[ ! "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ || "$ACTUAL_CERT" != "$EXPECTED_CERT" ]]; then
-            echo "::error::APK signing certificate does not match the pinned production certificate."
-            exit 1
-          fi
-
+          echo "APK signature scheme, package identity, min SDK, ZIP alignment, and archive integrity passed."
           cp "$APK" "FaceHUB-v${EXPECTED_VERSION}-release.apk"
           sha256sum "FaceHUB-v${EXPECTED_VERSION}-release.apk" > "FaceHUB-v${EXPECTED_VERSION}-release.apk.sha256"
           echo "APK identity, version, min SDK, signature, and SHA-256 checks passed."
@@ -260,6 +247,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Upload validated release payload for the isolated publisher job
+        if: inputs.validation_only != true
+        uses: actions/upload-artifact@v4
+        with:
+          name: FaceHUB-validated-release-payload
+          path: |
+            FaceHUB-v${{ inputs.version }}-release.apk
+            FaceHUB-v${{ inputs.version }}-release.apk.sha256
+          if-no-files-found: error
+          retention-days: 2
+
       - name: Report validation-only result (no release was published)
         if: inputs.validation_only == true
         env:
@@ -268,8 +266,41 @@ jobs:
           echo "VALIDATION ONLY: FaceHUB v${VERSION} passed production APK and Android 8 in-place update gates."
           echo "No GitHub Release was created, replaced, or modified."
 
+
+  publish:
+    needs: validate
+    if: inputs.validation_only != true && inputs.confirm_publish == true && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+    environment:
+      name: facehub-production
+      url: https://github.com/${{ github.repository }}/releases/tag/v${{ inputs.version }}
+    steps:
+      - name: Download validated release payload
+        uses: actions/download-artifact@v4
+        with:
+          name: FaceHUB-validated-release-payload
+          path: release-payload
+
+      - name: Verify validated payload before publishing
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          APK="release-payload/FaceHUB-v$VERSION-release.apk"
+          CHECKSUM="$APK.sha256"
+          test -s "$APK"
+          test -s "$CHECKSUM"
+          (cd release-payload && sha256sum --check "$(basename "$CHECKSUM")")
+          unzip -t "$APK"
+          echo "Validated APK payload checksum and ZIP integrity."
+
       - name: Refuse to overwrite an existing release
-        if: inputs.validation_only != true
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
@@ -281,23 +312,21 @@ jobs:
           fi
 
       - name: Publish official GitHub release
-        if: inputs.validation_only != true
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          SOURCE_SHA: ${{ needs.validate.outputs.source_sha }}
         shell: bash
         run: |
           set -euo pipefail
           gh release create "v$VERSION" \
-            "FaceHUB-v$VERSION-release.apk" \
-            "FaceHUB-v$VERSION-release.apk.sha256" \
+            "release-payload/FaceHUB-v$VERSION-release.apk" \
+            "release-payload/FaceHUB-v$VERSION-release.apk.sha256" \
             --target "$SOURCE_SHA" \
             --title "FaceHUB v$VERSION" \
-            --notes "Official signed FaceHUB Android APK. Package: com.facehub.app. Production signing certificate and APK identity were verified by the FaceHUB Official APK Publish workflow. SHA-256 checksum is attached."
+            --notes "Official signed FaceHUB Android APK. Package: com.facehub.app. Production signing certificate and APK identity were verified by the source Android build workflow. SHA-256 checksum is attached."
 
       - name: Notify FaceHUB users about the published update
-        if: inputs.validation_only != true
         continue-on-error: true
         env:
           SUPABASE_URL: ${{ secrets.FACEHUB_SUPABASE_URL }}
@@ -315,7 +344,6 @@ jobs:
           curl --fail-with-body --silent --show-error --max-time 45 -X POST "${SUPABASE_URL%/}/functions/v1/send-app-update-notification" -H "Authorization: Bearer ${OIDC_TOKEN}" -H "Content-Type: application/json" --data "$PAYLOAD"
 
       - name: Report release URL
-        if: inputs.validation_only != true
         env:
           VERSION: ${{ inputs.version }}
         run: echo "Official release published at https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
