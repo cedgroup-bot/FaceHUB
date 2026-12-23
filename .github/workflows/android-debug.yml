@@ -669,17 +669,10 @@ jobs:
             set -eu
             test -s "$FACEHUB_RELEASE_APK"
             adb wait-for-device
-            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != "1" ]; then
-              adb devices -l || true
-              adb logcat -d -t 500 || true
-              echo "::error::Android 8 emulator did not finish booting."
-              exit 1
-            fi
+            BOOT_COMPLETED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+            test "$BOOT_COMPLETED" = "1" || { adb devices -l || true; adb logcat -d -t 500 || true; echo "::error::Android 8 emulator did not finish booting."; exit 1; }
             adb shell getprop ro.build.version.sdk | grep -qx '26'
-            adb install --no-streaming -r "$FACEHUB_RELEASE_APK" || {
-              adb logcat -d -t 1200 || true
-              exit 1
-            }
+            adb install --no-streaming -r "$FACEHUB_RELEASE_APK" || (adb logcat -d -t 1200 || true; exit 1)
             adb shell pm path com.facehub.app
             adb shell monkey -p com.facehub.app -c android.intent.category.LAUNCHER 1
             sleep 15
@@ -703,17 +696,10 @@ jobs:
             set -eu
             test -s "$FACEHUB_RELEASE_APK"
             adb wait-for-device
-            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != "1" ]; then
-              adb devices -l || true
-              adb logcat -d -t 500 || true
-              echo "::error::Android 13 emulator did not finish booting."
-              exit 1
-            fi
+            BOOT_COMPLETED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+            test "$BOOT_COMPLETED" = "1" || { adb devices -l || true; adb logcat -d -t 500 || true; echo "::error::Android 13 emulator did not finish booting."; exit 1; }
             adb shell getprop ro.build.version.sdk | grep -qx '33'
-            adb install --no-streaming -r "$FACEHUB_RELEASE_APK" || {
-              adb logcat -d -t 1200 || true
-              exit 1
-            }
+            adb install --no-streaming -r "$FACEHUB_RELEASE_APK" || (adb logcat -d -t 1200 || true; exit 1)
             adb shell pm path com.facehub.app
             adb shell monkey -p com.facehub.app -c android.intent.category.LAUNCHER 1
             sleep 15
