@@ -30,11 +30,12 @@ test('incoming call prompt releases its cancellation handle when settled', () =>
 
 test('busy incoming-call decline can retry after signaling or database failure', () => {
   const start = source.indexOf('async function declineIncomingCall');
-  const end = source.indexOf('\\nasync function handleIncomingCall', start);
+  const end = source.indexOf('\nasync function handleIncomingCall', start);
   const helper = source.slice(start, end);
-  assert.match(helper, /if \\(signalError\\) throw signalError/);
-  assert.match(helper, /\\.select\\('id'\\)\\.maybeSingle\\(\\)/);
-  assert.match(helper, /if \\(error\\) throw error/);
+  assert.ok(start >= 0 && end > start, 'centralized decline helper must exist');
+  assert.match(helper, /if \(signalError\) throw signalError/);
+  assert.match(helper, /\.select\('id'\)\.maybeSingle\(\)/);
+  assert.match(helper, /if \(error\) throw error/);
   assert.match(helper, /return !!data/);
 });
 
@@ -42,6 +43,7 @@ test('only one incoming prompt can own the prompt cancellation handle', () => {
   const start = source.indexOf('async function handleIncomingCall');
   const end = source.indexOf('\nexport function watchIncomingCalls', start);
   const handler = source.slice(start, end);
+  assert.ok(start >= 0 && end > start, 'incoming-call handler must exist');
   assert.match(handler, /if \(active \|\| cancelIncomingCallPrompt\)/);
   assert.match(handler, /await declineIncomingCall\(call, uid, watcherGeneration\)/);
   assert.match(source, /if \(cancelIncomingCallPrompt === cancelPrompt\) cancelIncomingCallPrompt = null/);
@@ -54,7 +56,7 @@ test('busy and missed-call updates recheck account identity after signal deliver
   assert.match(helper, /await supabase\.from\('call_signals'\)\.insert/);
   assert.match(helper, /watcherGeneration !== incomingCallWatcherGeneration/);
   assert.match(helper, /window\.FaceHUB\?\.runtime\?\.session\?\.user\?\.id !== uid/);
-  assert.ok(helper.indexOf('await supabase.from(\'call_signals\').insert') < helper.indexOf('watcherGeneration !== incomingCallWatcherGeneration'));
+  assert.ok(helper.indexOf("await supabase.from('call_signals').insert") < helper.indexOf('watcherGeneration !== incomingCallWatcherGeneration'));
   assert.ok(helper.indexOf('watcherGeneration !== incomingCallWatcherGeneration') < helper.indexOf("supabase.from('call_sessions').update"));
 });
 
