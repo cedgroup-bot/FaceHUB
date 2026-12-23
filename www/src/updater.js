@@ -1,6 +1,6 @@
 import { registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
-import { compareVersions, shouldRetrySavedUpdate } from './update-state.js';
+import { compareVersions, shouldRetrySavedUpdate } from './update-state.mjs';
 
 const NativeUpdater = registerPlugin('FaceHUBUpdater');
 const OWNER = 'cedgroup-bot';
