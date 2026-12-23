@@ -546,7 +546,7 @@ jobs:
       # Every main build can therefore produce the signed artifact required by the official publish gate.
       - name: Check production signing configuration
         id: release_signing
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/production-apk-package-parser-compat')
         shell: bash
         env:
           FACEHUB_KEYSTORE_BASE64: ${{ secrets.FACEHUB_KEYSTORE_BASE64 }}
