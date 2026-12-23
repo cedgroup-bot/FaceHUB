@@ -40,7 +40,7 @@ jobs:
     # Validation is allowed on main and the trusted repair branch, with read-only token access.
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || (inputs.validation_only == true && github.ref == 'refs/heads/fix/production-apk-package-parser-compat'))) 
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
       version: ${{ steps.source.outputs.version }}
@@ -66,7 +66,7 @@ jobs:
           set -euo pipefail
           if [[ -z "$SOURCE_RUN_ID" && "${{ github.event_name }}" == "push" ]]; then
             echo "Waiting for the FaceHUB Android APK workflow for exact commit $GITHUB_SHA..."
-            for attempt in $(seq 1 45); do
+            for attempt in $(seq 1 90); do
               RUN_ID="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/android-debug.yml/runs?branch=main&head_sha=$GITHUB_SHA&event=push&per_page=100" | jq -r --arg sha "$GITHUB_SHA" '[.workflow_runs[] | select(.head_sha == $sha and .status == "completed" and .conclusion == "success")] | sort_by(.run_number) | last | .id // empty')"
               if [[ -n "$RUN_ID" ]]; then SOURCE_RUN_ID="$RUN_ID"; break; fi
               sleep 20
