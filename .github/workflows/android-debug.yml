@@ -588,7 +588,7 @@ jobs:
             "            keyPassword System.getenv('FACEHUB_KEY_PASSWORD')",
             '            // Ship both legacy JAR (v1) and modern APK (v2) signatures. This',
             '            // maximizes compatibility with OEM package installers while',
-            '            // retaining the v2 integrity protection.',',
+            '            // retaining the v2 integrity protection.',
             '            v1SigningEnabled true',
             '            v2SigningEnabled true',
             '        }',
