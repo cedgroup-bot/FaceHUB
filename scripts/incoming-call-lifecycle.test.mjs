@@ -69,7 +69,7 @@ test('incoming call answer is checked against the watcher account before accepta
 
 
 test('answerCall revalidates the authenticated account after loading the call row', () => {
-  const start = source.indexOf('export async function answerCall');
+  const start = source.indexOf('async function answerCall');
   const end = source.indexOf('\nexport async function finishCall', start);
   const fn = source.slice(start, end);
   assert.ok(start >= 0 && end > start, 'answerCall implementation must exist');
