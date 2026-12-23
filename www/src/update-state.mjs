@@ -17,3 +17,23 @@ export function shouldRetrySavedUpdate(installed, latestVersion) {
   if (!pendingVersion) return false;
   return compareVersions(pendingVersion, latestVersion) >= 0;
 }
+
+const DISMISSED_UPDATE_STORAGE_KEY = 'facehub.dismissed-update.v1';
+
+export function readDismissedUpdateKey(storage) {
+  try {
+    return storage?.getItem(DISMISSED_UPDATE_STORAGE_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeDismissedUpdateKey(storage, key) {
+  try {
+    if (!storage) return;
+    if (key) storage.setItem(DISMISSED_UPDATE_STORAGE_KEY, key);
+    else storage.removeItem(DISMISSED_UPDATE_STORAGE_KEY);
+  } catch {
+    // Storage may be unavailable in restricted WebView contexts; updater still works in memory.
+  }
+}
