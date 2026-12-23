@@ -1093,6 +1093,11 @@ export function watchNotifications(recipientId, onNotifications) {
   const refresh = async () => {
     const generation = ++refreshGeneration;
     try {
+      // A delayed Realtime callback from a previous account must never publish
+      // that account's notification state into the current UI.
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user || authData.user.id !== recipientId) return;
       const notifications = await loadNotifications();
       if (active && generation === refreshGeneration) onNotifications(notifications);
     } catch (error) {
