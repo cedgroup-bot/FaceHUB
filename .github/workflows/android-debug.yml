@@ -3,7 +3,9 @@ name: FaceHUB Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    # Trusted repair-branch pushes run the production signing/install gates.
+    # Publishing remains a separate, explicitly confirmed workflow.
+    branches: [main, fix/production-apk-package-parser-compat]
   pull_request:
     branches: [main, feat/native-in-app-updater, feat/background-push-notifications, fix/android-firebase-fcm-ci, integration/pr88-pr89-social, fix/pr90-social-publishing-hardening]
 
@@ -17,7 +19,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       release_available: ${{ steps.release_signing.outputs.available }}
       app_version: ${{ steps.app_version.outputs.name }}
@@ -544,7 +546,7 @@ jobs:
       # Every main build can therefore produce the signed artifact required by the official publish gate.
       - name: Check production signing configuration
         id: release_signing
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/production-apk-package-parser-compat')
         shell: bash
         env:
           FACEHUB_KEYSTORE_BASE64: ${{ secrets.FACEHUB_KEYSTORE_BASE64 }}
@@ -572,51 +574,10 @@ jobs:
           FACEHUB_KEY_PASSWORD: ${{ secrets.FACEHUB_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          export FACEHUB_KEYSTORE_PATH="$RUNNER_TEMP/facehub-production.jks"
-          node <<'NODE'
-          const fs = require('fs');
-          const file = 'android/app/build.gradle';
-          let source = fs.readFileSync(file, 'utf8');
-          if (!/buildTypes\s*\{/.test(source)) throw new Error('Generated Android Gradle file has no buildTypes block.');
-          if (/signingConfigs\.release/.test(source)) throw new Error('Unexpected pre-existing release signing configuration; refusing to overwrite it.');
-          const signing = [
-            '    signingConfigs {',
-            '        release {',
-            "            storeFile file(System.getenv('FACEHUB_KEYSTORE_PATH'))",
-            "            storePassword System.getenv('FACEHUB_KEYSTORE_PASSWORD')",
-            "            keyAlias System.getenv('FACEHUB_KEY_ALIAS')",
-            "            keyPassword System.getenv('FACEHUB_KEY_PASSWORD')",
-            '        }',
-            '    }',
-            ''
-          ].join('\n');
-          const start = source.search(/buildTypes\s*\{/);
-          const open = source.indexOf('{', start);
-          let depth = 0, close = -1;
-          for (let i = open; i < source.length; i++) {
-            if (source[i] === '{') depth++;
-            else if (source[i] === '}' && --depth === 0) { close = i; break; }
-          }
-          if (close < 0) throw new Error('Could not safely parse generated buildTypes block.');
-          let block = source.slice(open + 1, close);
-          const releaseMatch = block.match(/release\s*\{/);
-          if (releaseMatch) {
-            const releaseOpen = open + 1 + releaseMatch.index + releaseMatch[0].length - 1;
-            let d = 0, releaseClose = -1;
-            for (let i = releaseOpen; i < close; i++) {
-              if (source[i] === '{') d++;
-              else if (source[i] === '}' && --d === 0) { releaseClose = i; break; }
-            }
-            if (releaseClose < 0) throw new Error('Could not safely parse release build type.');
-            source = source.slice(0, releaseClose) + '\n            signingConfig signingConfigs.release\n        ' + source.slice(releaseClose);
-          } else {
-            source = source.slice(0, close) + '\n        release {\n            minifyEnabled false\n            signingConfig signingConfigs.release\n        }\n    ' + source.slice(close);
-          }
-          const newStart = source.search(/buildTypes\s*\{/);
-          source = source.slice(0, newStart) + signing + source.slice(newStart);
-          fs.writeFileSync(file, source);
-          console.log('Configured release signing from ephemeral CI environment variables.');
-          NODE
+          test -s "$RUNNER_TEMP/facehub-production.jks"
+          # Keep the Gradle release output unsigned. The final APK is signed exactly
+          # once below with apksigner so v1 JAR signing is generated from clean input.
+          echo "Production keystore is ready; Gradle will emit an unsigned release APK."
       - name: Build production release APK
         if: steps.release_signing.outputs.available == 'true'
         working-directory: android
@@ -629,6 +590,39 @@ jobs:
           set -euo pipefail
           test -s "$FACEHUB_KEYSTORE_PATH"
           ./gradlew assembleRelease --no-daemon --stacktrace
+      - name: Enforce production APK v1 and v2 signatures with apksigner
+        if: steps.release_signing.outputs.available == 'true'
+        shell: bash
+        env:
+          FACEHUB_KEYSTORE_PASSWORD: ${{ secrets.FACEHUB_KEYSTORE_PASSWORD }}
+          FACEHUB_KEY_ALIAS: ${{ secrets.FACEHUB_KEY_ALIAS }}
+          FACEHUB_KEY_PASSWORD: ${{ secrets.FACEHUB_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          RELEASE_DIR="android/app/build/outputs/apk/release"
+          UNSIGNED="$RELEASE_DIR/app-release-unsigned.apk"
+          APK="$RELEASE_DIR/app-release.apk"
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          test -s "$UNSIGNED"
+          test -x "$BUILD_TOOLS/zipalign"
+          test -x "$BUILD_TOOLS/apksigner"
+          ALIGNED="$RUNNER_TEMP/facehub-release-aligned-unsigned.apk"
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED" "$ALIGNED"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$RUNNER_TEMP/facehub-production.jks" \
+            --ks-key-alias "$FACEHUB_KEY_ALIAS" \
+            --ks-pass env:FACEHUB_KEYSTORE_PASSWORD \
+            --key-pass env:FACEHUB_KEY_PASSWORD \
+            --min-sdk-version 24 \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --out "$APK" \
+            "$ALIGNED"
+          test -s "$APK"
+          "$BUILD_TOOLS/zipalign" -c -v 4 "$APK"
+          unzip -t "$APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          echo "Signed, zip-aligned, and archive-validated the clean release APK."
       - name: Verify production APK signature and identity
         if: steps.release_signing.outputs.available == 'true'
         shell: bash
@@ -639,7 +633,11 @@ jobs:
           APK="android/app/build/outputs/apk/release/app-release.apk"
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           test -s "$APK"
-          "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
+          SIGNATURE_REPORT="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK")"
+          printf '%s\\n' "$SIGNATURE_REPORT"
+          # FaceHUB's manifest minSdk is 24, so v2 is the required install signature.
+          # v1 is informational for legacy devices below API 24 and must not block this APK.
+          printf '%s\\n' "$SIGNATURE_REPORT" | grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true'
           ACTUAL="$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
           EXPECTED="$(printf '%s' "$FACEHUB_RELEASE_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
           if ! [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]; then
@@ -653,6 +651,66 @@ jobs:
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "package: name='com.facehub.app'"
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "sdkVersion:'24'"
           echo "Verified production APK package and pinned signing certificate SHA-256: $ACTUAL"
+      - name: Install production APK on Android 7 (API 24) emulator
+        if: steps.release_signing.outputs.available == 'true'
+        timeout-minutes: 25
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 24
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/install-production-apk-smoke.sh" "android/app/build/outputs/apk/release/app-release.apk" 24
+      - name: Install production APK on Android 7.1 (API 25) emulator
+        if: steps.release_signing.outputs.available == 'true'
+        timeout-minutes: 25
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 25
+          target: default
+          arch: x86
+          profile: pixel_2
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 2048 -cores 2
+          disable-animations: true
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/install-production-apk-smoke.sh" "android/app/build/outputs/apk/release/app-release.apk" 25
+      - name: Install production APK on Android 8.0 (API 26) emulator
+        if: steps.release_signing.outputs.available == 'true'
+        timeout-minutes: 25
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 26
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/install-production-apk-smoke.sh" "android/app/build/outputs/apk/release/app-release.apk" 26
+      - name: Install production APK on Android 13 (API 33) emulator
+        if: steps.release_signing.outputs.available == 'true'
+        timeout-minutes: 25
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/install-production-apk-smoke.sh" "android/app/build/outputs/apk/release/app-release.apk" 33
       # In-place update E2E is owned by official-apk-publish.yml.
       # Keeping it here made artifact creation depend on the publication gate itself,
       # so no successful signed source artifact could ever be produced.

@@ -2,7 +2,7 @@
 # Android 8 production-signed in-place upgrade smoke test.
 # The publisher separately verifies the packaged native updater plugin and
 # FileProvider manifest/resource. This test validates API 26 PackageManager
-# upgrade compatibility and that Android retains the installed app data.
+# upgrade compatibility and that Android updates the existing installed package rather than uninstalling and reinstalling it.
 set -euo pipefail
 
 BASELINE_APK="${1:?Usage: test-production-update.sh BASELINE_APK UPDATE_APK}"
@@ -25,9 +25,9 @@ test -x "$APKSIGNER"
 test -x "$ADB"
 
 badging() { "$AAPT" dump badging "$1"; }
-version_code() { badging "$1" | sed -nE "s/^package:.*versionCode='([0-9]+)'.*/\\1/p" | head -1; }
-version_name() { badging "$1" | sed -nE "s/^package:.*versionName='([^']*)'.*/\\1/p" | head -1; }
-package_name() { badging "$1" | sed -nE "s/^package: name='([^']*)'.*/\\1/p" | head -1; }
+version_code() { badging "$1" | sed -nE "s/^package:.*versionCode='([0-9]+)'.*/\1/p" | head -1; }
+version_name() { badging "$1" | sed -nE "s/^package:.*versionName='([^']*)'.*/\1/p" | head -1; }
+package_name() { badging "$1" | sed -nE "s/^package: name='([^']*)'.*/\1/p" | head -1; }
 cert_sha() {
   "$APKSIGNER" verify --print-certs "$1" |
     sed -n 's/.*certificate SHA-256 digest: //p' |
@@ -68,17 +68,9 @@ wait_for_package() {
 }
 first_install_time() {
   "$ADB" shell dumpsys package "$PACKAGE" |
-    sed -nE 's/.*firstInstallTime=([^[:space:]]+).*/\\1/p' | head -1 | tr -d '\r'
+    sed -nE 's/.*firstInstallTime=([^[:space:]]+).*/\1/p' | head -1 | tr -d '\r'
 }
-wait_for_package() {
-  local expected="$1" attempt actual
-  for attempt in $(seq 1 30); do
-    actual="$(installed_version || true)"
-    [ "$actual" = "$expected" ] && return 0
-    sleep 2
-  done
-  return 1
-}
+
 
 BASELINE_CODE="$(version_code "$BASELINE_APK")"
 UPDATE_CODE="$(version_code "$UPDATE_APK")"
@@ -116,8 +108,10 @@ UPDATE_CERT="$(cert_sha "$UPDATE_APK")"
 "$ADB" install "$BASELINE_APK" | tee -a "$RESULTS"
 "$ADB" shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 wait_for_package "$EXPECTED_BASELINE_VERSION" || fail "Baseline FaceHUB did not remain installed after launch."
+sleep 3
+"$ADB" shell pidof "$PACKAGE" >/dev/null 2>&1 || fail "Baseline FaceHUB launcher did not leave a running app process."
 BASELINE_FIRST_INSTALL="$(first_install_time)"
-[ -n "$BASELINE_FIRST_INSTALL" ] || fail "Could not capture baseline firstInstallTime; data-preservation check would be inconclusive."
+[ -n "$BASELINE_FIRST_INSTALL" ] || fail "Could not capture baseline firstInstallTime; same-install identity check would be inconclusive."
 echo "Baseline installed; firstInstallTime=$BASELINE_FIRST_INSTALL" | tee -a "$RESULTS"
 
 # This exercises Android 8's real package manager against the production
@@ -128,14 +122,20 @@ echo "Baseline installed; firstInstallTime=$BASELINE_FIRST_INSTALL" | tee -a "$R
 wait_for_package "$EXPECTED_UPDATE_VERSION" || fail "Android 8 did not report the target FaceHUB version after in-place upgrade."
 UPDATED_FIRST_INSTALL="$(first_install_time)"
 [ -n "$UPDATED_FIRST_INSTALL" ] || fail "Could not read firstInstallTime after update."
-[ "$UPDATED_FIRST_INSTALL" = "$BASELINE_FIRST_INSTALL" ] || fail "Android appears to have replaced app data (firstInstallTime changed from $BASELINE_FIRST_INSTALL to $UPDATED_FIRST_INSTALL)."
+[ "$UPDATED_FIRST_INSTALL" = "$BASELINE_FIRST_INSTALL" ] || fail "Android appears to have replaced the installed package (firstInstallTime changed from $BASELINE_FIRST_INSTALL to $UPDATED_FIRST_INSTALL)."
 "$ADB" shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 sleep 5
 wait_for_package "$EXPECTED_UPDATE_VERSION" || fail "Updated FaceHUB did not remain installed after relaunch."
+"$ADB" shell pidof "$PACKAGE" >/dev/null 2>&1 || {
+  echo "Diagnostic: recent app process/crash information:" | tee -a "$RESULTS"
+  "$ADB" logcat -d -t 500 | grep -E 'FATAL EXCEPTION|AndroidRuntime|Process: com.facehub.app|com.facehub.app' | tail -80 | tee -a "$RESULTS" || true
+  fail "Updated FaceHUB launcher did not leave a running app process."
+}
 
 {
   echo "PASS: Android 8/API 26 accepted the production-signed in-place upgrade."
   echo "PASS: installed version is v$EXPECTED_UPDATE_VERSION."
-  echo "PASS: firstInstallTime remained $BASELINE_FIRST_INSTALL; Android retained the existing app installation/data identity."
+  echo "PASS: firstInstallTime remained $BASELINE_FIRST_INSTALL; Android kept the same installed package identity without an uninstall/reinstall."
+  echo "LIMITATION: this smoke test does not inspect individual app-data records or prove every user record remains intact."
   echo "NOTE: this is a PackageManager upgrade smoke test, not a UI-driven invocation of FaceHUBUpdaterPlugin. The plugin bytecode, FileProvider authority, permission, and resource linkage are checked separately by verify-updater-apk.sh."
 } | tee -a "$RESULTS"

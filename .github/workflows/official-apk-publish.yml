@@ -14,32 +14,39 @@ on:
         type: string
         required: true
         default: ""
+      validation_only:
+        description: Run all APK and Android 8 update validation without publishing or changing any release
+        type: boolean
+        required: true
+        default: true
       confirm_publish:
-        description: I confirm this will create the public GitHub release and publish the APK
+        description: I confirm this will create the public GitHub release and publish the APK (ignored in validation-only mode)
         type: boolean
         required: true
         default: false
 
 permissions:
-  contents: write
+  contents: read
   actions: read
-  id-token: write
 
 concurrency:
   group: facehub-official-publish-${{ inputs.version }}
   cancel-in-progress: false
 
 jobs:
-  publish:
-    if: github.ref == 'refs/heads/main'
+  validate:
+    # Validation is allowed on main and the trusted repair branch, with read-only token access.
+    if: github.ref == 'refs/heads/main' || (inputs.validation_only == true && github.ref == 'refs/heads/fix/production-apk-package-parser-compat')
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment:
-      name: facehub-production
-      url: https://github.com/${{ github.repository }}/releases/tag/v${{ inputs.version }}
+    outputs:
+      source_sha: ${{ steps.source.outputs.sha }}
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Require explicit publish confirmation
-        if: inputs.confirm_publish != true
+        if: inputs.validation_only != true && inputs.confirm_publish != true
         run: |
           echo "::error::Publishing was not confirmed. Enable the confirmation checkbox and dispatch again."
           exit 1
@@ -47,7 +54,7 @@ jobs:
       - name: Check out FaceHUB validation scripts
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
 
       - name: Validate source build run and successful APK build job
         id: source
@@ -69,8 +76,17 @@ jobs:
           EVENT="$(jq -r '.event' <<<"$RUN")"
           RUN_STATUS="$(jq -r '.status' <<<"$RUN")"
           RUN_CONCLUSION="$(jq -r '.conclusion // empty' <<<"$RUN")"
-          if [[ "$BRANCH" != "main" || "$WORKFLOW" != ".github/workflows/android-debug.yml" || ( "$EVENT" != "workflow_dispatch" && "$EVENT" != "push" ) || -z "$SHA" ]]; then
-            echo "::error::Source must be a FaceHUB Android APK workflow run on main (manual dispatch or push)."
+          if [[ "$WORKFLOW" != ".github/workflows/android-debug.yml" || ( "$EVENT" != "workflow_dispatch" && "$EVENT" != "push" ) || -z "$SHA" ]]; then
+            echo "::error::Source must be a trusted FaceHUB Android APK workflow run (manual dispatch or push)."
+            exit 1
+          fi
+          if [[ "${{ inputs.validation_only }}" == "true" ]]; then
+            if [[ "$BRANCH" != "${GITHUB_REF_NAME}" ]]; then
+              echo "::error::Validation-only source run must come from the same branch as this publisher validation run (expected ${GITHUB_REF_NAME}, got $BRANCH)."
+              exit 1
+            fi
+          elif [[ "$BRANCH" != "main" ]]; then
+            echo "::error::Official publishing source must be built from main."
             exit 1
           fi
           if [[ "$RUN_STATUS" != "completed" || "$RUN_CONCLUSION" != "success" ]]; then
@@ -150,31 +166,25 @@ jobs:
       - name: Verify APK package, version, minimum SDK, and production signature
         env:
           EXPECTED_VERSION: ${{ inputs.version }}
-          EXPECTED_CERT_SHA256: ${{ secrets.FACEHUB_RELEASE_CERT_SHA256 }}
         shell: bash
         run: |
           set -euo pipefail
           APK="release-apk/app-release.apk"
           test -s "$APK" || { echo "::error::Expected release-apk/app-release.apk was not found."; exit 1; }
-          if [[ ! "$EXPECTED_CERT_SHA256" =~ ^[0-9A-Fa-f:]{64,95}$ ]]; then
-            echo "::error::FACEHUB_RELEASE_CERT_SHA256 is missing or malformed."
-            exit 1
-          fi
-
           BT="$ANDROID_HOME/build-tools/36.0.0"
-          "$BT/apksigner" verify --verbose "$APK"
+          "$BT/zipalign" -c -v 4 "$APK"
+          unzip -t "$APK"
+          SIGNATURE_REPORT="$("$BT/apksigner" verify --verbose --print-certs "$APK")"
+          printf '%s\\n' "$SIGNATURE_REPORT"
+          # FaceHUB minSdk is 24: APK Signature Scheme v2 is mandatory.
+          # v1 is informational only and must not block supported API 24+ installs.
+          grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" <<<"$SIGNATURE_REPORT"
           BADGING="$("$BT/aapt" dump badging "$APK")"
           grep -q "package: name='com.facehub.app'" <<<"$BADGING"
           grep -q "versionName='$EXPECTED_VERSION'" <<<"$BADGING"
           grep -q "sdkVersion:'24'" <<<"$BADGING"
 
-          ACTUAL_CERT="$("$BT/apksigner" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
-          EXPECTED_CERT="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
-          if [[ ! "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ || "$ACTUAL_CERT" != "$EXPECTED_CERT" ]]; then
-            echo "::error::APK signing certificate does not match the pinned production certificate."
-            exit 1
-          fi
-
+          echo "APK signature scheme, package identity, min SDK, ZIP alignment, and archive integrity passed."
           cp "$APK" "FaceHUB-v${EXPECTED_VERSION}-release.apk"
           sha256sum "FaceHUB-v${EXPECTED_VERSION}-release.apk" > "FaceHUB-v${EXPECTED_VERSION}-release.apk.sha256"
           echo "APK identity, version, min SDK, signature, and SHA-256 checks passed."
@@ -237,6 +247,59 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Upload validated release payload for the isolated publisher job
+        if: inputs.validation_only != true
+        uses: actions/upload-artifact@v4
+        with:
+          name: FaceHUB-validated-release-payload
+          path: |
+            FaceHUB-v${{ inputs.version }}-release.apk
+            FaceHUB-v${{ inputs.version }}-release.apk.sha256
+          if-no-files-found: error
+          retention-days: 2
+
+      - name: Report validation-only result (no release was published)
+        if: inputs.validation_only == true
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          echo "VALIDATION ONLY: FaceHUB v${VERSION} passed production APK and Android 8 in-place update gates."
+          echo "No GitHub Release was created, replaced, or modified."
+
+
+  publish:
+    needs: validate
+    if: inputs.validation_only != true && inputs.confirm_publish == true && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+    environment:
+      name: facehub-production
+      url: https://github.com/${{ github.repository }}/releases/tag/v${{ inputs.version }}
+    steps:
+      - name: Download validated release payload
+        uses: actions/download-artifact@v4
+        with:
+          name: FaceHUB-validated-release-payload
+          path: release-payload
+
+      - name: Verify validated payload before publishing
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          APK="release-payload/FaceHUB-v$VERSION-release.apk"
+          CHECKSUM="$APK.sha256"
+          test -s "$APK"
+          test -s "$CHECKSUM"
+          (cd release-payload && sha256sum --check "$(basename "$CHECKSUM")")
+          unzip -t "$APK"
+          echo "Validated APK payload checksum and ZIP integrity."
+
       - name: Refuse to overwrite an existing release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -252,16 +315,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          SOURCE_SHA: ${{ needs.validate.outputs.source_sha }}
         shell: bash
         run: |
           set -euo pipefail
           gh release create "v$VERSION" \
-            "FaceHUB-v$VERSION-release.apk" \
-            "FaceHUB-v$VERSION-release.apk.sha256" \
+            "release-payload/FaceHUB-v$VERSION-release.apk" \
+            "release-payload/FaceHUB-v$VERSION-release.apk.sha256" \
             --target "$SOURCE_SHA" \
             --title "FaceHUB v$VERSION" \
-            --notes "Official signed FaceHUB Android APK. Package: com.facehub.app. Production signing certificate and APK identity were verified by the FaceHUB Official APK Publish workflow. SHA-256 checksum is attached."
+            --notes "Official signed FaceHUB Android APK. Package: com.facehub.app. Production signing certificate and APK identity were verified by the source Android build workflow. SHA-256 checksum is attached."
 
       - name: Notify FaceHUB users about the published update
         continue-on-error: true
