@@ -4,6 +4,8 @@ import { supabase } from './backend.js';
 let active = null;
 let signalChannel = null;
 let incomingChannel = null;
+let incomingCallWatcherGeneration = 0;
+let cancelIncomingCallPrompt = null;
 let localStream = null;
 let remoteStream = null;
 let playbackController = new AbortController();
@@ -496,10 +498,13 @@ function requestIncomingCallAnswer(callId, caller, type) {
       settled = true;
       clearTimeout(expiry);
       if (channel) supabase.removeChannel(channel);
+      if (cancelIncomingCallPrompt === cancelPrompt) cancelIncomingCallPrompt = null;
       overlay.remove();
       resolve(result);
     };
     const expiry = setTimeout(() => finish('missed'), 45000);
+    const cancelPrompt = () => finish('cancelled');
+    cancelIncomingCallPrompt = cancelPrompt;
     overlay.querySelector('#fh-incoming-answer').addEventListener('click', () => finish('answer'), { once: true });
     overlay.querySelector('#fh-incoming-decline').addEventListener('click', () => finish('decline'), { once: true });
     channel = supabase.channel('fh-incoming-state-' + callId)
@@ -534,8 +539,10 @@ async function resolveUserDisplayName(userId, conversationId) {
   return cachedName || 'Unknown caller';
 }
 
-async function handleIncomingCall(call, uid) {
-  if (!uid || call.callee_id !== uid || call.status !== 'ringing' || handledIncomingCalls.has(call.id)) return;
+async function handleIncomingCall(call, uid, watcherGeneration = incomingCallWatcherGeneration) {
+  if (!uid || watcherGeneration !== incomingCallWatcherGeneration ||
+      window.FaceHUB?.runtime?.session?.user?.id !== uid ||
+      call.callee_id !== uid || call.status !== 'ringing' || handledIncomingCalls.has(call.id)) return;
   handledIncomingCalls.add(call.id);
   if (active) {
     const { error: signalError } = await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
@@ -545,12 +552,21 @@ async function handleIncomingCall(call, uid) {
     return;
   }
   const caller = await resolveUserDisplayName(call.caller_id, call.conversation_id);
+  if (watcherGeneration !== incomingCallWatcherGeneration || window.FaceHUB?.runtime?.session?.user?.id !== uid) {
+    handledIncomingCalls.delete(call.id);
+    return;
+  }
   const prompt = requestIncomingCallAnswer(call.id, caller, call.call_type);
   // A custom, non-blocking prompt lets the WebView keep playing the ringtone
   // and receiving call-state updates while the user decides.
   await startCallTone('incoming');
   const accept = await prompt;
   stopCallTone();
+  if (accept === 'cancelled' || watcherGeneration !== incomingCallWatcherGeneration ||
+      window.FaceHUB?.runtime?.session?.user?.id !== uid) {
+    handledIncomingCalls.delete(call.id);
+    return;
+  }
   try {
     if (accept === 'answer') await answerCall(call.id, call.call_type);
     else if (accept === 'missed' || accept === 'decline') {
@@ -565,21 +581,39 @@ async function handleIncomingCall(call, uid) {
   }
 }
 export function watchIncomingCalls() {
-  if (incomingChannel) supabase.removeChannel(incomingChannel);
+  stopWatchingIncomingCalls();
   const uid = window.FaceHUB?.runtime?.session?.user?.id;
   if (!uid) return;
-  incomingChannel = supabase.channel('fh-incoming-calls-' + uid)
+  const generation = incomingCallWatcherGeneration;
+  const channel = supabase.channel('fh-incoming-calls-' + uid);
+  incomingChannel = channel;
+  channel
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'call_sessions' }, ({ new: call }) => {
-      handleIncomingCall(call, uid).catch(error => console.error('[FaceHUB] Incoming call handling failed:', error));
+      handleIncomingCall(call, uid, generation).catch(error => console.error('[FaceHUB] Incoming call handling failed:', error));
     }).subscribe(async status => {
-      if (status !== 'SUBSCRIBED') return;
+      if (status !== 'SUBSCRIBED' || generation !== incomingCallWatcherGeneration || incomingChannel !== channel) return;
       // Recover calls that arrived while this app's WebView was reconnecting.
       const { data, error } = await supabase.from('call_sessions').select('*')
         .eq('callee_id', uid).eq('status', 'ringing').order('created_at', { ascending: true });
+      if (generation !== incomingCallWatcherGeneration || incomingChannel !== channel ||
+          window.FaceHUB?.runtime?.session?.user?.id !== uid) return;
       if (error) { console.error('[FaceHUB] Could not recover pending calls:', error); return; }
-      for (const call of data || []) await handleIncomingCall(call, uid);
+      for (const call of data || []) {
+        if (generation !== incomingCallWatcherGeneration) return;
+        await handleIncomingCall(call, uid, generation);
+      }
     });
 }
-export function stopWatchingIncomingCalls() { if (incomingChannel) supabase.removeChannel(incomingChannel); incomingChannel = null; }
+export function stopWatchingIncomingCalls() {
+  incomingCallWatcherGeneration++;
+  if (cancelIncomingCallPrompt) cancelIncomingCallPrompt();
+  cancelIncomingCallPrompt = null;
+  stopCallTone();
+  const channel = incomingChannel;
+  incomingChannel = null;
+  if (channel) supabase.removeChannel(channel).catch(error => {
+    console.warn('[FaceHUB] Could not close incoming-call channel:', error?.message || error);
+  });
+}
 window.FaceHUB = window.FaceHUB || {};
 window.FaceHUB.calls = { startCall, answerCall, finishCall, watchIncomingCalls, stopWatchingIncomingCalls };
