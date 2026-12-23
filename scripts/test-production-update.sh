@@ -2,7 +2,7 @@
 # Android 8 production-signed in-place upgrade smoke test.
 # The publisher separately verifies the packaged native updater plugin and
 # FileProvider manifest/resource. This test validates API 26 PackageManager
-# upgrade compatibility and that Android retains the installed app data.
+# upgrade compatibility and that Android updates the existing installed package rather than uninstalling and reinstalling it.
 set -euo pipefail
 
 BASELINE_APK="${1:?Usage: test-production-update.sh BASELINE_APK UPDATE_APK}"
@@ -135,6 +135,7 @@ wait_for_package "$EXPECTED_UPDATE_VERSION" || fail "Updated FaceHUB did not rem
 {
   echo "PASS: Android 8/API 26 accepted the production-signed in-place upgrade."
   echo "PASS: installed version is v$EXPECTED_UPDATE_VERSION."
-  echo "PASS: firstInstallTime remained $BASELINE_FIRST_INSTALL; Android retained the existing app installation/data identity."
+  echo "PASS: firstInstallTime remained $BASELINE_FIRST_INSTALL; Android kept the same installed package identity without an uninstall/reinstall."
+  echo "LIMITATION: this smoke test does not inspect individual app-data records or prove every user record remains intact."
   echo "NOTE: this is a PackageManager upgrade smoke test, not a UI-driven invocation of FaceHUBUpdaterPlugin. The plugin bytecode, FileProvider authority, permission, and resource linkage are checked separately by verify-updater-apk.sh."
 } | tee -a "$RESULTS"
