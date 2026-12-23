@@ -1,5 +1,5 @@
 name: FaceHUB Official APK Publish
-run-name: "FaceHUB official publish · source run ${{ github.event_name == "workflow_run" && github.event.workflow_run.id || inputs.source_run_id }}"
+run-name: "FaceHUB official publish · source run ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.source_run_id }}"
 
 on:
   workflow_run:
@@ -34,7 +34,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: facehub-official-publish-${{ github.event_name == "workflow_run" && github.event.workflow_run.id || inputs.source_run_id || github.run_id }}
+  group: facehub-official-publish-${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.source_run_id || github.run_id }}
   cancel-in-progress: false
 
 jobs:
