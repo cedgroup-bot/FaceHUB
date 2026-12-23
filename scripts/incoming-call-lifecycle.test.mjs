@@ -29,12 +29,13 @@ test('incoming call prompt releases its cancellation handle when settled', () =>
 });
 
 test('busy incoming-call decline can retry after signaling or database failure', () => {
-  const start = source.indexOf('function handleIncomingCall');
-  const end = source.indexOf('\nexport function watchIncomingCalls', start);
-  const handler = source.slice(start, end);
-  assert.match(handler, /if \(signalError\) \{\s*handledIncomingCalls\.delete\(call\.id\)/);
-  assert.match(handler, /\.select\('id'\)\.maybeSingle\(\)/);
-  assert.match(handler, /if \(error \|\| !declined\) \{\s*handledIncomingCalls\.delete\(call\.id\)/);
+  const start = source.indexOf('async function declineIncomingCall');
+  const end = source.indexOf('\\nasync function handleIncomingCall', start);
+  const helper = source.slice(start, end);
+  assert.match(helper, /if \\(signalError\\) throw signalError/);
+  assert.match(helper, /\\.select\\('id'\\)\\.maybeSingle\\(\\)/);
+  assert.match(helper, /if \\(error\\) throw error/);
+  assert.match(helper, /return !!data/);
 });
 
 test('only one incoming prompt can own the prompt cancellation handle', () => {
