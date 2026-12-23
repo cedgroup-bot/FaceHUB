@@ -585,9 +585,19 @@ async function handleIncomingCall(call, uid, watcherGeneration = incomingCallWat
   handledIncomingCalls.add(call.id);
   if (active) {
     const { error: signalError } = await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
-    if (signalError) { console.error('[FaceHUB] Could not signal busy incoming call:', signalError); return; }
-    const { error } = await supabase.from('call_sessions').update({ status: 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
-    if (error) console.error('[FaceHUB] Could not decline busy incoming call:', error);
+    if (signalError) {
+      handledIncomingCalls.delete(call.id);
+      console.error('[FaceHUB] Could not signal busy incoming call:', signalError);
+      return;
+    }
+    const { data: declined, error } = await supabase.from('call_sessions')
+      .update({ status: 'declined', ended_at: new Date().toISOString() })
+      .eq('id', call.id).eq('callee_id', uid).eq('status', 'ringing').select('id').maybeSingle();
+    if (error || !declined) {
+      handledIncomingCalls.delete(call.id);
+      if (error) console.error('[FaceHUB] Could not decline busy incoming call:', error);
+      return;
+    }
     return;
   }
   const caller = await resolveUserDisplayName(call.caller_id, call.conversation_id);
