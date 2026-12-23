@@ -44,3 +44,27 @@ test('async signaling callbacks stay bound to the call and peer that received th
   assert.match(fn, /await publish\('answer', answer, expectedCallId\)/);
   assert.match(fn, /if \(!isCurrent\(\)\) return;\s*notify\('Call ended\.'\); await cleanup\(\)/);
 });
+
+test('call teardown releases only its own resources before awaiting channel removal', () => {
+  const start = source.indexOf('async function cleanup(expectedCall = active)');
+  const end = source.indexOf('\\nexport async function startCall', start);
+  const fn = source.slice(start, end);
+  assert.ok(start >= 0 && end > start, 'identity-scoped cleanup must be present');
+  assert.match(fn, /if \(!expectedCall \|\| active !== expectedCall\) return/);
+  assert.ok(fn.indexOf('active = null') < fn.indexOf('await supabase.removeChannel(channel)'),
+    'active ownership must be released before asynchronous channel removal');
+  assert.ok(fn.indexOf('peer.close()') < fn.indexOf('await supabase.removeChannel(channel)'),
+    'peer connection must close before asynchronous channel removal');
+  assert.ok(fn.indexOf('track.stop()') < fn.indexOf('await supabase.removeChannel(channel)'),
+    'local and remote media tracks must stop before asynchronous channel removal');
+  assert.match(fn, /const streams = \[localStream, remoteStream\]/);
+  assert.match(fn, /await supabase\.removeChannel\(channel\)/);
+});
+
+test('finishCall passes its captured call identity into teardown', () => {
+  const start = source.indexOf('export async function finishCall');
+  const end = source.indexOf('\\nfunction requestIncomingCallAnswer', start);
+  const fn = source.slice(start, end);
+  assert.match(fn, /const call = active/);
+  assert.match(fn, /await cleanup\(call\)/);
+});
