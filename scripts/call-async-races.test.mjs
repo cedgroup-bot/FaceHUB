@@ -20,7 +20,7 @@ test('caller setup failures cannot tear down a replacement call', () => {
   const start = source.indexOf('export async function startCall');
   const end = source.indexOf('\nexport async function answerCall', start);
   const fn = source.slice(start, end);
-  assert.match(fn, /const callState = \{ id: call\.id/);
+  assert.match(fn, /callState = \{ id: call\.id/);
   assert.match(fn, /callState\.peerName = await resolveUserDisplayName/);
   assert.match(fn, /if \(active !== callState\) throw new Error/);
   assert.match(fn, /await publish\('offer', offer, callState\.id\)/);
@@ -31,7 +31,7 @@ test('callee setup failures cannot tear down a replacement call', () => {
   const start = source.indexOf('export async function answerCall');
   const end = source.indexOf('\nexport async function finishCall', start);
   const fn = source.slice(start, end);
-  assert.match(fn, /const callState = \{ id: call\.id/);
+  assert.match(fn, /callState = \{ id: call\.id/);
   assert.match(fn, /callState\.peerName = await resolveUserDisplayName/);
   assert.match(fn, /if \(active !== callState\) throw new Error/);
   assert.match(fn, /if \(active === callState\) \{\s*await finishCall\('failed'\)/);
