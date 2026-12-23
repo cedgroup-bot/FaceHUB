@@ -622,21 +622,25 @@ export async function finishCall(status = 'ended') {
   if (!active) return;
   if (!['ended', 'failed'].includes(status)) throw new Error('Invalid call end state.');
   const call = active;
-  let signalError = null;
-  let updateError = null;
-  try {
-    // The database state transition is authoritative. A transient signaling
-    // failure must never leave a cancelled/failed call stuck as "ringing".
-    try { await publish('end'); } catch (error) { signalError = error; }
-    const result = await supabase.from('call_sessions')
-      .update({ status, ended_at: new Date().toISOString() })
-      .eq('id', call.id).in('status', ['ringing', 'accepted']);
-    updateError = result.error;
-  } finally {
-    await cleanup(call);
-  }
-  if (updateError) throw updateError;
-  if (signalError) console.warn('[FaceHUB] Call state ended, but the end signal could not be delivered:', signalError);
+  // Multiple terminal events (button, peer state, remote signal) can race.
+  // Share one terminal operation so only one DB transition and cleanup run.
+  if (call.finishPromise) return call.finishPromise;
+  call.finishPromise = (async () => {
+    let signalError = null;
+    let updateError = null;
+    try {
+      try { await publish('end', {}, call.id); } catch (error) { signalError = error; }
+      const result = await supabase.from('call_sessions')
+        .update({ status, ended_at: new Date().toISOString() })
+        .eq('id', call.id).in('status', ['ringing', 'accepted']);
+      updateError = result.error;
+    } finally {
+      await cleanup(call);
+    }
+    if (updateError) throw updateError;
+    if (signalError) console.warn('[FaceHUB] Call state ended, but the end signal could not be delivered:', signalError);
+  })();
+  return call.finishPromise;
 }
 function requestIncomingCallAnswer(callId, caller, type) {
   return new Promise(resolve => {
