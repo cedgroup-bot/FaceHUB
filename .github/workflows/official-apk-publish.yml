@@ -297,6 +297,12 @@ jobs:
       name: facehub-production
       url: https://github.com/${{ github.repository }}/releases/tag/v${{ needs.validate.outputs.version }}
     steps:
+      - name: Check out exact validated FaceHUB source for GitHub release tooling
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.source_sha }}
+          fetch-depth: 1
+
       - name: Download validated release payload
         uses: actions/download-artifact@v4
         with:
