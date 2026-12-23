@@ -565,6 +565,13 @@ export async function answerCall(callId, type) {
   if (!user) throw new Error('Sign in before answering.');
   const { data: call, error: callError } = await supabase.from('call_sessions').select('*').eq('id', callId).eq('callee_id', user.id).eq('status','ringing').single();
   if (callError) throw callError;
+  // A user can switch accounts while the call-session read is pending.
+  // Reconfirm the auth identity before accepting the call for the old account.
+  const { data: latestAuthData, error: latestAuthError } = await supabase.auth.getUser();
+  if (latestAuthError) throw latestAuthError;
+  if (latestAuthData.user?.id !== user.id) {
+    throw new Error('Your account changed. Reopen the call from the correct account.');
+  }
   const { data: accepted, error: updateError } = await supabase.from('call_sessions')
     .update({ status: 'accepted', answered_at: new Date().toISOString() })
     .eq('id', callId).eq('callee_id', user.id).eq('status', 'ringing')
