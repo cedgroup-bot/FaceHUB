@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareVersions, shouldRetrySavedUpdate } from '../www/src/update-state.js';
+import { compareVersions, shouldRetrySavedUpdate } from '../www/src/update-state.mjs';
 
 test('compares semantic release versions numerically', () => {
   assert.equal(compareVersions('1.1.10', '1.1.9'), 1);
