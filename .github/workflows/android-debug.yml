@@ -655,6 +655,7 @@ jobs:
         if: steps.release_signing.outputs.available == 'true'
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
+          FACEHUB_RELEASE_APK: android/app/build/outputs/apk/release/app-release.apk
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 26
@@ -666,8 +667,7 @@ jobs:
           disable-animations: true
           script: |
             set -eu
-            APK="android/app/build/outputs/apk/release/app-release.apk"
-            test -s "$APK"
+            test -s "$FACEHUB_RELEASE_APK"
             adb wait-for-device
             for attempt in $(seq 1 90); do
               if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
@@ -682,7 +682,7 @@ jobs:
               exit 1
             fi
             adb shell getprop ro.build.version.sdk | grep -qx '26'
-            adb install --no-streaming -r "$APK" || {
+            adb install --no-streaming -r "$FACEHUB_RELEASE_APK" || {
               adb logcat -d -t 1200 || true
               exit 1
             }
@@ -695,6 +695,7 @@ jobs:
         if: steps.release_signing.outputs.available == 'true'
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
+          FACEHUB_RELEASE_APK: android/app/build/outputs/apk/release/app-release.apk
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33
@@ -706,8 +707,7 @@ jobs:
           disable-animations: true
           script: |
             set -eu
-            APK="android/app/build/outputs/apk/release/app-release.apk"
-            test -s "$APK"
+            test -s "$FACEHUB_RELEASE_APK"
             adb wait-for-device
             for attempt in $(seq 1 90); do
               if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
@@ -722,7 +722,7 @@ jobs:
               exit 1
             fi
             adb shell getprop ro.build.version.sdk | grep -qx '33'
-            adb install --no-streaming -r "$APK" || {
+            adb install --no-streaming -r "$FACEHUB_RELEASE_APK" || {
               adb logcat -d -t 1200 || true
               exit 1
             }
