@@ -2788,7 +2788,12 @@
           <div class="flex items-center justify-between"><div><h3 class="font-extrabold text-sm"><i class="fa-solid fa-heart text-pink-500 mr-1"></i> Affinity</h3><p class="text-[10px] text-gray-500">Build closeness with friends through real interactions.</p></div><button onclick="refreshAffinityView()" class="text-fh-blue text-xs font-bold">Refresh</button></div>
           <div id="profile-affinity-content" class="text-xs text-gray-500">Loading Affinity…</div>
         </section>`;
-      if (profileTab === 'photos') tabBody = photos.length ? `<div class="p-3 grid grid-cols-3 gap-1.5">${photos.map(u => `<img src="${u}" onclick="openLightbox('${u}')" class="aspect-square w-full object-cover rounded-xl cursor-pointer" />`).join('')}</div>` : `<p class="p-6 text-center text-xs text-gray-500">No photos yet.</p>`;
+      if (profileTab === 'photos') tabBody = photos.length ? `<div class="p-3 grid grid-cols-3 gap-1.5">${photos.map(u => {
+        const photoUrl = String(u || '');
+        // Profile media URLs are data, never executable markup or inline JS.
+        if (!/^https?:\/\//i.test(photoUrl)) return '';
+        return `<img src="${esc(photoUrl)}" onclick="openLightbox(this.currentSrc || this.src)" class="aspect-square w-full object-cover rounded-xl cursor-pointer" loading="lazy" decoding="async" />`;
+      }).join('')}</div>` : `<p class="p-6 text-center text-xs text-gray-500">No photos yet.</p>`;
       if (profileTab === 'views') tabBody = `<section id="profile-views-panel" class="m-3 bg-white dark:bg-fh-darkCard rounded-2xl p-4 shadow-sm space-y-3"><p class="text-xs text-gray-500">Loading profile-view privacy and visitor history…</p></section>`;
 
       document.getElementById('menu-sub-profile').innerHTML = `
