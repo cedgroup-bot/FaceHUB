@@ -211,6 +211,9 @@ function queueAuthEvent(event, session) {
         runtime.session = session;
         lastAppliedSessionId = eventUserId;
         hasAppliedInitialSession = true;
+        // Keep online presence aligned with the persisted auth identity even
+        // when confirmation fails during a transient network interruption.
+        syncMessengerPresence(eventUserId);
         // Keep device-token ownership aligned with the auth event even when
         // session confirmation is temporarily unavailable.
         syncPushRegistration(eventUserId).catch(pushError => {
@@ -225,6 +228,9 @@ function queueAuthEvent(event, session) {
       if (event !== 'SIGNED_OUT' && runtime.session?.user) return;
 
       runtime.session = null;
+      // A failed confirmation must not leave the previous account appearing
+      // online after an explicit sign-out event.
+      syncMessengerPresence(null);
       AdMobBanner.hideBanner().catch(error => console.warn('[FaceHUB] AdMob banner cleanup failed:', error.message || error));
       lastAppliedSessionId = null;
       hasAppliedInitialSession = true;

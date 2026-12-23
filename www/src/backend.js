@@ -1093,8 +1093,19 @@ export function watchNotifications(recipientId, onNotifications) {
   const refresh = async () => {
     const generation = ++refreshGeneration;
     try {
+      // A delayed Realtime callback from a previous account must never publish
+      // that account's notification state into the current UI.
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user || authData.user.id !== recipientId) return;
       const notifications = await loadNotifications();
-      if (active && generation === refreshGeneration) onNotifications(notifications);
+      // The account may change while the notification query is in flight.
+      // Recheck identity after the read before publishing data to the UI.
+      const { data: latestAuthData, error: latestAuthError } = await supabase.auth.getUser();
+      if (latestAuthError) throw latestAuthError;
+      if (!active || generation !== refreshGeneration ||
+          !latestAuthData.user || latestAuthData.user.id !== recipientId) return;
+      onNotifications(notifications);
     } catch (error) {
       if (active) console.warn('[FaceHUB] Could not refresh notifications:', error.message || error);
     }
@@ -1476,12 +1487,27 @@ export function watchConversationMessages(conversationId, onMessages) {
   if (!conversationId || typeof onMessages !== 'function') return () => {};
   let active = true;
   let refreshGeneration = 0;
+  // Bind this watcher to the account that opened the conversation. A late
+  // Realtime event must not publish data after an account switch.
+  const watcherUserIdPromise = supabase.auth.getSession().then(({ data, error }) => {
+    if (error) throw error;
+    return data.session?.user?.id || null;
+  });
 
   const refresh = async () => {
     const generation = ++refreshGeneration;
     try {
+      const watcherUserId = await watcherUserIdPromise;
+      if (!active || !watcherUserId) return;
+      const { data: beforeData, error: beforeError } = await supabase.auth.getSession();
+      if (beforeError) throw beforeError;
+      if (beforeData.session?.user?.id !== watcherUserId) return;
+
       const messages = await loadMessages(conversationId);
-      if (active && generation === refreshGeneration) onMessages(messages);
+      const { data: afterData, error: afterError } = await supabase.auth.getSession();
+      if (afterError) throw afterError;
+      if (active && generation === refreshGeneration &&
+          afterData.session?.user?.id === watcherUserId) onMessages(messages);
     } catch (error) {
       if (active) console.warn('[FaceHUB] Could not refresh Messenger messages:', error.message || error);
     }
