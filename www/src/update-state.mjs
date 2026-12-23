@@ -8,6 +8,33 @@ export function compareVersions(a, b) {
   return 0;
 }
 
+// Release metadata is fetched from GitHub, but never let metadata redirect the
+// native downloader or checksum fetch to an arbitrary HTTPS host. Require the
+// canonical GitHub release-asset URL for this exact repository, tag and name.
+export function isTrustedReleaseAssetUrl(rawUrl, version, filename) {
+  try {
+    const url = new URL(rawUrl);
+    return url.protocol === 'https:' &&
+      url.hostname === 'github.com' &&
+      url.port === '' &&
+      url.username === '' &&
+      url.password === '' &&
+      url.pathname === `/cedgroup-bot/FaceHUB/releases/download/v${version}/${filename}` &&
+      !url.search && !url.hash;
+  } catch {
+    return false;
+  }
+}
+
+export function parseReleaseChecksum(checksumText, version) {
+  const expectedName = `FaceHUB-v${version}-release.apk`;
+  const match = String(checksumText || '').trim().match(/^([a-f0-9]{64})\s+\*?([^\s]+)$/i);
+  if (!match || match[2] !== expectedName) {
+    throw new Error('The release checksum file has an invalid format or APK filename.');
+  }
+  return match[1].toLowerCase();
+}
+
 // Retry only a saved APK that the native layer has positively verified.
 // An unreadable, corrupt, wrong-package, or wrong-signer file must not block
 // downloading a fresh release forever.
