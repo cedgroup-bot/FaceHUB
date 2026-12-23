@@ -1,6 +1,6 @@
 import { registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
-import { compareVersions, shouldRetrySavedUpdate } from './update-state.mjs';
+import { compareVersions, shouldRetrySavedUpdate, readDismissedUpdateKey, writeDismissedUpdateKey } from './update-state.mjs';
 
 const NativeUpdater = registerPlugin('FaceHUBUpdater');
 const OWNER = 'cedgroup-bot';
@@ -11,7 +11,10 @@ let updatePanel;
 let updatePanelMessage;
 let updatePanelAction;
 let activeUpdateKey = null;
-let dismissedUpdateKey = null;
+function updateStorage() {
+  try { return globalThis.localStorage; } catch { return null; }
+}
+let dismissedUpdateKey = readDismissedUpdateKey(updateStorage());
 
 let updateButton;
 function ensureUpdateButton() {
@@ -86,6 +89,7 @@ function ensureUpdatePanel() {
   });
   dismiss.addEventListener('click', () => {
     dismissedUpdateKey = activeUpdateKey;
+    writeDismissedUpdateKey(updateStorage(), dismissedUpdateKey);
     updatePanel.style.display = 'none';
   });
   updatePanel.append(heading, updatePanelMessage, updatePanelAction, dismiss);
@@ -145,7 +149,10 @@ async function latestRelease() {
 
 export async function checkForUpdates({ force = false } = {}) {
   if (inFlightCheck) return inFlightCheck;
-  if (force) dismissedUpdateKey = null;
+  if (force) {
+    dismissedUpdateKey = null;
+    writeDismissedUpdateKey(updateStorage(), null);
+  }
   inFlightCheck = (async () => {
     const release = await latestRelease();
     const installed = await NativeUpdater.status();
