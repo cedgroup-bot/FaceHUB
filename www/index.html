@@ -2821,10 +2821,30 @@
         <div class="space-y-2.5 mt-2.5">${tabBody}</div>`;
       if (profileTab === 'about') refreshAffinityView();
       if (profileTab === 'views') renderProfileViews();
-      window.FaceHUB.api.getUserFollowCounts(window.FaceHUB.runtime?.session?.user?.id).then(counts => {
-        const host = document.getElementById('profile-follow-counts');
-        if (host) host.innerHTML = `<span><b>${counts.followers}</b> <span class="text-gray-500 font-normal">Followers</span></span><span><b>${counts.following}</b> <span class="text-gray-500 font-normal">Following</span></span>`;
-      }).catch(error => console.warn('[FaceHUB] Follow counts unavailable:', error.message));
+      // Follow counts are non-critical profile metadata. Guard the async result
+      // against account switches and newer profile renders so stale responses
+      // cannot overwrite the currently signed-in user's profile.
+      const followCountsUserId = window.FaceHUB?.runtime?.session?.user?.id || null;
+      const followCountsGeneration = (window.__fhProfileFollowCountsGeneration || 0) + 1;
+      window.__fhProfileFollowCountsGeneration = followCountsGeneration;
+      const followCountsHost = document.getElementById('profile-follow-counts');
+      const loadFollowCounts = window.FaceHUB?.api?.getUserFollowCounts;
+      if (followCountsHost && followCountsUserId && typeof loadFollowCounts === 'function') {
+        loadFollowCounts(followCountsUserId).then(counts => {
+          if (followCountsGeneration !== window.__fhProfileFollowCountsGeneration ||
+              followCountsUserId !== window.FaceHUB?.runtime?.session?.user?.id) return;
+          const host = document.getElementById('profile-follow-counts');
+          if (!host || !counts) return;
+          const followers = Number.isFinite(Number(counts.followers)) ? Math.max(0, Number(counts.followers)) : 0;
+          const following = Number.isFinite(Number(counts.following)) ? Math.max(0, Number(counts.following)) : 0;
+          host.innerHTML = `<span><b>${followers}</b> <span class="text-gray-500 font-normal">Followers</span></span><span><b>${following}</b> <span class="text-gray-500 font-normal">Following</span></span>`;
+        }).catch(error => {
+          if (followCountsGeneration === window.__fhProfileFollowCountsGeneration &&
+              followCountsUserId === window.FaceHUB?.runtime?.session?.user?.id) {
+            console.warn('[FaceHUB] Follow counts unavailable:', error?.message || error);
+          }
+        });
+      }
     }
 
     let affinityViewRequest = 0;
