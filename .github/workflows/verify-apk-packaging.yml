@@ -45,7 +45,9 @@ jobs:
           [[ "$EXPECTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Version must use MAJOR.MINOR.PATCH."; exit 1; }
           RUN="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")"
           [[ "$(jq -r '.head_branch' <<<"$RUN")" == "main" ]] || { echo "::error::Source run is not from main."; exit 1; }
-          [[ "${$(jq -r '.path' <<<"$RUN")%%@*}" == ".github/workflows/android-debug.yml" ]] || { echo "::error::Source run is not FaceHUB Android APK workflow."; exit 1; }
+          WORKFLOW_PATH="$(jq -r '.path' <<<"$RUN")"
+          WORKFLOW_PATH="${WORKFLOW_PATH%%@*}"
+          [[ "$WORKFLOW_PATH" == ".github/workflows/android-debug.yml" ]] || { echo "::error::Source run is not FaceHUB Android APK workflow."; exit 1; }
           [[ "$(jq -r '.status' <<<"$RUN")" == "completed" && "$(jq -r '.conclusion' <<<"$RUN")" == "success" ]] || { echo "::error::Source build did not complete successfully."; exit 1; }
           SHA="$(jq -r '.head_sha' <<<"$RUN")"
           SOURCE_VERSION="$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$SHA" | jq -r '.content' | base64 --decode | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(JSON.parse(s).version||''))")"
