@@ -651,6 +651,8 @@ jobs:
           echo "Verified production APK package and pinned signing certificate SHA-256: $ACTUAL"
       - name: Install production APK on Android 8.0 (API 26) emulator
         if: steps.release_signing.outputs.available == 'true'
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 26
@@ -689,6 +691,8 @@ jobs:
             adb shell dumpsys package com.facehub.app | grep -E 'versionName|versionCode|signatures'
       - name: Install production APK on Android 13 (API 33) emulator
         if: steps.release_signing.outputs.available == 'true'
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33
