@@ -176,37 +176,60 @@ async function publish(type, payload = {}, expectedCallId = active?.id) {
   if (error) throw error;
   return true;
 }
-async function handleSignal(signal) {
-  if (!active || signal.sender_id === active.userId) return;
+async function handleSignal(signal, expectedCallId = active?.id) {
+  const call = active;
+  if (!call || !expectedCallId || call.id !== expectedCallId || signal.sender_id === call.userId) return;
+  const isCurrent = () => active === call && active?.id === expectedCallId;
   // A signal can arrive from Realtime and the post-subscription history replay.
   // Process each persisted signal once to avoid duplicate SDP state transitions.
   if (signal.id != null && handledSignalIds.has(signal.id)) return;
   if (signal.id != null) handledSignalIds.add(signal.id);
   if (signal.signal_type === 'offer') {
-    if (!active.pc) return;
-    const collision = active.pc.signalingState !== 'stable';
+    const peer = call.pc;
+    if (!peer) return;
+    const collision = peer.signalingState !== 'stable';
     // Caller is the impolite peer; callee rolls back on a simultaneous ICE-restart offer.
-    if (collision && active.role === 'caller') return;
-    if (collision) await active.pc.setLocalDescription({ type: 'rollback' });
-    await active.pc.setRemoteDescription(signal.payload);
-    const answer = await active.pc.createAnswer();
-    await active.pc.setLocalDescription(answer);
-    await publish('answer', answer);
+    if (collision && call.role === 'caller') return;
+    if (collision) await peer.setLocalDescription({ type: 'rollback' });
+    if (!isCurrent() || call.pc !== peer) return;
+    await peer.setRemoteDescription(signal.payload);
+    if (!isCurrent() || call.pc !== peer) return;
+    const answer = await peer.createAnswer();
+    if (!isCurrent() || call.pc !== peer) return;
+    await peer.setLocalDescription(answer);
+    if (!isCurrent() || call.pc !== peer) return;
+    await publish('answer', answer, expectedCallId);
+    if (!isCurrent() || call.pc !== peer) return;
     showCall('Connecting…');
-    for (const candidate of pendingIce) await active.pc.addIceCandidate(candidate);
-    pendingIce = [];
+    for (const candidate of pendingIce) {
+      if (!isCurrent() || call.pc !== peer) return;
+      await peer.addIceCandidate(candidate);
+    }
+    if (isCurrent() && call.pc === peer) pendingIce = [];
   } else if (signal.signal_type === 'answer') {
-    if (!active.pc || active.pc.signalingState !== 'have-local-offer') return;
-    await active.pc.setRemoteDescription(signal.payload);
+    const peer = call.pc;
+    if (!peer || peer.signalingState !== 'have-local-offer') return;
+    await peer.setRemoteDescription(signal.payload);
+    if (!isCurrent() || call.pc !== peer) return;
     showCall('Connecting…');
-    for (const candidate of pendingIce) await active.pc.addIceCandidate(candidate);
-    pendingIce = [];
+    for (const candidate of pendingIce) {
+      if (!isCurrent() || call.pc !== peer) return;
+      await peer.addIceCandidate(candidate);
+    }
+    if (isCurrent() && call.pc === peer) pendingIce = [];
   } else if (signal.signal_type === 'ice' && signal.payload?.candidate) {
+    const peer = call.pc;
     const candidate = new RTCIceCandidate(signal.payload);
-    if (active.pc?.remoteDescription) await active.pc.addIceCandidate(candidate); else pendingIce.push(candidate);
+    if (peer?.remoteDescription) {
+      await peer.addIceCandidate(candidate);
+    } else if (isCurrent()) {
+      pendingIce.push(candidate);
+    }
   } else if (signal.signal_type === 'decline') {
+    if (!isCurrent()) return;
     notify('Call declined.'); await cleanup();
   } else if (signal.signal_type === 'end') {
+    if (!isCurrent()) return;
     notify('Call ended.'); await cleanup();
   }
 }
