@@ -651,15 +651,15 @@ jobs:
           # Gradle's signing DSL can produce a valid v2-only APK despite the
           # requested legacy flag. Re-sign the exact release artifact explicitly
           # so the requested schemes are not dependent on AGP DSL defaults.
-          "$BUILD_TOOLS/apksigner" sign \\
-            --ks "$RUNNER_TEMP/facehub-production.jks" \\
-            --ks-key-alias "$FACEHUB_KEY_ALIAS" \\
-            --ks-pass env:FACEHUB_KEYSTORE_PASSWORD \\
-            --key-pass env:FACEHUB_KEY_PASSWORD \\
-            --min-sdk-version 24 \\
-            --v1-signing-enabled true \\
-            --v2-signing-enabled true \\
-            --out "$RESIGNED" \\
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$RUNNER_TEMP/facehub-production.jks" \
+            --ks-key-alias "$FACEHUB_KEY_ALIAS" \
+            --ks-pass env:FACEHUB_KEYSTORE_PASSWORD \
+            --key-pass env:FACEHUB_KEY_PASSWORD \
+            --min-sdk-version 24 \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --out "$RESIGNED" \
             "$APK"
           test -s "$RESIGNED"
           mv "$RESIGNED" "$APK"
