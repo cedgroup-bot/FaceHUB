@@ -1,0 +1,130 @@
+name: FaceHUB APK Artifact Packaging Verification
+run-name: "Verify FaceHUB v${{ inputs.version }} APK artifact · source run ${{ inputs.source_run_id }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful FaceHUB Android APK build run on main
+        type: string
+        required: true
+      version:
+        description: Version embedded in the source APK
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: facehub-apk-packaging-verification
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out FaceHUB verification scripts
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Validate source build run and release artifact metadata
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::Source run ID must be numeric."; exit 1; }
+          [[ "$EXPECTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Version must use MAJOR.MINOR.PATCH."; exit 1; }
+          RUN="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")"
+          [[ "$(jq -r '.head_branch' <<<"$RUN")" == "main" ]] || { echo "::error::Source run is not from main."; exit 1; }
+          WORKFLOW_PATH="$(jq -r '.path' <<<"$RUN")"
+          WORKFLOW_PATH="${WORKFLOW_PATH%%@*}"
+          [[ "$WORKFLOW_PATH" == ".github/workflows/android-debug.yml" ]] || { echo "::error::Source run is not FaceHUB Android APK workflow."; exit 1; }
+          [[ "$(jq -r '.status' <<<"$RUN")" == "completed" && "$(jq -r '.conclusion' <<<"$RUN")" == "success" ]] || { echo "::error::Source build did not complete successfully."; exit 1; }
+          SHA="$(jq -r '.head_sha' <<<"$RUN")"
+          SOURCE_VERSION="$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$SHA" | jq -r '.content' | base64 --decode | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(JSON.parse(s).version||''))")"
+          [[ "$SOURCE_VERSION" == "$EXPECTED_VERSION" ]] || { echo "::error::Source package version $SOURCE_VERSION does not match requested $EXPECTED_VERSION."; exit 1; }
+          ARTIFACTS="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100")"
+          NAME="FaceHUB-v$EXPECTED_VERSION-release"
+          COUNT="$(jq --arg n "$NAME" '[.artifacts[] | select(.name==$n and .expired==false and .size_in_bytes>0)] | length' <<<"$ARTIFACTS")"
+          [[ "$COUNT" == "1" ]] || { echo "::error::Expected exactly one non-empty, non-expired artifact named $NAME."; jq -r '.artifacts[].name' <<<"$ARTIFACTS"; exit 1; }
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "artifact=$NAME" >> "$GITHUB_OUTPUT"
+          echo "Validated source run $SOURCE_RUN_ID at $SHA, version $SOURCE_VERSION, artifact $NAME."
+
+      - name: Download release APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.source.outputs.artifact }}
+          path: source-artifact
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Normalize and audit artifact file layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p packaging
+          mapfile -t APKS < <(find source-artifact -type f -name '*.apk' -size +0c -print)
+          if [[ "${#APKS[@]}" -ne 1 ]]; then
+            echo "::error::Expected exactly one non-empty APK in downloaded artifact; found ${#APKS[@]}."
+            find source-artifact -type f -printf '%p (%s bytes)\n' || true
+            exit 1
+          fi
+          cp "${APKS[0]}" packaging/app-release.apk
+          test -s packaging/app-release.apk
+          echo "Downloaded APK path: ${APKS[0]}"
+          echo "Normalized APK path: packaging/app-release.apk"
+          sha256sum packaging/app-release.apk | tee packaging/app-release.apk.sha256
+
+      - name: Install Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${ANDROID_HOME:?ANDROID_HOME is not configured}"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "build-tools;36.0.0"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
+
+      - name: Verify APK identity, version, SDK, signature, and updater resources
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+          EXPECTED_CERT_SHA256: ${{ secrets.FACEHUB_RELEASE_CERT_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="packaging/app-release.apk"
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          test -s "$APK"
+          "$BT/apksigner" verify --verbose "$APK"
+          BADGING="$("$BT/aapt" dump badging "$APK")"
+          grep -Fq "package: name='com.facehub.app'" <<<"$BADGING"
+          grep -Fq "versionName='$EXPECTED_VERSION'" <<<"$BADGING"
+          grep -Fq "sdkVersion:'24'" <<<"$BADGING"
+          ACTUAL="$("$BT/apksigner" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          EXPECTED="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::FACEHUB_RELEASE_CERT_SHA256 is missing or malformed."; exit 1; }
+          [[ "$ACTUAL" == "$EXPECTED" ]] || { echo "::error::APK signing certificate mismatch."; exit 1; }
+          bash scripts/verify-updater-apk.sh "$APK"
+          echo "PASS: package, version, min SDK, production signing identity, updater DEX, FileProvider authority, and logical XML resource verified."
+
+      - name: Upload packaging audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FaceHUB-v${{ inputs.version }}-packaging-audit
+          path: |
+            packaging/app-release.apk.sha256
+          if-no-files-found: ignore
+          retention-days: 14
