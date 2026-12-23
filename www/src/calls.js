@@ -392,12 +392,51 @@ async function cleanup() {
   if (connectionTimer) clearTimeout(connectionTimer);
   connectionTimer = null;
   turnRefreshTimer = null;
-  if (signalChannel) await supabase.removeChannel(signalChannel);
+
+  // Detach media elements before stopping tracks so WebView audio/video output
+  // cannot survive a call teardown or remain attached to a later call.
+  for (const id of ['fh-call-local', 'fh-call-remote']) {
+    const element = byId(id);
+    if (!element) continue;
+    try {
+      element.pause();
+      element.srcObject = null;
+      element.removeAttribute('src');
+      element.load?.();
+    } catch (error) {
+      console.warn('[FaceHUB] Could not detach call media element:', error?.message || error);
+    }
+  }
+
+  const channel = signalChannel;
   signalChannel = null;
-  if (active?.pc) active.pc.close();
-  localStream?.getTracks().forEach(track => track.stop());
-  localStream = null; remoteStream = null; pendingIce = [];
-  active = null; handledSignalIds.clear(); hideCall();
+  if (channel) {
+    try { await supabase.removeChannel(channel); }
+    catch (error) { console.warn('[FaceHUB] Could not close call signaling channel:', error?.message || error); }
+  }
+
+  const peer = active?.pc;
+  if (peer) {
+    peer.ontrack = null;
+    peer.onicecandidate = null;
+    peer.onconnectionstatechange = null;
+    peer.oniceconnectionstatechange = null;
+    try { peer.close(); } catch (error) {
+      console.warn('[FaceHUB] Could not close peer connection:', error?.message || error);
+    }
+  }
+  for (const stream of [localStream, remoteStream]) {
+    stream?.getTracks().forEach(track => {
+      try { track.stop(); } catch {}
+    });
+  }
+  localStream = null;
+  remoteStream = null;
+  pendingIce = [];
+  active = null;
+  handledSignalIds.clear();
+  cameraSwitchInProgress = false;
+  hideCall();
 }
 export async function startCall(conversationId, calleeId, type = 'audio') {
   if (active) throw new Error('A call is already active.');
