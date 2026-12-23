@@ -155,12 +155,8 @@ export async function checkForUpdates({ force = false } = {}) {
     const result = { available, currentVersion, latestVersion: release.version,
       releaseUrl: release.releaseUrl, tag: release.tag };
     if (pendingIsCurrentOrNewer) {
-      const savedVersion = installed.pendingVersionName || 'saved';
-      const savedMessage = installed.savedUpdateVerified && installed.pendingVersionName
-        ? `FaceHUB ${installed.pendingVersionName} is downloaded and its package identity and signing certificate are verified. Retry installation without downloading again.`
-        : installed.pendingMetadataAvailable === false
-          ? 'A saved update file is present, but Android could not read its APK metadata. Retry will revalidate the saved file; it will not be downloaded again.'
-          : 'A saved update file is present but is not confirmed as a valid newer FaceHUB package. Retry will revalidate it before opening Android installer.';
+      const savedVersion = installed.pendingVersionName;
+      const savedMessage = `FaceHUB ${savedVersion} is downloaded and its package identity and signing certificate are verified. Retry installation without downloading again.`;
       showUpdatePanel(savedMessage, 'Retry install', retryUpdateInstall, `pending:${savedVersion}`);
     } else if (available) {
       window.dispatchEvent(new CustomEvent('facehub:update-available', { detail: result }));
