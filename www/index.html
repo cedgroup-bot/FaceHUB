@@ -666,6 +666,21 @@
       return String(str || '').replace(/[&<>"']/g, s => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[s]));
     }
 
+    // Profile media is user-controlled data. Escape markup separately and
+    // validate the URL scheme before assigning it to an image or video source.
+    function safeProfileMediaUrl(value, fallback = '') {
+      const raw = String(value || '').trim();
+      if (!raw) return fallback;
+      if (/^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(raw)) return raw;
+      try {
+        const parsed = new URL(raw, window.location.href);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'blob:') return parsed.href;
+      } catch (error) {
+        // Invalid media URLs fall back to the known-safe placeholder.
+      }
+      return fallback;
+    }
+
     function applyTheme(theme) {
       const html = document.documentElement;
       const isDark = theme === 'dark';
@@ -870,7 +885,7 @@
 
     function syncProfileRefs() {
       const p = state.profile;
-      const av = p.avatar || DEFAULT_AVATAR;
+      const av = safeProfileMediaUrl(p.avatar, DEFAULT_AVATAR);
       ['feed-status-avatar', 'composer-avatar', 'menu-profile-avatar'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.src = av;
@@ -1628,7 +1643,7 @@
         <article id="feed-post-${p.id}" class="bg-white dark:bg-fh-darkCard p-3.5 shadow-sm fade-in space-y-2.5">
           <div class="flex items-start justify-between gap-2">
             <div class="flex items-center gap-2.5">
-              <img src="${p.avatar || DEFAULT_AVATAR}" alt="" class="w-10 h-10 rounded-full object-cover cursor-pointer" onclick="openFaceHubFriendProfile('${p.authorId || ''}')" />
+              <img src="${esc(safeProfileMediaUrl(p.avatar, DEFAULT_AVATAR))}" alt="" class="w-10 h-10 rounded-full object-cover cursor-pointer" onclick="openFaceHubFriendProfile('${p.authorId || ''}')" />
               <div>
                 <p class="text-sm font-bold leading-tight cursor-pointer" onclick="openFaceHubFriendProfile('${p.authorId || ''}')">${esc(p.author)}</p>
                 <p class="text-[11px] text-gray-500 dark:text-gray-400">${esc(p.time)}</p>
@@ -2746,11 +2761,11 @@
     }
     // ---- PROFILE VIEW ----
     function renderProfileCover(url) {
-      if (!url) return '';
-      const isVideo = /\.(mp4|webm|mov)(?:[?#]|$)/i.test(String(url));
+      const safeUrl = safeProfileMediaUrl(url, DEFAULT_COVER);
+      const isVideo = /\.(mp4|webm|mov)(?:[?#]|$)/i.test(safeUrl);
       return isVideo
-        ? `<video src="${esc(url)}" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="w-full h-full object-cover" autoplay muted loop playsinline preload="metadata"></video>`
-        : `<img src="${esc(url)}" onerror="this.src='${DEFAULT_COVER}'" class="w-full h-full object-cover" />`;
+        ? `<video src="${esc(safeUrl)}" onloadedmetadata="captureFaceHubVideoThumbnail(this)" class="w-full h-full object-cover" autoplay muted loop playsinline preload="metadata"></video>`
+        : `<img src="${esc(safeUrl)}" onerror="this.src='${DEFAULT_COVER}'" class="w-full h-full object-cover" />`;
     }
 
     function renderProfileView() {
