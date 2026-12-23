@@ -16,20 +16,25 @@ test('camera switch is bound to the call and stream that initiated it', () => {
   assert.match(fn, /await sender\.replaceTrack\(currentTrack\)/);
 });
 
-test('caller setup failures after session creation run full call teardown', () => {
+test('caller setup failures cannot tear down a replacement call', () => {
   const start = source.indexOf('export async function startCall');
   const end = source.indexOf('\nexport async function answerCall', start);
   const fn = source.slice(start, end);
-  assert.ok(fn.indexOf('try {') < fn.indexOf('active.peerName = await resolveUserDisplayName'));
-  assert.match(fn, /catch \(error\) \{\s*await finishCall\('failed'\)/);
+  assert.match(fn, /const callState = \{ id: call\.id/);
+  assert.match(fn, /callState\.peerName = await resolveUserDisplayName/);
+  assert.match(fn, /if \(active !== callState\) throw new Error/);
+  assert.match(fn, /await publish\('offer', offer, callState\.id\)/);
+  assert.match(fn, /if \(active === callState\) \{\s*await finishCall\('failed'\)/);
 });
 
-test('callee setup failures after accepting a session run full call teardown', () => {
+test('callee setup failures cannot tear down a replacement call', () => {
   const start = source.indexOf('export async function answerCall');
   const end = source.indexOf('\nexport async function finishCall', start);
   const fn = source.slice(start, end);
-  assert.ok(fn.indexOf('try {') < fn.indexOf('active.peerName = await resolveUserDisplayName'));
-  assert.match(fn, /catch \(error\) \{\s*await finishCall\('failed'\)/);
+  assert.match(fn, /const callState = \{ id: call\.id/);
+  assert.match(fn, /callState\.peerName = await resolveUserDisplayName/);
+  assert.match(fn, /if \(active !== callState\) throw new Error/);
+  assert.match(fn, /if \(active === callState\) \{\s*await finishCall\('failed'\)/);
 });
 
 test('async signaling callbacks stay bound to the call and peer that received the signal', () => {
@@ -42,7 +47,7 @@ test('async signaling callbacks stay bound to the call and peer that received th
   assert.match(fn, /const peer = call\.pc/);
   assert.match(fn, /if \(!isCurrent\(\) \|\| call\.pc !== peer\) return;/);
   assert.match(fn, /await publish\('answer', answer, expectedCallId\)/);
-  assert.match(fn, /if \(!isCurrent\(\)\) return;\s*notify\\('Call ended\\.'\\); await cleanup\\(call\\)/);
+  assert.ok(fn.includes("notify('Call ended.'); await cleanup(call)"), 'end signals must clean up the captured call');
 });
 
 test('call teardown releases only its own resources before awaiting channel removal', () => {
@@ -51,14 +56,10 @@ test('call teardown releases only its own resources before awaiting channel remo
   const fn = source.slice(start, end);
   assert.ok(start >= 0 && end > start, 'identity-scoped cleanup must be present');
   assert.match(fn, /if \(!expectedCall \|\| active !== expectedCall\) return/);
-  assert.ok(fn.indexOf('active = null') < fn.indexOf('await supabase.removeChannel(channel)'),
-    'active ownership must be released before asynchronous channel removal');
-  assert.ok(fn.indexOf('peer.close()') < fn.indexOf('await supabase.removeChannel(channel)'),
-    'peer connection must close before asynchronous channel removal');
-  assert.ok(fn.indexOf('track.stop()') < fn.indexOf('await supabase.removeChannel(channel)'),
-    'local and remote media tracks must stop before asynchronous channel removal');
+  assert.ok(fn.indexOf('active = null') < fn.indexOf('await supabase.removeChannel(channel)'));
+  assert.ok(fn.indexOf('peer.close()') < fn.indexOf('await supabase.removeChannel(channel)'));
+  assert.ok(fn.indexOf('track.stop()') < fn.indexOf('await supabase.removeChannel(channel)'));
   assert.match(fn, /const streams = \[localStream, remoteStream\]/);
-  assert.match(fn, /await supabase\.removeChannel\(channel\)/);
 });
 
 test('finishCall passes its captured call identity into teardown', () => {
