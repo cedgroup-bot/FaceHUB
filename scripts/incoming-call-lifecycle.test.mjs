@@ -66,3 +66,15 @@ test('incoming call answer is checked against the watcher account before accepta
   const handler = source.slice(start, end);
   assert.match(handler, /if \(watcherGeneration !== incomingCallWatcherGeneration \|\|\s*window\.FaceHUB\?\.runtime\?\.session\?\.user\?\.id !== uid\) return;\s*await answerCall/);
 });
+
+
+test('answerCall revalidates the authenticated account after loading the call row', () => {
+  const start = source.indexOf('export async function answerCall');
+  const end = source.indexOf('\nexport async function finishCall', start);
+  const fn = source.slice(start, end);
+  assert.ok(start >= 0 && end > start, 'answerCall implementation must exist');
+  assert.match(fn, /await supabase\.auth\.getUser\(\)/);
+  assert.match(fn, /latestAuthData\.user\?\.id !== user\.id/);
+  assert.ok(fn.indexOf("await supabase.from('call_sessions').select('*')") < fn.indexOf('await supabase.auth.getUser()', fn.indexOf("await supabase.from('call_sessions').select('*')")));
+  assert.ok(fn.indexOf('latestAuthData.user?.id !== user.id') < fn.indexOf("supabase.from('call_sessions').update"));
+});
