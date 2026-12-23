@@ -654,31 +654,77 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 26
+          target: default
           arch: x86_64
           profile: pixel_2
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: |
             set -euo pipefail
-            adb install -r android/app/build/outputs/apk/release/app-release.apk
-            adb shell monkey -p com.facehub.app -c android.intent.category.LAUNCHER 1
-            sleep 12
-            adb shell pidof com.facehub.app
+            APK="android/app/build/outputs/apk/release/app-release.apk"
+            test -s "$APK"
+            adb wait-for-device
+            for attempt in $(seq 1 90); do
+              if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+                break
+              fi
+              sleep 2
+            done
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != "1" ]; then
+              adb devices -l || true
+              adb logcat -d -t 500 || true
+              echo "::error::Android 8 emulator did not finish booting."
+              exit 1
+            fi
+            adb shell getprop ro.build.version.sdk | grep -qx '26'
+            adb install --no-streaming -r "$APK" || {
+              adb logcat -d -t 1200 || true
+              exit 1
+            }
             adb shell pm path com.facehub.app
+            adb shell monkey -p com.facehub.app -c android.intent.category.LAUNCHER 1
+            sleep 15
+            adb shell pidof com.facehub.app
+            adb shell dumpsys package com.facehub.app | grep -E 'versionName|versionCode|signatures'
       - name: Install production APK on Android 13 (API 33) emulator
         if: steps.release_signing.outputs.available == 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33
+          target: default
           arch: x86_64
           profile: pixel_2
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: |
             set -euo pipefail
-            adb install -r android/app/build/outputs/apk/release/app-release.apk
-            adb shell monkey -p com.facehub.app -c android.intent.category.LAUNCHER 1
-            sleep 12
-            adb shell pidof com.facehub.app
+            APK="android/app/build/outputs/apk/release/app-release.apk"
+            test -s "$APK"
+            adb wait-for-device
+            for attempt in $(seq 1 90); do
+              if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+                break
+              fi
+              sleep 2
+            done
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != "1" ]; then
+              adb devices -l || true
+              adb logcat -d -t 500 || true
+              echo "::error::Android 13 emulator did not finish booting."
+              exit 1
+            fi
+            adb shell getprop ro.build.version.sdk | grep -qx '33'
+            adb install --no-streaming -r "$APK" || {
+              adb logcat -d -t 1200 || true
+              exit 1
+            }
             adb shell pm path com.facehub.app
+            adb shell monkey -p com.facehub.app -c android.intent.category.LAUNCHER 1
+            sleep 15
+            adb shell pidof com.facehub.app
+            adb shell dumpsys package com.facehub.app | grep -E 'versionName|versionCode|signatures'
       # In-place update E2E is owned by official-apk-publish.yml.
       # Keeping it here made artifact creation depend on the publication gate itself,
       # so no successful signed source artifact could ever be produced.
