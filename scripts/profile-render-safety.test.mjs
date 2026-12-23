@@ -46,6 +46,7 @@ test('profile avatar and cover URLs reject executable and unsupported schemes', 
   assert.match(html, /function safeProfileMediaUrl\(value, fallback = ''\)/);
   assert.match(html, /parsed\.protocol === 'http:' \|\| parsed\.protocol === 'https:' \|\| parsed\.protocol === 'blob:'/);
   assert.match(html, /safeProfileMediaUrl\(p\.avatar, DEFAULT_AVATAR\)/);
+  assert.ok(html.includes('esc(safeProfileMediaUrl(p.avatar, DEFAULT_AVATAR))'), 'profile avatar markup must use validated URL');
   assert.match(html, /safeProfileMediaUrl\(url, DEFAULT_COVER\)/);
   assert.ok(html.includes('data:image/') && html.includes('png|jpeg|gif|webp'), 'only image data URLs are permitted');
 });
