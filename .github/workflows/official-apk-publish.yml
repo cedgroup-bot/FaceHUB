@@ -1,5 +1,5 @@
 name: FaceHUB Official APK Publish
-run-name: "FaceHUB v${{ inputs.version }} official publish · source run ${{ inputs.source_run_id }}"
+run-name: "FaceHUB official publish · source run ${{ github.event_name == "workflow_run" && github.event.workflow_run.id || inputs.source_run_id }}"
 
 on:
   workflow_run:
@@ -34,7 +34,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: facehub-official-publish-${{ inputs.version }}
+  group: facehub-official-publish-${{ github.event_name == "workflow_run" && github.event.workflow_run.id || inputs.source_run_id || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -46,6 +46,7 @@ jobs:
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
       version: ${{ steps.source.outputs.version }}
+      source_run_id: ${{ steps.source.outputs.run_id }}
     permissions:
       contents: read
       actions: read
@@ -59,7 +60,7 @@ jobs:
       - name: Check out FaceHUB validation scripts
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.event_name == "workflow_run" && github.event.workflow_run.head_sha || github.sha }}
 
       - name: Validate source build run and successful APK build job
         id: source
@@ -116,6 +117,7 @@ jobs:
           fi
 
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "run_id=$SOURCE_RUN_ID" >> "$GITHUB_OUTPUT"
           echo "version=$EXPECTED_VERSION" >> "$GITHUB_OUTPUT"
           echo "Validated source run $SOURCE_RUN_ID, main@$SHA, package v$SOURCE_PACKAGE_VERSION, build job success."
 
@@ -145,7 +147,7 @@ jobs:
         with:
           name: FaceHUB-v${{ steps.source.outputs.version }}-release
           path: release-apk
-          run-id: ${{ inputs.source_run_id }}
+          run-id: ${{ steps.source.outputs.run_id }}
           github-token: ${{ github.token }}
 
       - name: Verify downloaded artifact contents
