@@ -36,7 +36,8 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
+    # Allow validation-only runs from a repair branch; publishing remains main-only.
+    if: github.ref == 'refs/heads/main' || inputs.validation_only == true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -52,7 +53,7 @@ jobs:
       - name: Check out FaceHUB validation scripts
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
 
       - name: Validate source build run and successful APK build job
         id: source
@@ -74,8 +75,17 @@ jobs:
           EVENT="$(jq -r '.event' <<<"$RUN")"
           RUN_STATUS="$(jq -r '.status' <<<"$RUN")"
           RUN_CONCLUSION="$(jq -r '.conclusion // empty' <<<"$RUN")"
-          if [[ "$BRANCH" != "main" || "$WORKFLOW" != ".github/workflows/android-debug.yml" || ( "$EVENT" != "workflow_dispatch" && "$EVENT" != "push" ) || -z "$SHA" ]]; then
-            echo "::error::Source must be a FaceHUB Android APK workflow run on main (manual dispatch or push)."
+          if [[ "$WORKFLOW" != ".github/workflows/android-debug.yml" || ( "$EVENT" != "workflow_dispatch" && "$EVENT" != "push" ) || -z "$SHA" ]]; then
+            echo "::error::Source must be a trusted FaceHUB Android APK workflow run (manual dispatch or push)."
+            exit 1
+          fi
+          if [[ "${{ inputs.validation_only }}" == "true" ]]; then
+            if [[ "$BRANCH" != "${GITHUB_REF_NAME}" ]]; then
+              echo "::error::Validation-only source run must come from the same branch as this publisher validation run (expected ${GITHUB_REF_NAME}, got $BRANCH)."
+              exit 1
+            fi
+          elif [[ "$BRANCH" != "main" ]]; then
+            echo "::error::Official publishing source must be built from main."
             exit 1
           fi
           if [[ "$RUN_STATUS" != "completed" || "$RUN_CONCLUSION" != "success" ]]; then
