@@ -663,7 +663,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: |
-            set -euo pipefail
+            set -eu
             APK="android/app/build/outputs/apk/release/app-release.apk"
             test -s "$APK"
             adb wait-for-device
@@ -703,7 +703,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: |
-            set -euo pipefail
+            set -eu
             APK="android/app/build/outputs/apk/release/app-release.apk"
             test -s "$APK"
             adb wait-for-device
