@@ -677,36 +677,50 @@ async function resolveUserDisplayName(userId, conversationId) {
   return cachedName || 'Unknown caller';
 }
 
+async function declineIncomingCall(call, uid, watcherGeneration, status = 'declined') {
+  const { error: signalError } = await supabase.from('call_signals').insert({
+    call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {}
+  });
+  if (signalError) throw signalError;
+  // Do not continue a database mutation after sign-out or watcher replacement.
+  if (watcherGeneration !== incomingCallWatcherGeneration ||
+      window.FaceHUB?.runtime?.session?.user?.id !== uid) return false;
+  const { data, error } = await supabase.from('call_sessions').update({
+    status, ended_at: new Date().toISOString()
+  }).eq('id', call.id).eq('callee_id', uid).eq('status', 'ringing')
+    .select('id').maybeSingle();
+  if (error) throw error;
+  return !!data;
+}
+
 async function handleIncomingCall(call, uid, watcherGeneration = incomingCallWatcherGeneration) {
   if (!uid || watcherGeneration !== incomingCallWatcherGeneration ||
       window.FaceHUB?.runtime?.session?.user?.id !== uid ||
       call.callee_id !== uid || call.status !== 'ringing' || handledIncomingCalls.has(call.id)) return;
   handledIncomingCalls.add(call.id);
-  if (active) {
-    const { error: signalError } = await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
-    if (signalError) {
+
+  // Only one incoming prompt can own the ringtone/cancellation handle. A
+  // second caller is declined as busy instead of orphaning the first prompt.
+  if (active || cancelIncomingCallPrompt) {
+    try {
+      const declined = await declineIncomingCall(call, uid, watcherGeneration);
+      if (!declined && watcherGeneration === incomingCallWatcherGeneration) {
+        handledIncomingCalls.delete(call.id);
+      }
+    } catch (error) {
       handledIncomingCalls.delete(call.id);
-      console.error('[FaceHUB] Could not signal busy incoming call:', signalError);
-      return;
-    }
-    const { data: declined, error } = await supabase.from('call_sessions')
-      .update({ status: 'declined', ended_at: new Date().toISOString() })
-      .eq('id', call.id).eq('callee_id', uid).eq('status', 'ringing').select('id').maybeSingle();
-    if (error || !declined) {
-      handledIncomingCalls.delete(call.id);
-      if (error) console.error('[FaceHUB] Could not decline busy incoming call:', error);
-      return;
+      console.error('[FaceHUB] Could not decline busy incoming call:', error);
     }
     return;
   }
+
   const caller = await resolveUserDisplayName(call.caller_id, call.conversation_id);
-  if (watcherGeneration !== incomingCallWatcherGeneration || window.FaceHUB?.runtime?.session?.user?.id !== uid) {
+  if (watcherGeneration !== incomingCallWatcherGeneration ||
+      window.FaceHUB?.runtime?.session?.user?.id !== uid) {
     handledIncomingCalls.delete(call.id);
     return;
   }
   const prompt = requestIncomingCallAnswer(call.id, caller, call.call_type);
-  // A custom, non-blocking prompt lets the WebView keep playing the ringtone
-  // and receiving call-state updates while the user decides.
   await startCallTone('incoming');
   const accept = await prompt;
   stopCallTone();
@@ -716,12 +730,16 @@ async function handleIncomingCall(call, uid, watcherGeneration = incomingCallWat
     return;
   }
   try {
-    if (accept === 'answer') await answerCall(call.id, call.call_type);
-    else if (accept === 'missed' || accept === 'decline') {
-      const { error: signalError } = await supabase.from('call_signals').insert({ call_id: call.id, sender_id: uid, signal_type: 'decline', payload: {} });
-      if (signalError) throw signalError;
-      const { error: updateError } = await supabase.from('call_sessions').update({ status: accept === 'missed' ? 'missed' : 'declined', ended_at: new Date().toISOString() }).eq('id', call.id).eq('callee_id', uid).eq('status','ringing');
-      if (updateError) throw updateError;
+    if (accept === 'answer') {
+      if (watcherGeneration !== incomingCallWatcherGeneration ||
+          window.FaceHUB?.runtime?.session?.user?.id !== uid) return;
+      await answerCall(call.id, call.call_type);
+    } else if (accept === 'missed' || accept === 'decline') {
+      const updated = await declineIncomingCall(call, uid, watcherGeneration,
+        accept === 'missed' ? 'missed' : 'declined');
+      if (!updated && watcherGeneration === incomingCallWatcherGeneration) {
+        handledIncomingCalls.delete(call.id);
+      }
     }
   } catch (error) {
     handledIncomingCalls.delete(call.id);
