@@ -13,7 +13,7 @@ test('Realtime notifications verify the active account before publishing results
   assert.match(watcher, /authData\.user\.id !== recipientId/);
   assert.ok(watcher.indexOf('authData.user.id !== recipientId') < watcher.indexOf('await loadNotifications()'),
     'account identity must be checked before loading notification data');
-  assert.match(watcher, /!active \\|\\| generation !== refreshGeneration/);
+  assert.match(watcher, /!active \|\| generation !== refreshGeneration/);
   assert.match(watcher, /latestAuthData\.user\.id !== recipientId/);
   assert.ok(watcher.indexOf('await loadNotifications()') < watcher.indexOf('await supabase.auth.getUser()', watcher.indexOf('await loadNotifications()')),
     'account identity must be rechecked after the notification query');
