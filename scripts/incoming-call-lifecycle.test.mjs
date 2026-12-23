@@ -18,7 +18,7 @@ test('incoming-call watcher rejects stale account and channel callbacks', () => 
 });
 
 test('stopping incoming-call watcher dismisses prompt and stops ringtone', () => {
-  const stop = section('export function stopWatchingIncomingCalls()', '\\nwindow.FaceHUB');
+  const stop = section('export function stopWatchingIncomingCalls()', String.fromCharCode(10) + 'window.FaceHUB');
   for (const expected of [
     'incomingCallWatcherGeneration++',
     'cancelIncomingCallPrompt()',
@@ -35,7 +35,7 @@ test('incoming call prompt releases its cancellation handle when settled', () =>
 });
 
 test('busy incoming-call decline retries after signaling or database failure', () => {
-  const helper = section('async function declineIncomingCall', '\\nasync function handleIncomingCall');
+  const helper = section('async function declineIncomingCall', String.fromCharCode(10) + 'async function handleIncomingCall');
   for (const expected of [
     'if (signalError) throw signalError',
     ".select('id').maybeSingle()",
@@ -45,14 +45,14 @@ test('busy incoming-call decline retries after signaling or database failure', (
 });
 
 test('only one incoming prompt owns the cancellation handle', () => {
-  const handler = section('async function handleIncomingCall', '\\nexport function watchIncomingCalls');
+  const handler = section('async function handleIncomingCall', String.fromCharCode(10) + 'export function watchIncomingCalls');
   assert.ok(handler.includes('if (active || cancelIncomingCallPrompt)'));
   assert.ok(handler.includes('await declineIncomingCall(call, uid, watcherGeneration)'));
   assert.ok(source.includes('if (cancelIncomingCallPrompt === cancelPrompt) cancelIncomingCallPrompt = null'));
 });
 
 test('busy and missed-call mutations recheck account identity after signal delivery', () => {
-  const helper = section('async function declineIncomingCall', '\\nasync function handleIncomingCall');
+  const helper = section('async function declineIncomingCall', String.fromCharCode(10) + 'async function handleIncomingCall');
   const signal = helper.indexOf("await supabase.from('call_signals').insert");
   const generationGuard = helper.indexOf('watcherGeneration !== incomingCallWatcherGeneration');
   const sessionGuard = helper.indexOf('window.FaceHUB?.runtime?.session?.user?.id !== uid');
@@ -61,7 +61,7 @@ test('busy and missed-call mutations recheck account identity after signal deliv
 });
 
 test('incoming answer validates watcher generation and account before accepting', () => {
-  const handler = section('async function handleIncomingCall', '\\nexport function watchIncomingCalls');
+  const handler = section('async function handleIncomingCall', String.fromCharCode(10) + 'export function watchIncomingCalls');
   const guard = handler.indexOf('if (watcherGeneration !== incomingCallWatcherGeneration ||');
   const accountCheck = handler.indexOf('window.FaceHUB?.runtime?.session?.user?.id !== uid', guard);
   const answer = handler.indexOf('await answerCall(call.id, call.call_type)');
@@ -69,7 +69,7 @@ test('incoming answer validates watcher generation and account before accepting'
 });
 
 test('answerCall revalidates auth after reading the call and before accepting', () => {
-  const fn = section('export async function answerCall', '\\nexport async function finishCall');
+  const fn = section('export async function answerCall', String.fromCharCode(10) + 'export async function finishCall');
   const callRead = fn.indexOf("await supabase.from('call_sessions').select('*')");
   const authRecheck = fn.indexOf('await supabase.auth.getUser()', callRead);
   const accountGuard = fn.indexOf('latestAuthData.user?.id !== user.id');
