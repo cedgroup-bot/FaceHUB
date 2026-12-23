@@ -46,7 +46,7 @@ test('busy incoming-call decline retries after signaling or database failure', (
 
 test('only one incoming prompt owns the cancellation handle', () => {
   const handler = section('async function handleIncomingCall', String.fromCharCode(10) + 'export function watchIncomingCalls');
-  assert.ok(handler.includes('if (active || cancelIncomingCallPrompt)'));
+  assert.ok(handler.includes('if (active || callSetupReservation || cancelIncomingCallPrompt)'));
   assert.ok(handler.includes('await declineIncomingCall(call, uid, watcherGeneration)'));
   assert.ok(source.includes('if (cancelIncomingCallPrompt === cancelPrompt) cancelIncomingCallPrompt = null'));
 });
