@@ -41,6 +41,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
+      version: ${{ steps.source.outputs.version }}
     permissions:
       contents: read
       actions: read
@@ -66,6 +67,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::Source run ID must be numeric."; exit 1; }
+          EXPECTED_VERSION="${EXPECTED_VERSION#v}"
           [[ "$EXPECTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Version must use MAJOR.MINOR.PATCH."; exit 1; }
 
           RUN="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")"
@@ -108,6 +110,7 @@ jobs:
           fi
 
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "version=$EXPECTED_VERSION" >> "$GITHUB_OUTPUT"
           echo "Validated source run $SOURCE_RUN_ID, main@$SHA, package v$SOURCE_PACKAGE_VERSION, build job success."
 
       - name: Verify signed release artifact exists in source run
@@ -115,7 +118,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
-          EXPECTED_ARTIFACT: FaceHUB-v${{ inputs.version }}-release
+          EXPECTED_ARTIFACT: FaceHUB-v${{ steps.source.outputs.version }}-release
         shell: bash
         run: |
           set -euo pipefail
@@ -134,7 +137,7 @@ jobs:
       - name: Download signed release APK from source run
         uses: actions/download-artifact@v4
         with:
-          name: FaceHUB-v${{ inputs.version }}-release
+          name: FaceHUB-v${{ steps.source.outputs.version }}-release
           path: release-apk
           run-id: ${{ inputs.source_run_id }}
           github-token: ${{ github.token }}
@@ -165,7 +168,7 @@ jobs:
 
       - name: Verify APK package, version, minimum SDK, and production signature
         env:
-          EXPECTED_VERSION: ${{ inputs.version }}
+          EXPECTED_VERSION: ${{ steps.source.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
@@ -193,7 +196,7 @@ jobs:
         id: baseline
         env:
           GH_TOKEN: ${{ github.token }}
-          TARGET_VERSION: ${{ inputs.version }}
+          TARGET_VERSION: ${{ steps.source.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
@@ -225,7 +228,7 @@ jobs:
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
           FACEHUB_EXPECTED_BASELINE_VERSION: ${{ steps.baseline.outputs.version }}
-          FACEHUB_EXPECTED_UPDATE_VERSION: ${{ inputs.version }}
+          FACEHUB_EXPECTED_UPDATE_VERSION: ${{ steps.source.outputs.version }}
         with:
           api-level: 26
           target: default
@@ -242,7 +245,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FaceHUB-v${{ inputs.version }}-Android8-update-validation
+          name: FaceHUB-v${{ steps.source.outputs.version }}-Android8-update-validation
           path: facehub-android8-update-validation.txt
           if-no-files-found: ignore
           retention-days: 14
@@ -253,15 +256,15 @@ jobs:
         with:
           name: FaceHUB-validated-release-payload
           path: |
-            FaceHUB-v${{ inputs.version }}-release.apk
-            FaceHUB-v${{ inputs.version }}-release.apk.sha256
+            FaceHUB-v${{ steps.source.outputs.version }}-release.apk
+            FaceHUB-v${{ steps.source.outputs.version }}-release.apk.sha256
           if-no-files-found: error
           retention-days: 2
 
       - name: Report validation-only result (no release was published)
         if: inputs.validation_only == true
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.source.outputs.version }}
         run: |
           echo "VALIDATION ONLY: FaceHUB v${VERSION} passed production APK and Android 8 in-place update gates."
           echo "No GitHub Release was created, replaced, or modified."
@@ -278,7 +281,7 @@ jobs:
       id-token: write
     environment:
       name: facehub-production
-      url: https://github.com/${{ github.repository }}/releases/tag/v${{ inputs.version }}
+      url: https://github.com/${{ github.repository }}/releases/tag/v${{ steps.source.outputs.version }}
     steps:
       - name: Download validated release payload
         uses: actions/download-artifact@v4
@@ -289,7 +292,7 @@ jobs:
       - name: Verify validated payload before publishing
         shell: bash
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.source.outputs.version }}
         run: |
           set -euo pipefail
           APK="release-payload/FaceHUB-v$VERSION-release.apk"
@@ -303,7 +306,7 @@ jobs:
       - name: Refuse to overwrite an existing release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.source.outputs.version }}
         run: |
           set -euo pipefail
           if gh release view "v$VERSION" >/dev/null 2>&1; then
@@ -314,7 +317,7 @@ jobs:
       - name: Publish official GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.source.outputs.version }}
           SOURCE_SHA: ${{ needs.validate.outputs.source_sha }}
         shell: bash
         run: |
@@ -330,7 +333,7 @@ jobs:
         continue-on-error: true
         env:
           SUPABASE_URL: ${{ secrets.FACEHUB_SUPABASE_URL }}
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.source.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
@@ -345,5 +348,5 @@ jobs:
 
       - name: Report release URL
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.source.outputs.version }}
         run: echo "Official release published at https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
