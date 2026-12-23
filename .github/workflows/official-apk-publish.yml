@@ -40,8 +40,10 @@ jobs:
     if: github.ref == 'refs/heads/main' || (inputs.validation_only == true && github.ref == 'refs/heads/fix/production-apk-package-parser-compat')
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Validation runs use a separate environment so production signing/notification
+    # secrets are not exposed to the repair-branch validation job.
     environment:
-      name: facehub-production
+      name: ${{ inputs.validation_only == true && 'facehub-validation' || 'facehub-production' }}
       url: https://github.com/${{ github.repository }}/releases/tag/v${{ inputs.version }}
     steps:
       - name: Require explicit publish confirmation
@@ -171,12 +173,14 @@ jobs:
           set -euo pipefail
           APK="release-apk/app-release.apk"
           test -s "$APK" || { echo "::error::Expected release-apk/app-release.apk was not found."; exit 1; }
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          "$BT/zipalign" -c -v 4 "$APK"
+          unzip -t "$APK"
           if [[ ! "$EXPECTED_CERT_SHA256" =~ ^[0-9A-Fa-f:]{64,95}$ ]]; then
             echo "::error::FACEHUB_RELEASE_CERT_SHA256 is missing or malformed."
             exit 1
           fi
 
-          BT="$ANDROID_HOME/build-tools/36.0.0"
           SIGNATURE_REPORT="$("$BT/apksigner" verify --verbose --print-certs "$APK")"
           printf '%s\\n' "$SIGNATURE_REPORT"
           # FaceHUB minSdk is 24: APK Signature Scheme v2 is mandatory.
