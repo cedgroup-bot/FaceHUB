@@ -41,3 +41,11 @@ test('profile gallery accepts only HTTP(S) media URLs and defers image decoding'
   assert.match(gallery, /decoding="async"/);
   assert.match(gallery, /openLightbox\(this\.currentSrc \|\| this\.src\)/);
 });
+
+test('profile avatar and cover URLs reject executable and unsupported schemes', () => {
+  assert.match(html, /function safeProfileMediaUrl\(value, fallback = ''\)/);
+  assert.match(html, /parsed\.protocol === 'http:' \|\| parsed\.protocol === 'https:' \|\| parsed\.protocol === 'blob:'/);
+  assert.match(html, /safeProfileMediaUrl\(p\.avatar, DEFAULT_AVATAR\)/);
+  assert.match(html, /safeProfileMediaUrl\(url, DEFAULT_COVER\)/);
+  assert.match(html, /data:image\\\/(?:png\|jpeg\|gif\|webp);base64,/);
+});
