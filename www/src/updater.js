@@ -1,21 +1,11 @@
 import { registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
+import { compareVersions, shouldRetrySavedUpdate } from './update-state.js';
 
 const NativeUpdater = registerPlugin('FaceHUBUpdater');
 const OWNER = 'cedgroup-bot';
 const REPO = 'FaceHUB';
 let inFlightCheck = null;
-
-function compareVersions(a, b) {
-  const aa = String(a).replace(/^v/i, '').split('.').map(x => Number.parseInt(x, 10) || 0);
-  const bb = String(b).replace(/^v/i, '').split('.').map(x => Number.parseInt(x, 10) || 0);
-  for (let i = 0; i < Math.max(aa.length, bb.length); i++) {
-    const delta = (aa[i] || 0) - (bb[i] || 0);
-    if (delta) return Math.sign(delta);
-  }
-  return 0;
-}
-
 
 let updatePanel;
 let updatePanelMessage;
@@ -161,8 +151,7 @@ export async function checkForUpdates({ force = false } = {}) {
     const installed = await NativeUpdater.status();
     const currentVersion = installed.currentVersionName || '0.0.0';
     const available = compareVersions(release.version, currentVersion) > 0;
-    const pendingIsCurrentOrNewer = installed.savedUpdatePresent || (installed.downloaded &&
-      compareVersions(installed.pendingVersionName || '0.0.0', release.version) >= 0);
+    const pendingIsCurrentOrNewer = shouldRetrySavedUpdate(installed, release.version);
     const result = { available, currentVersion, latestVersion: release.version,
       releaseUrl: release.releaseUrl, tag: release.tag };
     if (pendingIsCurrentOrNewer) {
@@ -176,6 +165,16 @@ export async function checkForUpdates({ force = false } = {}) {
     } else if (available) {
       window.dispatchEvent(new CustomEvent('facehub:update-available', { detail: result }));
       showUpdatePanel(`A newer version (${release.version}) is available. Download and verify it before installation.`, 'Download update', downloadUpdate, `release:${release.tag}`);
+    } else if (installed.savedUpdatePresent && installed.savedUpdateVerified !== true) {
+      showUpdatePanel(
+        'A saved update file could not be verified as a valid newer FaceHUB APK. Remove the unusable file; it will not be installed.',
+        'Remove saved file',
+        async () => {
+          await discardDownloadedUpdate();
+          await checkForUpdates({ force: true });
+        },
+        `unverified-pending:${release.tag}`
+      );
     } else if (force) {
       window.dispatchEvent(new CustomEvent('facehub:update-current', { detail: result }));
       showUpdatePanel(`You're using the latest FaceHUB version (${currentVersion}).`, 'Check again', () => checkForUpdates({ force: true }), `current:${release.tag}`);
