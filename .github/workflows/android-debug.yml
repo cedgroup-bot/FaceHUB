@@ -651,11 +651,41 @@ jobs:
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "package: name='com.facehub.app'"
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "sdkVersion:'24'"
           echo "Verified production APK package and pinned signing certificate SHA-256: $ACTUAL"
-      - name: Install production APK on Android 8.0 (API 26) emulator
+      - name: Install production APK on Android 7 (API 24) emulator
         if: steps.release_signing.outputs.available == 'true'
+        timeout-minutes: 15
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
-          FACEHUB_RELEASE_APK: android/app/build/outputs/apk/release/app-release.apk
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 24
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/install-production-apk-smoke.sh" "android/app/build/outputs/apk/release/app-release.apk" 24
+      - name: Install production APK on Android 7.1 (API 25) emulator
+        if: steps.release_signing.outputs.available == 'true'
+        timeout-minutes: 15
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 25
+          target: default
+          arch: x86
+          profile: pixel_2
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 2048 -cores 2
+          disable-animations: true
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/install-production-apk-smoke.sh" "android/app/build/outputs/apk/release/app-release.apk" 25
+      - name: Install production APK on Android 8.0 (API 26) emulator
+        if: steps.release_signing.outputs.available == 'true'
+        timeout-minutes: 15
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 26
@@ -665,24 +695,12 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: |
-            set -eu
-            test -s "$FACEHUB_RELEASE_APK"
-            adb wait-for-device
-            BOOT_COMPLETED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
-            test "$BOOT_COMPLETED" = "1" || { adb devices -l || true; adb logcat -d -t 500 || true; echo "::error::Android 8 emulator did not finish booting."; exit 1; }
-            adb shell getprop ro.build.version.sdk | grep -qx '26'
-            adb install --no-streaming -r "$FACEHUB_RELEASE_APK" || (adb logcat -d -t 1200 || true; exit 1)
-            adb shell pm path com.facehub.app
-            adb shell monkey -p com.facehub.app -c android.intent.category.LAUNCHER 1
-            sleep 15
-            adb shell pidof com.facehub.app
-            adb shell dumpsys package com.facehub.app | grep -E 'versionName|versionCode|signatures'
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/install-production-apk-smoke.sh" "android/app/build/outputs/apk/release/app-release.apk" 26
       - name: Install production APK on Android 13 (API 33) emulator
         if: steps.release_signing.outputs.available == 'true'
+        timeout-minutes: 15
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
-          FACEHUB_RELEASE_APK: android/app/build/outputs/apk/release/app-release.apk
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33
@@ -692,19 +710,7 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: |
-            set -eu
-            test -s "$FACEHUB_RELEASE_APK"
-            adb wait-for-device
-            BOOT_COMPLETED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
-            test "$BOOT_COMPLETED" = "1" || { adb devices -l || true; adb logcat -d -t 500 || true; echo "::error::Android 13 emulator did not finish booting."; exit 1; }
-            adb shell getprop ro.build.version.sdk | grep -qx '33'
-            adb install --no-streaming -r "$FACEHUB_RELEASE_APK" || (adb logcat -d -t 1200 || true; exit 1)
-            adb shell pm path com.facehub.app
-            adb shell monkey -p com.facehub.app -c android.intent.category.LAUNCHER 1
-            sleep 15
-            adb shell pidof com.facehub.app
-            adb shell dumpsys package com.facehub.app | grep -E 'versionName|versionCode|signatures'
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/install-production-apk-smoke.sh" "android/app/build/outputs/apk/release/app-release.apk" 33
       # In-place update E2E is owned by official-apk-publish.yml.
       # Keeping it here made artifact creation depend on the publication gate itself,
       # so no successful signed source artifact could ever be produced.
