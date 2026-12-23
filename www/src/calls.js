@@ -234,33 +234,63 @@ async function handleSignal(signal, expectedCallId = active?.id) {
   }
 }
 async function attachSignalListener() {
-  if (signalChannel) await supabase.removeChannel(signalChannel);
-  signalChannel = supabase.channel('fh-call-signals-' + active.id)
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'call_signals', filter: 'call_id=eq.' + active.id }, ({ new: signal }) => {
-      handleSignal(signal).catch(error => {
+  const call = active;
+  if (!call) throw new Error('The call is no longer active.');
+  const previousChannel = signalChannel;
+  if (previousChannel) {
+    await supabase.removeChannel(previousChannel);
+    if (active !== call) throw new Error('The call ended while signaling was being prepared.');
+  }
+
+  const channel = supabase.channel('fh-call-signals-' + call.id)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'call_signals', filter: 'call_id=eq.' + call.id }, ({ new: signal }) => {
+      handleSignal(signal, call.id).catch(error => {
+        if (active !== call) return;
         console.error('[FaceHUB] Call signaling error:', error);
         notify('Call connection failed.');
         finishCall('failed').catch(console.error);
       });
     }).subscribe(status => {
-      if (status === 'SUBSCRIBED') return;
+      if (active !== call || signalChannel !== channel) return;
       if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
         console.error('[FaceHUB] Call signaling subscription:', status);
       }
     });
+  signalChannel = channel;
+
   await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('Call signaling timed out. Check your connection.')), 12000);
-    const channel = signalChannel;
-    if (channel.state === 'joined') { clearTimeout(timeout); resolve(); return; }
-    const check = setInterval(() => {
-      if (channel.state === 'joined') { clearInterval(check); clearTimeout(timeout); resolve(); }
-      else if (channel.state === 'errored' || channel.state === 'closed') { clearInterval(check); clearTimeout(timeout); reject(new Error('Could not connect to call signaling.')); }
+    let check = null;
+    const timeout = setTimeout(() => {
+      if (check) clearInterval(check);
+      reject(new Error('Call signaling timed out. Check your connection.'));
+    }, 12000);
+    const finish = error => {
+      if (check) clearInterval(check);
+      clearTimeout(timeout);
+      if (error) reject(error);
+      else resolve();
+    };
+    if (channel.state === 'joined') { finish(); return; }
+    check = setInterval(() => {
+      if (channel.state === 'joined') finish();
+      else if (channel.state === 'errored' || channel.state === 'closed') {
+        finish(new Error('Could not connect to call signaling.'));
+      }
     }, 100);
   });
-  // Reconcile the offer/answer if it arrived before the WebSocket subscription joined.
-  const { data: existing, error } = await supabase.from('call_signals').select('*').eq('call_id', active.id).order('id', { ascending: true });
+  if (active !== call || signalChannel !== channel) {
+    throw new Error('The call ended while signaling was connecting.');
+  }
+
+  // Reconcile signals that arrived before the WebSocket subscription joined.
+  const { data: existing, error } = await supabase.from('call_signals').select('*')
+    .eq('call_id', call.id).order('id', { ascending: true });
   if (error) throw error;
-  for (const signal of existing || []) await handleSignal(signal);
+  if (active !== call || signalChannel !== channel) return;
+  for (const signal of existing || []) {
+    if (active !== call || signalChannel !== channel) return;
+    await handleSignal(signal, call.id);
+  }
 }
 async function refreshTurnCredentials() {
   if (!active?.pc) return;
