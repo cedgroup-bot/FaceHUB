@@ -619,8 +619,10 @@ jobs:
             --out "$APK" \
             "$ALIGNED"
           test -s "$APK"
+          "$BUILD_TOOLS/zipalign" -c -v 4 "$APK"
+          unzip -t "$APK"
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
-          echo "Signed the clean unsigned release APK with explicit v1+v2 schemes."
+          echo "Signed, zip-aligned, and archive-validated the clean release APK."
       - name: Verify production APK signature and identity
         if: steps.release_signing.outputs.available == 'true'
         shell: bash
