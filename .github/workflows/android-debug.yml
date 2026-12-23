@@ -634,6 +634,37 @@ jobs:
           set -euo pipefail
           test -s "$FACEHUB_KEYSTORE_PATH"
           ./gradlew assembleRelease --no-daemon --stacktrace
+      - name: Enforce production APK v1 and v2 signatures with apksigner
+        if: steps.release_signing.outputs.available == 'true'
+        shell: bash
+        env:
+          FACEHUB_KEYSTORE_PASSWORD: ${{ secrets.FACEHUB_KEYSTORE_PASSWORD }}
+          FACEHUB_KEY_ALIAS: ${{ secrets.FACEHUB_KEY_ALIAS }}
+          FACEHUB_KEY_PASSWORD: ${{ secrets.FACEHUB_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          test -s "$APK"
+          test -x "$BUILD_TOOLS/apksigner"
+          RESIGNED="$RUNNER_TEMP/facehub-release-v1-v2.apk"
+          # Gradle's signing DSL can produce a valid v2-only APK despite the
+          # requested legacy flag. Re-sign the exact release artifact explicitly
+          # so the requested schemes are not dependent on AGP DSL defaults.
+          "$BUILD_TOOLS/apksigner" sign \\
+            --ks "$RUNNER_TEMP/facehub-production.jks" \\
+            --ks-key-alias "$FACEHUB_KEY_ALIAS" \\
+            --ks-pass env:FACEHUB_KEYSTORE_PASSWORD \\
+            --key-pass env:FACEHUB_KEY_PASSWORD \\
+            --min-sdk-version 24 \\
+            --v1-signing-enabled true \\
+            --v2-signing-enabled true \\
+            --out "$RESIGNED" \\
+            "$APK"
+          test -s "$RESIGNED"
+          mv "$RESIGNED" "$APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          echo "Explicit apksigner v1+v2 production signing completed."
       - name: Verify production APK signature and identity
         if: steps.release_signing.outputs.available == 'true'
         shell: bash
