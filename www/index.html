@@ -2817,7 +2817,7 @@
           <div class="relative h-36 bg-gray-300 dark:bg-gray-800">
             ${renderProfileCover(p.cover || DEFAULT_COVER)}
             <div class="absolute -bottom-10 left-4">
-              <img src="${p.avatar || DEFAULT_AVATAR}" onerror="this.src='${DEFAULT_AVATAR}'" class="w-20 h-20 rounded-full object-cover border-4 border-white dark:border-fh-darkCard shadow" />
+              <img src="${esc(safeProfileMediaUrl(p.avatar, DEFAULT_AVATAR))}" onerror="this.src='${DEFAULT_AVATAR}'" class="w-20 h-20 rounded-full object-cover border-4 border-white dark:border-fh-darkCard shadow" />
             </div>
             <button onclick="openStatusModal()" class="absolute bottom-2 right-3 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur text-white text-[10px] font-semibold">
               <i class="fa-regular fa-comment-dots mr-1"></i>${esc(p.statusNote || 'Add status')}
