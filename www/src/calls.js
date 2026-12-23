@@ -227,10 +227,10 @@ async function handleSignal(signal, expectedCallId = active?.id) {
     }
   } else if (signal.signal_type === 'decline') {
     if (!isCurrent()) return;
-    notify('Call declined.'); await cleanup();
+    notify('Call declined.'); await cleanup(call);
   } else if (signal.signal_type === 'end') {
     if (!isCurrent()) return;
-    notify('Call ended.'); await cleanup();
+    notify('Call ended.'); await cleanup(call);
   }
 }
 async function attachSignalListener() {
@@ -418,7 +418,26 @@ async function createPeerConnection() {
   }, 45000);
   return pc;
 }
-async function cleanup() {
+async function cleanup(expectedCall = active) {
+  // Teardown is scoped to the call that requested it. A delayed finishCall()
+  // must never close media or signaling belonging to a newer call.
+  if (!expectedCall || active !== expectedCall) return;
+
+  const call = expectedCall;
+  const channel = signalChannel;
+  const peer = call.pc;
+  const streams = [localStream, remoteStream];
+
+  // Release global ownership synchronously, before any await. A new call can
+  // now start without the old teardown later touching its resources.
+  active = null;
+  if (signalChannel === channel) signalChannel = null;
+  localStream = null;
+  remoteStream = null;
+  pendingIce = [];
+  handledSignalIds.clear();
+  cameraSwitchInProgress = false;
+
   stopCallTone();
   playbackController.abort();
   playbackController = new AbortController();
@@ -427,8 +446,8 @@ async function cleanup() {
   connectionTimer = null;
   turnRefreshTimer = null;
 
-  // Detach media elements before stopping tracks so WebView audio/video output
-  // cannot survive a call teardown or remain attached to a later call.
+  // Detach media elements before stopping tracks so WebView output cannot
+  // survive teardown. This runs before yielding to channel removal.
   for (const id of ['fh-call-local', 'fh-call-remote']) {
     const element = byId(id);
     if (!element) continue;
@@ -442,14 +461,6 @@ async function cleanup() {
     }
   }
 
-  const channel = signalChannel;
-  signalChannel = null;
-  if (channel) {
-    try { await supabase.removeChannel(channel); }
-    catch (error) { console.warn('[FaceHUB] Could not close call signaling channel:', error?.message || error); }
-  }
-
-  const peer = active?.pc;
   if (peer) {
     peer.ontrack = null;
     peer.onicecandidate = null;
@@ -459,18 +470,17 @@ async function cleanup() {
       console.warn('[FaceHUB] Could not close peer connection:', error?.message || error);
     }
   }
-  for (const stream of [localStream, remoteStream]) {
+  for (const stream of streams) {
     stream?.getTracks().forEach(track => {
       try { track.stop(); } catch {}
     });
   }
-  localStream = null;
-  remoteStream = null;
-  pendingIce = [];
-  active = null;
-  handledSignalIds.clear();
-  cameraSwitchInProgress = false;
   hideCall();
+
+  if (channel) {
+    try { await supabase.removeChannel(channel); }
+    catch (error) { console.warn('[FaceHUB] Could not close call signaling channel:', error?.message || error); }
+  }
 }
 export async function startCall(conversationId, calleeId, type = 'audio') {
   if (active) throw new Error('A call is already active.');
@@ -540,7 +550,7 @@ export async function finishCall(status = 'ended') {
       .eq('id', call.id).in('status', ['ringing', 'accepted']);
     updateError = result.error;
   } finally {
-    await cleanup();
+    await cleanup(call);
   }
   if (updateError) throw updateError;
   if (signalError) console.warn('[FaceHUB] Call state ended, but the end signal could not be delivered:', signalError);
