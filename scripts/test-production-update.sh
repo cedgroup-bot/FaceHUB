@@ -25,9 +25,9 @@ test -x "$APKSIGNER"
 test -x "$ADB"
 
 badging() { "$AAPT" dump badging "$1"; }
-version_code() { badging "$1" | sed -nE "s/^package:.*versionCode='([0-9]+)'.*/\\1/p" | head -1; }
-version_name() { badging "$1" | sed -nE "s/^package:.*versionName='([^']*)'.*/\\1/p" | head -1; }
-package_name() { badging "$1" | sed -nE "s/^package: name='([^']*)'.*/\\1/p" | head -1; }
+version_code() { badging "$1" | sed -nE "s/^package:.*versionCode='([0-9]+)'.*/\1/p" | head -1; }
+version_name() { badging "$1" | sed -nE "s/^package:.*versionName='([^']*)'.*/\1/p" | head -1; }
+package_name() { badging "$1" | sed -nE "s/^package: name='([^']*)'.*/\1/p" | head -1; }
 cert_sha() {
   "$APKSIGNER" verify --print-certs "$1" |
     sed -n 's/.*certificate SHA-256 digest: //p' |
@@ -68,7 +68,7 @@ wait_for_package() {
 }
 first_install_time() {
   "$ADB" shell dumpsys package "$PACKAGE" |
-    sed -nE 's/.*firstInstallTime=([^[:space:]]+).*/\\1/p' | head -1 | tr -d '\r'
+    sed -nE 's/.*firstInstallTime=([^[:space:]]+).*/\1/p' | head -1 | tr -d '\r'
 }
 
 
