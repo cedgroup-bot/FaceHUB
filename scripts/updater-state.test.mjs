@@ -1,11 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareVersions, shouldRetrySavedUpdate, readDismissedUpdateKey, writeDismissedUpdateKey } from '../www/src/update-state.mjs';
+import {
+  compareVersions, shouldRetrySavedUpdate, readDismissedUpdateKey,
+  writeDismissedUpdateKey, isTrustedReleaseAssetUrl, parseReleaseChecksum
+} from '../www/src/update-state.mjs';
 
 test('compares semantic release versions numerically', () => {
   assert.equal(compareVersions('1.1.10', '1.1.9'), 1);
   assert.equal(compareVersions('v1.2.0', '1.2.0'), 0);
   assert.equal(compareVersions('1.1.3', '1.1.4'), -1);
+});
+
+test('accepts only the canonical HTTPS GitHub URL for the exact release asset', () => {
+  const url = 'https://github.com/cedgroup-bot/FaceHUB/releases/download/v1.1.5/FaceHUB-v1.1.5-release.apk';
+  assert.equal(isTrustedReleaseAssetUrl(url, '1.1.5', 'FaceHUB-v1.1.5-release.apk'), true);
+  assert.equal(isTrustedReleaseAssetUrl('http://github.com/cedgroup-bot/FaceHUB/releases/download/v1.1.5/FaceHUB-v1.1.5-release.apk', '1.1.5', 'FaceHUB-v1.1.5-release.apk'), false);
+  assert.equal(isTrustedReleaseAssetUrl(url.replace('github.com', 'evil.example'), '1.1.5', 'FaceHUB-v1.1.5-release.apk'), false);
+  assert.equal(isTrustedReleaseAssetUrl(url.replace('/v1.1.5/', '/v1.1.4/'), '1.1.5', 'FaceHUB-v1.1.5-release.apk'), false);
+  assert.equal(isTrustedReleaseAssetUrl(url + '?redirect=1', '1.1.5', 'FaceHUB-v1.1.5-release.apk'), false);
+  assert.equal(isTrustedReleaseAssetUrl('javascript:alert(1)', '1.1.5', 'FaceHUB-v1.1.5-release.apk'), false);
+});
+
+test('accepts only a SHA-256 checksum bound to the exact versioned APK filename', () => {
+  const digest = 'a'.repeat(64);
+  assert.equal(parseReleaseChecksum(digest + '  FaceHUB-v1.1.5-release.apk', '1.1.5'), digest);
+  assert.equal(parseReleaseChecksum(digest + ' *FaceHUB-v1.1.5-release.apk', '1.1.5'), digest);
+  assert.throws(() => parseReleaseChecksum(digest + '  other.apk', '1.1.5'), /invalid format/);
+  assert.throws(() => parseReleaseChecksum(digest + '  FaceHUB-v1.1.4-release.apk', '1.1.5'), /invalid format/);
+  assert.throws(() => parseReleaseChecksum('not-a-digest  FaceHUB-v1.1.5-release.apk', '1.1.5'), /invalid format/);
 });
 
 test('does not trap the updater on an unverified or unreadable saved APK', () => {

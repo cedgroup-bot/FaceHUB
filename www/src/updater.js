@@ -1,6 +1,6 @@
 import { registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
-import { compareVersions, shouldRetrySavedUpdate, readDismissedUpdateKey, writeDismissedUpdateKey } from './update-state.mjs';
+import { compareVersions, shouldRetrySavedUpdate, readDismissedUpdateKey, writeDismissedUpdateKey, isTrustedReleaseAssetUrl, parseReleaseChecksum } from './update-state.mjs';
 
 const NativeUpdater = registerPlugin('FaceHUBUpdater');
 const OWNER = 'cedgroup-bot';
@@ -135,14 +135,17 @@ async function latestRelease() {
   if (!apk?.browser_download_url || !checksum?.browser_download_url) {
     throw new Error('The release is missing its APK or SHA-256 checksum asset.');
   }
+  const apkName = `FaceHUB-v${version}-release.apk`;
+  const checksumName = `${apkName}.sha256`;
+  if (!isTrustedReleaseAssetUrl(apk.browser_download_url, version, apkName) ||
+      !isTrustedReleaseAssetUrl(checksum.browser_download_url, version, checksumName)) {
+    throw new Error('The release contains a non-canonical or untrusted APK/checksum asset URL.');
+  }
   let sha256 = String(apk.digest || '').match(/^sha256:([a-f0-9]{64})$/i)?.[1]?.toLowerCase();
   if (!sha256) {
     const checksumResponse = await fetch(checksum.browser_download_url, { cache: 'no-store' });
     if (!checksumResponse.ok) throw new Error('Could not retrieve the release SHA-256 checksum.');
-    const checksumText = (await checksumResponse.text()).trim();
-    const match = checksumText.match(/^([a-f0-9]{64})\s+\*?FaceHUB-v[\d.]+-release\.apk$/i);
-    if (!match) throw new Error('The release checksum file has an invalid format.');
-    sha256 = match[1].toLowerCase();
+    sha256 = parseReleaseChecksum(await checksumResponse.text(), version);
   }
   return { tag, version, apkUrl: apk.browser_download_url, sha256, releaseUrl: release.html_url };
 }
