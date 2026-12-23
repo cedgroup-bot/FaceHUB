@@ -1,4 +1,5 @@
 import { addRemoteTracks, watchRemoteVideoUnmute } from './remote-media.mjs';
+import { runCallTerminationOnce } from './call-termination.mjs';
 import { supabase } from './backend.js';
 
 let active = null;
@@ -623,9 +624,8 @@ export async function finishCall(status = 'ended') {
   if (!['ended', 'failed'].includes(status)) throw new Error('Invalid call end state.');
   const call = active;
   // Multiple terminal events (button, peer state, remote signal) can race.
-  // Share one terminal operation so only one DB transition and cleanup run.
-  if (call.finishPromise) return call.finishPromise;
-  call.finishPromise = (async () => {
+  // The shared helper stores the promise before invoking asynchronous work.
+  return runCallTerminationOnce(call, async () => {
     let signalError = null;
     let updateError = null;
     try {
@@ -639,8 +639,7 @@ export async function finishCall(status = 'ended') {
     }
     if (updateError) throw updateError;
     if (signalError) console.warn('[FaceHUB] Call state ended, but the end signal could not be delivered:', signalError);
-  })();
-  return call.finishPromise;
+  });
 }
 function requestIncomingCallAnswer(callId, caller, type) {
   return new Promise(resolve => {
