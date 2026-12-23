@@ -1099,7 +1099,13 @@ export function watchNotifications(recipientId, onNotifications) {
       if (authError) throw authError;
       if (!authData.user || authData.user.id !== recipientId) return;
       const notifications = await loadNotifications();
-      if (active && generation === refreshGeneration) onNotifications(notifications);
+      // The account may change while the notification query is in flight.
+      // Recheck identity after the read before publishing data to the UI.
+      const { data: latestAuthData, error: latestAuthError } = await supabase.auth.getUser();
+      if (latestAuthError) throw latestAuthError;
+      if (!active || generation !== refreshGeneration ||
+          !latestAuthData.user || latestAuthData.user.id !== recipientId) return;
+      onNotifications(notifications);
     } catch (error) {
       if (active) console.warn('[FaceHUB] Could not refresh notifications:', error.message || error);
     }
