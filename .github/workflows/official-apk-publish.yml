@@ -6,6 +6,8 @@ on:
     workflows: ["FaceHUB Android APK"]
     types: [completed]
     branches: [main]
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       source_run_id:
@@ -34,13 +36,13 @@ permissions:
   actions: read
 
 concurrency:
-  group: facehub-official-publish-${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.source_run_id || github.run_id }}
+  group: facehub-official-publish-${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
   cancel-in-progress: false
 
 jobs:
   validate:
     # Validation is allowed on main and the trusted repair branch, with read-only token access.
-    if: (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || (inputs.validation_only == true && github.ref == 'refs/heads/fix/production-apk-package-parser-compat'))) 
+    if: (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || (inputs.validation_only == true && github.ref == 'refs/heads/fix/production-apk-package-parser-compat'))) 
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -57,21 +59,24 @@ jobs:
           echo "::error::Publishing was not confirmed. Enable the confirmation checkbox and dispatch again."
           exit 1
 
-      - name: Check out FaceHUB validation scripts
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event_name == "workflow_run" && github.event.workflow_run.head_sha || github.sha }}
-
       - name: Validate source build run and successful APK build job
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.source_run_id }}
+          SOURCE_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.source_run_id || '' }}
           EXPECTED_VERSION: ${{ inputs.version }}
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::Source run ID must be numeric."; exit 1; }
+          if [[ -z "$SOURCE_RUN_ID" && "${{ github.event_name }}" == "push" ]]; then
+            echo "Waiting for the FaceHUB Android APK workflow for exact commit $GITHUB_SHA..."
+            for attempt in $(seq 1 45); do
+              RUN_ID="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/android-debug.yml/runs?branch=main&head_sha=$GITHUB_SHA&event=push&per_page=100" | jq -r --arg sha "$GITHUB_SHA" '[.workflow_runs[] | select(.head_sha == $sha and .status == "completed" and .conclusion == "success")] | sort_by(.run_number) | last | .id // empty')"
+              if [[ -n "$RUN_ID" ]]; then SOURCE_RUN_ID="$RUN_ID"; break; fi
+              sleep 20
+            done
+          fi
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::No successful FaceHUB Android APK run was found for this exact commit."; exit 1; }
           RUN="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")"
           SHA="$(jq -r '.head_sha' <<<"$RUN")"
           if [[ -z "$EXPECTED_VERSION" ]]; then
@@ -121,11 +126,16 @@ jobs:
           echo "version=$EXPECTED_VERSION" >> "$GITHUB_OUTPUT"
           echo "Validated source run $SOURCE_RUN_ID, main@$SHA, package v$SOURCE_PACKAGE_VERSION, build job success."
 
+      - name: Check out exact validated FaceHUB source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+
       - name: Verify signed release artifact exists in source run
         id: artifact
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.source_run_id }}
+          SOURCE_RUN_ID: ${{ steps.source.outputs.run_id }}
           EXPECTED_ARTIFACT: FaceHUB-v${{ steps.source.outputs.version }}-release
         shell: bash
         run: |
@@ -280,7 +290,7 @@ jobs:
 
   publish:
     needs: validate
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.validation_only != true && inputs.confirm_publish == true))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_run' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.validation_only != true && inputs.confirm_publish == true))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
