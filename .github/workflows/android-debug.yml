@@ -613,7 +613,7 @@ jobs:
             --ks-key-alias "$FACEHUB_KEY_ALIAS" \
             --ks-pass env:FACEHUB_KEYSTORE_PASSWORD \
             --key-pass env:FACEHUB_KEY_PASSWORD \
-            --min-sdk-version 24 \
+            --min-sdk-version 21 \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --out "$APK" \
