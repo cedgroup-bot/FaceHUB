@@ -273,7 +273,11 @@ async function switchCallCamera() {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error('Camera switching is not supported on this device.');
   }
-  const currentTrack = localStream.getVideoTracks()[0];
+  const callAtStart = active;
+  const callIdAtStart = active.id;
+  const peerAtStart = active.pc;
+  const streamAtStart = localStream;
+  const currentTrack = streamAtStart.getVideoTracks()[0];
   if (!currentTrack) throw new Error('The current camera is not available.');
   cameraSwitchInProgress = true;
   const wasEnabled = currentTrack.enabled;
@@ -285,6 +289,9 @@ async function switchCallCamera() {
       audio: false,
       video: { facingMode: { ideal: nextFacing } }
     });
+    if (active !== callAtStart || active?.id !== callIdAtStart || active?.pc !== peerAtStart || localStream !== streamAtStart) {
+      throw new Error('The call ended or changed while switching cameras.');
+    }
     const nextTrack = nextStream.getVideoTracks()[0];
     if (!nextTrack) throw new Error('The selected camera did not provide a video track.');
     const actualFacing = nextTrack.getSettings?.().facingMode;
@@ -292,13 +299,17 @@ async function switchCallCamera() {
       throw new Error('Android did not switch to the other camera. Check that both cameras are available.');
     }
     nextTrack.enabled = wasEnabled;
-    const sender = active.pc.getSenders().find(item => item.track?.kind === 'video');
+    const sender = peerAtStart.getSenders().find(item => item.track?.kind === 'video');
     if (!sender) throw new Error('The video call has no active camera sender.');
     await sender.replaceTrack(nextTrack);
-    localStream.removeTrack(currentTrack);
-    localStream.addTrack(nextTrack);
+    if (active !== callAtStart || active?.id !== callIdAtStart || active?.pc !== peerAtStart || localStream !== streamAtStart) {
+      try { await sender.replaceTrack(currentTrack); } catch {}
+      throw new Error('The call ended or changed while switching cameras.');
+    }
+    streamAtStart.removeTrack(currentTrack);
+    streamAtStart.addTrack(nextTrack);
     currentTrack.stop();
-    byId('fh-call-local').srcObject = localStream;
+    byId('fh-call-local').srcObject = streamAtStart;
     active.cameraFacingMode = actualFacing || nextFacing;
     const control = byId('fh-call-switch-camera');
     if (control) {
@@ -451,9 +462,10 @@ export async function startCall(conversationId, calleeId, type = 'audio') {
   }).select().single();
   if (callError) throw callError;
   active = { id: call.id, userId: user.id, role: 'caller', type };
-  active.peerName = await resolveUserDisplayName(calleeId, conversationId);
-  await startCallTone('outgoing');
   try {
+    active.peerName = await resolveUserDisplayName(calleeId, conversationId);
+    if (active?.id !== call.id) throw new Error('The call ended during setup.');
+    await startCallTone('outgoing');
     showCall('Calling…');
     await attachSignalListener();
     const pc = await createPeerConnection();
@@ -479,8 +491,9 @@ export async function answerCall(callId, type) {
   if (updateError) throw updateError;
   if (!accepted) throw new Error('This call was already answered, cancelled, or expired.');
   active = { id: call.id, userId: user.id, role: 'callee', type: call.call_type };
-  active.peerName = await resolveUserDisplayName(call.caller_id, call.conversation_id);
   try {
+    active.peerName = await resolveUserDisplayName(call.caller_id, call.conversation_id);
+    if (active?.id !== call.id) throw new Error('The call ended during setup.');
     showCall('Joining…');
     await createPeerConnection();
     await attachSignalListener();
