@@ -47,7 +47,7 @@ test('async signaling callbacks stay bound to the call and peer that received th
 
 test('call teardown releases only its own resources before awaiting channel removal', () => {
   const start = source.indexOf('async function cleanup(expectedCall = active)');
-  const end = source.indexOf('\\nexport async function startCall', start);
+  const end = source.indexOf('\nexport async function startCall', start);
   const fn = source.slice(start, end);
   assert.ok(start >= 0 && end > start, 'identity-scoped cleanup must be present');
   assert.match(fn, /if \(!expectedCall \|\| active !== expectedCall\) return/);
@@ -63,8 +63,20 @@ test('call teardown releases only its own resources before awaiting channel remo
 
 test('finishCall passes its captured call identity into teardown', () => {
   const start = source.indexOf('export async function finishCall');
-  const end = source.indexOf('\\nfunction requestIncomingCallAnswer', start);
+  const end = source.indexOf('\nfunction requestIncomingCallAnswer', start);
   const fn = source.slice(start, end);
   assert.match(fn, /const call = active/);
   assert.match(fn, /await cleanup\(call\)/);
+});
+
+test('call signaling subscription and history replay cannot outlive their owning call', () => {
+  const start = source.indexOf('async function attachSignalListener()');
+  const end = source.indexOf('\nasync function refreshTurnCredentials', start);
+  const fn = source.slice(start, end);
+  assert.ok(start >= 0 && end > start, 'call signaling attachment must be present');
+  assert.match(fn, /const call = active/);
+  assert.match(fn, /if \(active !== call\) throw new Error/);
+  assert.match(fn, /handleSignal\(signal, call\.id\)/);
+  assert.match(fn, /if \(active !== call \|\| signalChannel !== channel\) return/);
+  assert.match(fn, /\.eq\('call_id', call\.id\)/);
 });
