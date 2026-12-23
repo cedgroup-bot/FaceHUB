@@ -115,25 +115,25 @@ test('caller and callee reserve the single call slot before their first await', 
     ['answerCall', 'export async function finishCall']
   ]) {
     const start = source.indexOf(`export async function ${name}`);
-    const end = source.indexOf(`\\n${next}`, start);
+    const end = source.indexOf(`\n${next}`, start);
     const fn = source.slice(start, end);
     assert.ok(start >= 0 && end > start, `${name} must be present`);
-    assert.match(fn, /^export async function \\w+\\([^]*?\\) \\{\\n  const reservation = claimCallSetup\\(\\);/);
+    assert.match(fn, /^export async function \w+\([^]*?\) \{\n  const reservation = claimCallSetup\(\);/);
     assert.ok(fn.indexOf('claimCallSetup()') < fn.indexOf('await '), `${name} must claim before yielding`);
-    assert.match(fn, /finally \\{\\n    releaseCallSetup\\(reservation\\);/);
+    assert.match(fn, /finally \{\n    releaseCallSetup\(reservation\);/);
   }
 });
 
 test('incoming calls treat an in-progress outgoing or answer setup as busy', () => {
   const start = source.indexOf('async function handleIncomingCall(');
-  const end = source.indexOf('\\n  const caller = await resolveUserDisplayName', start);
+  const end = source.indexOf('\n  const caller = await resolveUserDisplayName', start);
   const fn = source.slice(start, end);
   assert.match(fn, /if \(active \|\| callSetupReservation \|\| cancelIncomingCallPrompt\)/);
 });
 
 test('a callee acceptance is rolled back if setup fails before active ownership is installed', () => {
   const start = source.indexOf('export async function answerCall');
-  const end = source.indexOf('\\nexport async function finishCall', start);
+  const end = source.indexOf('\nexport async function finishCall', start);
   const fn = source.slice(start, end);
   assert.match(fn, /acceptedCall = true/);
   assert.match(fn, /else if \(acceptedCall\)/);
