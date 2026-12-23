@@ -2,6 +2,7 @@ import { addRemoteTracks, watchRemoteVideoUnmute } from './remote-media.mjs';
 import { supabase } from './backend.js';
 
 let active = null;
+let callSetupReservation = null;
 let signalChannel = null;
 let incomingChannel = null;
 let incomingCallWatcherGeneration = 0;
@@ -522,21 +523,32 @@ async function cleanup(expectedCall = active) {
     catch (error) { console.warn('[FaceHUB] Could not close call signaling channel:', error?.message || error); }
   }
 }
+function claimCallSetup() {
+  if (active || callSetupReservation) throw new Error('A call is already active or being prepared.');
+  const reservation = {};
+  callSetupReservation = reservation;
+  return reservation;
+}
+function releaseCallSetup(reservation) {
+  if (callSetupReservation === reservation) callSetupReservation = null;
+}
 export async function startCall(conversationId, calleeId, type = 'audio') {
-  if (active) throw new Error('A call is already active.');
-  if (!conversationId || !calleeId) throw new Error('Choose a valid one-to-one conversation first.');
-  if (!['audio', 'video'].includes(type)) throw new Error('Choose a voice or video call.');
-  if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) throw new Error('This device does not support WebRTC calling.');
-  const { data: { user }, error } = await supabase.auth.getUser();
-  if (error) throw error;
-  if (!user) throw new Error('Sign in before calling.');
-  const { data: call, error: callError } = await supabase.from('call_sessions').insert({
-    conversation_id: conversationId, caller_id: user.id, callee_id: calleeId, call_type: type
-  }).select().single();
-  if (callError) throw callError;
-  const callState = { id: call.id, userId: user.id, role: 'caller', type };
-  active = callState;
+  const reservation = claimCallSetup();
+  let callState = null;
   try {
+    if (!conversationId || !calleeId) throw new Error('Choose a valid one-to-one conversation first.');
+    if (!['audio', 'video'].includes(type)) throw new Error('Choose a voice or video call.');
+    if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) throw new Error('This device does not support WebRTC calling.');
+    const { data: { user }, error } = await supabase.auth.getUser();
+    if (error) throw error;
+    if (!user) throw new Error('Sign in before calling.');
+    const { data: call, error: callError } = await supabase.from('call_sessions').insert({
+      conversation_id: conversationId, caller_id: user.id, callee_id: calleeId, call_type: type
+    }).select().single();
+    if (callError) throw callError;
+    callState = { id: call.id, userId: user.id, role: 'caller', type };
+    active = callState;
+    releaseCallSetup(reservation);
     callState.peerName = await resolveUserDisplayName(calleeId, conversationId);
     if (active !== callState) throw new Error('The call ended during setup.');
     await startCallTone('outgoing');
@@ -552,35 +564,41 @@ export async function startCall(conversationId, calleeId, type = 'audio') {
     if (active !== callState || callState.pc !== pc) throw new Error('The call ended during setup.');
     await publish('offer', offer, callState.id);
   } catch (error) {
-    if (active === callState) {
+    if (callState && active === callState) {
       await finishCall('failed').catch(cleanupError => console.error('[FaceHUB] Failed call cleanup:', cleanupError));
     }
     throw error;
+  } finally {
+    releaseCallSetup(reservation);
   }
 }
 export async function answerCall(callId, type) {
-  if (active) throw new Error('A call is already active.');
-  const { data: { user }, error } = await supabase.auth.getUser();
-  if (error) throw error;
-  if (!user) throw new Error('Sign in before answering.');
-  const { data: call, error: callError } = await supabase.from('call_sessions').select('*').eq('id', callId).eq('callee_id', user.id).eq('status','ringing').single();
-  if (callError) throw callError;
-  // A user can switch accounts while the call-session read is pending.
-  // Reconfirm the auth identity before accepting the call for the old account.
-  const { data: latestAuthData, error: latestAuthError } = await supabase.auth.getUser();
-  if (latestAuthError) throw latestAuthError;
-  if (latestAuthData.user?.id !== user.id) {
-    throw new Error('Your account changed. Reopen the call from the correct account.');
-  }
-  const { data: accepted, error: updateError } = await supabase.from('call_sessions')
-    .update({ status: 'accepted', answered_at: new Date().toISOString() })
-    .eq('id', callId).eq('callee_id', user.id).eq('status', 'ringing')
-    .select('id').maybeSingle();
-  if (updateError) throw updateError;
-  if (!accepted) throw new Error('This call was already answered, cancelled, or expired.');
-  const callState = { id: call.id, userId: user.id, role: 'callee', type: call.call_type };
-  active = callState;
+  const reservation = claimCallSetup();
+  let callState = null;
+  let acceptedCall = false;
   try {
+    const { data: { user }, error } = await supabase.auth.getUser();
+    if (error) throw error;
+    if (!user) throw new Error('Sign in before answering.');
+    const { data: call, error: callError } = await supabase.from('call_sessions').select('*').eq('id', callId).eq('callee_id', user.id).eq('status','ringing').single();
+    if (callError) throw callError;
+    // A user can switch accounts while the call-session read is pending.
+    // Reconfirm the auth identity before accepting the call for the old account.
+    const { data: latestAuthData, error: latestAuthError } = await supabase.auth.getUser();
+    if (latestAuthError) throw latestAuthError;
+    if (latestAuthData.user?.id !== user.id) {
+      throw new Error('Your account changed. Reopen the call from the correct account.');
+    }
+    const { data: accepted, error: updateError } = await supabase.from('call_sessions')
+      .update({ status: 'accepted', answered_at: new Date().toISOString() })
+      .eq('id', callId).eq('callee_id', user.id).eq('status', 'ringing')
+      .select('id').maybeSingle();
+    if (updateError) throw updateError;
+    if (!accepted) throw new Error('This call was already answered, cancelled, or expired.');
+    acceptedCall = true;
+    callState = { id: call.id, userId: user.id, role: 'callee', type: call.call_type };
+    active = callState;
+    releaseCallSetup(reservation);
     callState.peerName = await resolveUserDisplayName(call.caller_id, call.conversation_id);
     if (active !== callState) throw new Error('The call ended during setup.');
     showCall('Joining…');
@@ -589,10 +607,15 @@ export async function answerCall(callId, type) {
     await attachSignalListener();
     if (active !== callState) throw new Error('The call ended during setup.');
   } catch (error) {
-    if (active === callState) {
+    if (callState && active === callState) {
       await finishCall('failed').catch(cleanupError => console.error('[FaceHUB] Call cleanup failed:', cleanupError));
+    } else if (acceptedCall) {
+      await supabase.from('call_sessions').update({ status: 'failed', ended_at: new Date().toISOString() })
+        .eq('id', callId).eq('status', 'accepted').catch(cleanupError => console.error('[FaceHUB] Accepted call rollback failed:', cleanupError));
     }
     throw error;
+  } finally {
+    releaseCallSetup(reservation);
   }
 }
 export async function finishCall(status = 'ended') {
@@ -708,7 +731,7 @@ async function handleIncomingCall(call, uid, watcherGeneration = incomingCallWat
 
   // Only one incoming prompt can own the ringtone/cancellation handle. A
   // second caller is declined as busy instead of orphaning the first prompt.
-  if (active || cancelIncomingCallPrompt) {
+  if (active || callSetupReservation || cancelIncomingCallPrompt) {
     try {
       const declined = await declineIncomingCall(call, uid, watcherGeneration);
       if (!declined && watcherGeneration === incomingCallWatcherGeneration) {
