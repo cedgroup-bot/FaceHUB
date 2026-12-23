@@ -80,3 +80,22 @@ test('call signaling subscription and history replay cannot outlive their owning
   assert.match(fn, /if \(active !== call \|\| signalChannel !== channel\) return/);
   assert.match(fn, /\.eq\('call_id', call\.id\)/);
 });
+
+test('call tone startup cannot leave an interval alive after teardown', () => {
+  const start = source.indexOf('async function startCallTone(mode)');
+  const end = source.indexOf('\nconst stunIceServers', start);
+  const fn = source.slice(start, end);
+  assert.match(fn, /const context = ringtoneContext;\s*await context\.resume\(\);/);
+  assert.match(fn, /if \(ringtoneContext !== context \|\| context\.state === 'closed'\) return false/);
+});
+
+test('TURN credential refresh cannot mutate a replacement call peer', () => {
+  const start = source.indexOf('async function refreshTurnCredentials()');
+  const end = source.indexOf('\nfunction scheduleTurnRefresh', start);
+  const fn = source.slice(start, end);
+  assert.match(fn, /const call = active/);
+  assert.match(fn, /const peer = call\?\.pc/);
+  assert.match(fn, /const isCurrent = \(\) => active === call && call\.pc === peer/);
+  assert.match(fn, /if \(!isCurrent\(\)\) return/);
+  assert.match(fn, /await publish\('offer', offer, call\.id\)/);
+});
