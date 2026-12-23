@@ -42,7 +42,7 @@ test('async signaling callbacks stay bound to the call and peer that received th
   assert.match(fn, /const peer = call\.pc/);
   assert.match(fn, /if \(!isCurrent\(\) \|\| call\.pc !== peer\) return;/);
   assert.match(fn, /await publish\('answer', answer, expectedCallId\)/);
-  assert.match(fn, /if \(!isCurrent\(\)\) return;\s*notify\('Call ended\.'\); await cleanup\(\)/);
+  assert.match(fn, /if \(!isCurrent\(\)\) return;\s*notify\\('Call ended\\.'\\); await cleanup\\(call\\)/);
 });
 
 test('call teardown releases only its own resources before awaiting channel removal', () => {
