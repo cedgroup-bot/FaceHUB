@@ -36,3 +36,30 @@ test('busy incoming-call decline can retry after signaling or database failure',
   assert.match(handler, /\.select\('id'\)\.maybeSingle\(\)/);
   assert.match(handler, /if \(error \|\| !declined\) \{\s*handledIncomingCalls\.delete\(call\.id\)/);
 });
+
+test('only one incoming prompt can own the prompt cancellation handle', () => {
+  const start = source.indexOf('async function handleIncomingCall');
+  const end = source.indexOf('\nexport function watchIncomingCalls', start);
+  const handler = source.slice(start, end);
+  assert.match(handler, /if \(active \|\| cancelIncomingCallPrompt\)/);
+  assert.match(handler, /await declineIncomingCall\(call, uid, watcherGeneration\)/);
+  assert.match(source, /if \(cancelIncomingCallPrompt === cancelPrompt\) cancelIncomingCallPrompt = null/);
+});
+
+test('busy and missed-call updates recheck account identity after signal delivery', () => {
+  const start = source.indexOf('async function declineIncomingCall');
+  const end = source.indexOf('\nasync function handleIncomingCall', start);
+  const helper = source.slice(start, end);
+  assert.match(helper, /await supabase\.from\('call_signals'\)\.insert/);
+  assert.match(helper, /watcherGeneration !== incomingCallWatcherGeneration/);
+  assert.match(helper, /window\.FaceHUB\?\.runtime\?\.session\?\.user\?\.id !== uid/);
+  assert.ok(helper.indexOf('await supabase.from(\'call_signals\').insert') < helper.indexOf('watcherGeneration !== incomingCallWatcherGeneration'));
+  assert.ok(helper.indexOf('watcherGeneration !== incomingCallWatcherGeneration') < helper.indexOf("supabase.from('call_sessions').update"));
+});
+
+test('incoming call answer is checked against the watcher account before acceptance', () => {
+  const start = source.indexOf('async function handleIncomingCall');
+  const end = source.indexOf('\nexport function watchIncomingCalls', start);
+  const handler = source.slice(start, end);
+  assert.match(handler, /if \(watcherGeneration !== incomingCallWatcherGeneration \|\|\s*window\.FaceHUB\?\.runtime\?\.session\?\.user\?\.id !== uid\) return;\s*await answerCall/);
+});
