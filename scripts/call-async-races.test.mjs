@@ -24,7 +24,7 @@ test('caller setup failures cannot tear down a replacement call', () => {
   assert.match(fn, /callState\.peerName = await resolveUserDisplayName/);
   assert.match(fn, /if \(active !== callState\) throw new Error/);
   assert.match(fn, /await publish\('offer', offer, callState\.id\)/);
-  assert.match(fn, /if \(active === callState\) \{\s*await finishCall\('failed'\)/);
+  assert.match(fn, /if \(callState && active === callState\) \{\s*await finishCall\('failed'\)/);
 });
 
 test('callee setup failures cannot tear down a replacement call', () => {
@@ -34,7 +34,7 @@ test('callee setup failures cannot tear down a replacement call', () => {
   assert.match(fn, /callState = \{ id: call\.id/);
   assert.match(fn, /callState\.peerName = await resolveUserDisplayName/);
   assert.match(fn, /if \(active !== callState\) throw new Error/);
-  assert.match(fn, /if \(active === callState\) \{\s*await finishCall\('failed'\)/);
+  assert.match(fn, /if \(callState && active === callState\) \{\s*await finishCall\('failed'\)/);
 });
 
 test('async signaling callbacks stay bound to the call and peer that received the signal', () => {
