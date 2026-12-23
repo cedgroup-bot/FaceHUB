@@ -14,8 +14,13 @@ on:
         type: string
         required: true
         default: ""
+      validation_only:
+        description: Run all APK and Android 8 update validation without publishing or changing any release
+        type: boolean
+        required: true
+        default: true
       confirm_publish:
-        description: I confirm this will create the public GitHub release and publish the APK
+        description: I confirm this will create the public GitHub release and publish the APK (ignored in validation-only mode)
         type: boolean
         required: true
         default: false
@@ -39,7 +44,7 @@ jobs:
       url: https://github.com/${{ github.repository }}/releases/tag/v${{ inputs.version }}
     steps:
       - name: Require explicit publish confirmation
-        if: inputs.confirm_publish != true
+        if: inputs.validation_only != true && inputs.confirm_publish != true
         run: |
           echo "::error::Publishing was not confirmed. Enable the confirmation checkbox and dispatch again."
           exit 1
@@ -240,7 +245,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Report validation-only result (no release was published)
+        if: inputs.validation_only == true
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          echo "VALIDATION ONLY: FaceHUB v${VERSION} passed production APK and Android 8 in-place update gates."
+          echo "No GitHub Release was created, replaced, or modified."
+
       - name: Refuse to overwrite an existing release
+        if: inputs.validation_only != true
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
@@ -252,6 +266,7 @@ jobs:
           fi
 
       - name: Publish official GitHub release
+        if: inputs.validation_only != true
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
@@ -267,6 +282,7 @@ jobs:
             --notes "Official signed FaceHUB Android APK. Package: com.facehub.app. Production signing certificate and APK identity were verified by the FaceHUB Official APK Publish workflow. SHA-256 checksum is attached."
 
       - name: Notify FaceHUB users about the published update
+        if: inputs.validation_only != true
         continue-on-error: true
         env:
           SUPABASE_URL: ${{ secrets.FACEHUB_SUPABASE_URL }}
@@ -284,6 +300,7 @@ jobs:
           curl --fail-with-body --silent --show-error --max-time 45 -X POST "${SUPABASE_URL%/}/functions/v1/send-app-update-notification" -H "Authorization: Bearer ${OIDC_TOKEN}" -H "Content-Type: application/json" --data "$PAYLOAD"
 
       - name: Report release URL
+        if: inputs.validation_only != true
         env:
           VERSION: ${{ inputs.version }}
         run: echo "Official release published at https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
