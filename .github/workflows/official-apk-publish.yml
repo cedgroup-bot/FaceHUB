@@ -162,7 +162,10 @@ jobs:
           fi
 
           BT="$ANDROID_HOME/build-tools/36.0.0"
-          "$BT/apksigner" verify --verbose "$APK"
+          SIGNATURE_REPORT="$("$BT/apksigner" verify --verbose --print-certs "$APK")"
+          printf '%s\\n' "$SIGNATURE_REPORT"
+          grep -Fq "Verified using v1 scheme (JAR signing): true" <<<"$SIGNATURE_REPORT"
+          grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" <<<"$SIGNATURE_REPORT"
           BADGING="$("$BT/aapt" dump badging "$APK")"
           grep -q "package: name='com.facehub.app'" <<<"$BADGING"
           grep -q "versionName='$EXPECTED_VERSION'" <<<"$BADGING"
