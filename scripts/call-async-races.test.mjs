@@ -34,7 +34,7 @@ test('callee setup failures after accepting a session run full call teardown', (
 
 test('async signaling callbacks stay bound to the call and peer that received the signal', () => {
   const start = source.indexOf('async function handleSignal(signal, expectedCallId = active?.id)');
-  const end = source.indexOf('\\nasync function attachSignalListener()', start);
+  const end = source.indexOf('\nasync function attachSignalListener()', start);
   const fn = source.slice(start, end);
   assert.ok(start >= 0 && end > start, 'call signal handler must be present');
   assert.match(fn, /const call = active/);
@@ -42,5 +42,5 @@ test('async signaling callbacks stay bound to the call and peer that received th
   assert.match(fn, /const peer = call\.pc/);
   assert.match(fn, /if \(!isCurrent\(\) \|\| call\.pc !== peer\) return;/);
   assert.match(fn, /await publish\('answer', answer, expectedCallId\)/);
-  assert.match(fn, /if \(!isCurrent\(\)\) return;\\s*notify\('Call ended\\.'\); await cleanup\(\)/);
+  assert.match(fn, /if \(!isCurrent\(\)\) return;\s*notify\('Call ended\.'\); await cleanup\(\)/);
 });
