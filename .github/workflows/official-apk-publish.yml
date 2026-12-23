@@ -281,7 +281,7 @@ jobs:
       id-token: write
     environment:
       name: facehub-production
-      url: https://github.com/${{ github.repository }}/releases/tag/v${{ steps.source.outputs.version }}
+      url: https://github.com/${{ github.repository }}/releases/tag/v${{ needs.validate.outputs.version }}
     steps:
       - name: Download validated release payload
         uses: actions/download-artifact@v4
@@ -292,7 +292,7 @@ jobs:
       - name: Verify validated payload before publishing
         shell: bash
         env:
-          VERSION: ${{ steps.source.outputs.version }}
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
           set -euo pipefail
           APK="release-payload/FaceHUB-v$VERSION-release.apk"
@@ -306,7 +306,7 @@ jobs:
       - name: Refuse to overwrite an existing release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.source.outputs.version }}
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
           set -euo pipefail
           if gh release view "v$VERSION" >/dev/null 2>&1; then
@@ -317,7 +317,7 @@ jobs:
       - name: Publish official GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.source.outputs.version }}
+          VERSION: ${{ needs.validate.outputs.version }}
           SOURCE_SHA: ${{ needs.validate.outputs.source_sha }}
         shell: bash
         run: |
@@ -333,7 +333,7 @@ jobs:
         continue-on-error: true
         env:
           SUPABASE_URL: ${{ secrets.FACEHUB_SUPABASE_URL }}
-          VERSION: ${{ steps.source.outputs.version }}
+          VERSION: ${{ needs.validate.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
@@ -348,5 +348,5 @@ jobs:
 
       - name: Report release URL
         env:
-          VERSION: ${{ steps.source.outputs.version }}
+          VERSION: ${{ needs.validate.outputs.version }}
         run: echo "Official release published at https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
