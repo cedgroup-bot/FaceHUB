@@ -1,11 +1,7 @@
 name: FaceHUB Official APK Publish
-run-name: "FaceHUB official publish · source run ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.source_run_id }}"
+run-name: "FaceHUB official publish · ${{ github.event_name == 'push' && github.sha || inputs.source_run_id }}"
 
 on:
-  workflow_run:
-    workflows: ["FaceHUB Android APK"]
-    types: [completed]
-    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
@@ -36,13 +32,13 @@ permissions:
   actions: read
 
 concurrency:
-  group: facehub-official-publish-${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+  group: facehub-official-publish-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
   validate:
     # Validation is allowed on main and the trusted repair branch, with read-only token access.
-    if: (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || (inputs.validation_only == true && github.ref == 'refs/heads/fix/production-apk-package-parser-compat'))) 
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || (inputs.validation_only == true && github.ref == 'refs/heads/fix/production-apk-package-parser-compat'))) 
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -63,7 +59,7 @@ jobs:
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.source_run_id || '' }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id || '' }}
           EXPECTED_VERSION: ${{ inputs.version }}
         shell: bash
         run: |
@@ -290,7 +286,7 @@ jobs:
 
   publish:
     needs: validate
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_run' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.validation_only != true && inputs.confirm_publish == true))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.validation_only != true && inputs.confirm_publish == true))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
