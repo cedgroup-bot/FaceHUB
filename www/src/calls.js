@@ -48,8 +48,9 @@ async function startCallTone(mode) {
   if (!AudioContextClass) return false;
   try {
     ringtoneContext = new AudioContextClass();
-    await ringtoneContext.resume();
     const context = ringtoneContext;
+    await context.resume();
+    if (ringtoneContext !== context || context.state === 'closed') return false;
     const frequencies = mode === 'incoming' ? [440, 480] : [440, 480];
     const burstMs = mode === 'incoming' ? 1800 : 2000;
     const pauseMs = mode === 'incoming' ? 1400 : 4000;
@@ -293,22 +294,31 @@ async function attachSignalListener() {
   }
 }
 async function refreshTurnCredentials() {
-  if (!active?.pc) return;
+  const call = active;
+  const peer = call?.pc;
+  if (!call || !peer) return;
+  const isCurrent = () => active === call && call.pc === peer;
   try {
     const config = await loadRtcConfiguration();
+    if (!isCurrent()) return;
     if (!config.expiresAt || !config.iceServers.some(server => server.username && server.credential)) {
       throw new Error('TURN credentials could not be renewed.');
     }
-    active.pc.setConfiguration({ ...active.pc.getConfiguration(), iceServers: config.iceServers });
-    if (active.pc.signalingState === 'stable') {
-      const offer = await active.pc.createOffer({ iceRestart: true });
-      await active.pc.setLocalDescription(offer);
-      await publish('offer', offer);
+    peer.setConfiguration({ ...peer.getConfiguration(), iceServers: config.iceServers });
+    if (peer.signalingState === 'stable') {
+      const offer = await peer.createOffer({ iceRestart: true });
+      if (!isCurrent()) return;
+      await peer.setLocalDescription(offer);
+      if (!isCurrent()) return;
+      await publish('offer', offer, call.id);
     }
-    scheduleTurnRefresh(config.expiresAt);
+    if (isCurrent()) scheduleTurnRefresh(config.expiresAt);
   } catch (error) {
+    if (!isCurrent()) return;
     console.error('[FaceHUB] TURN credential refresh failed:', error);
-    if (active) turnRefreshTimer = setTimeout(() => refreshTurnCredentials(), 15000);
+    turnRefreshTimer = setTimeout(() => {
+      if (isCurrent()) refreshTurnCredentials();
+    }, 15000);
   }
 }
 function scheduleTurnRefresh(expiresAt) {
