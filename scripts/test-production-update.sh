@@ -111,7 +111,7 @@ wait_for_package "$EXPECTED_BASELINE_VERSION" || fail "Baseline FaceHUB did not 
 sleep 3
 "$ADB" shell pidof "$PACKAGE" >/dev/null 2>&1 || fail "Baseline FaceHUB launcher did not leave a running app process."
 BASELINE_FIRST_INSTALL="$(first_install_time)"
-[ -n "$BASELINE_FIRST_INSTALL" ] || fail "Could not capture baseline firstInstallTime; data-preservation check would be inconclusive."
+[ -n "$BASELINE_FIRST_INSTALL" ] || fail "Could not capture baseline firstInstallTime; same-install identity check would be inconclusive."
 echo "Baseline installed; firstInstallTime=$BASELINE_FIRST_INSTALL" | tee -a "$RESULTS"
 
 # This exercises Android 8's real package manager against the production
@@ -122,7 +122,7 @@ echo "Baseline installed; firstInstallTime=$BASELINE_FIRST_INSTALL" | tee -a "$R
 wait_for_package "$EXPECTED_UPDATE_VERSION" || fail "Android 8 did not report the target FaceHUB version after in-place upgrade."
 UPDATED_FIRST_INSTALL="$(first_install_time)"
 [ -n "$UPDATED_FIRST_INSTALL" ] || fail "Could not read firstInstallTime after update."
-[ "$UPDATED_FIRST_INSTALL" = "$BASELINE_FIRST_INSTALL" ] || fail "Android appears to have replaced app data (firstInstallTime changed from $BASELINE_FIRST_INSTALL to $UPDATED_FIRST_INSTALL)."
+[ "$UPDATED_FIRST_INSTALL" = "$BASELINE_FIRST_INSTALL" ] || fail "Android appears to have replaced the installed package (firstInstallTime changed from $BASELINE_FIRST_INSTALL to $UPDATED_FIRST_INSTALL)."
 "$ADB" shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 sleep 5
 wait_for_package "$EXPECTED_UPDATE_VERSION" || fail "Updated FaceHUB did not remain installed after relaunch."
