@@ -534,19 +534,27 @@ export async function startCall(conversationId, calleeId, type = 'audio') {
     conversation_id: conversationId, caller_id: user.id, callee_id: calleeId, call_type: type
   }).select().single();
   if (callError) throw callError;
-  active = { id: call.id, userId: user.id, role: 'caller', type };
+  const callState = { id: call.id, userId: user.id, role: 'caller', type };
+  active = callState;
   try {
-    active.peerName = await resolveUserDisplayName(calleeId, conversationId);
-    if (active?.id !== call.id) throw new Error('The call ended during setup.');
+    callState.peerName = await resolveUserDisplayName(calleeId, conversationId);
+    if (active !== callState) throw new Error('The call ended during setup.');
     await startCallTone('outgoing');
+    if (active !== callState) throw new Error('The call ended during setup.');
     showCall('Calling…');
     await attachSignalListener();
+    if (active !== callState) throw new Error('The call ended during setup.');
     const pc = await createPeerConnection();
+    if (active !== callState || callState.pc !== pc) throw new Error('The call ended during setup.');
     const offer = await pc.createOffer();
+    if (active !== callState || callState.pc !== pc) throw new Error('The call ended during setup.');
     await pc.setLocalDescription(offer);
-    await publish('offer', offer);
+    if (active !== callState || callState.pc !== pc) throw new Error('The call ended during setup.');
+    await publish('offer', offer, callState.id);
   } catch (error) {
-    await finishCall('failed').catch(cleanupError => console.error('[FaceHUB] Failed call cleanup:', cleanupError));
+    if (active === callState) {
+      await finishCall('failed').catch(cleanupError => console.error('[FaceHUB] Failed call cleanup:', cleanupError));
+    }
     throw error;
   }
 }
@@ -563,15 +571,20 @@ export async function answerCall(callId, type) {
     .select('id').maybeSingle();
   if (updateError) throw updateError;
   if (!accepted) throw new Error('This call was already answered, cancelled, or expired.');
-  active = { id: call.id, userId: user.id, role: 'callee', type: call.call_type };
+  const callState = { id: call.id, userId: user.id, role: 'callee', type: call.call_type };
+  active = callState;
   try {
-    active.peerName = await resolveUserDisplayName(call.caller_id, call.conversation_id);
-    if (active?.id !== call.id) throw new Error('The call ended during setup.');
+    callState.peerName = await resolveUserDisplayName(call.caller_id, call.conversation_id);
+    if (active !== callState) throw new Error('The call ended during setup.');
     showCall('Joining…');
-    await createPeerConnection();
+    const pc = await createPeerConnection();
+    if (active !== callState || callState.pc !== pc) throw new Error('The call ended during setup.');
     await attachSignalListener();
+    if (active !== callState) throw new Error('The call ended during setup.');
   } catch (error) {
-    await finishCall('failed').catch(cleanupError => console.error('[FaceHUB] Call cleanup failed:', cleanupError));
+    if (active === callState) {
+      await finishCall('failed').catch(cleanupError => console.error('[FaceHUB] Call cleanup failed:', cleanupError));
+    }
     throw error;
   }
 }
