@@ -149,6 +149,7 @@ test('concurrent terminal events share one call termination promise', () => {
   assert.ok(start >= 0 && end > start, 'finishCall must be present');
   assert.match(fn, /return runCallTerminationOnce\(call, async \(\) => \{/);
   assert.match(fn, /await cleanup\(call\)/);
-  assert.match(fn, /return call\.finishPromise/);
+  // Promise single-flight behavior is exercised by call-termination-runtime.test.mjs.
+  assert.match(fn, /runCallTerminationOnce\(call, async \(\) => \{/);
   assert.match(fn, /publish\('end', \{\}, call\.id\)/);
 });
