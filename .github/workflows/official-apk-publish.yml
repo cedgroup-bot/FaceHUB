@@ -2,6 +2,10 @@ name: FaceHUB Official APK Publish
 run-name: "FaceHUB v${{ inputs.version }} official publish · source run ${{ inputs.source_run_id }}"
 
 on:
+  workflow_run:
+    workflows: ["FaceHUB Android APK"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       source_run_id:
@@ -36,7 +40,7 @@ concurrency:
 jobs:
   validate:
     # Validation is allowed on main and the trusted repair branch, with read-only token access.
-    if: github.ref == 'refs/heads/main' || (inputs.validation_only == true && github.ref == 'refs/heads/fix/production-apk-package-parser-compat')
+    if: (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || (inputs.validation_only == true && github.ref == 'refs/heads/fix/production-apk-package-parser-compat'))) 
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -47,7 +51,7 @@ jobs:
       actions: read
     steps:
       - name: Require explicit publish confirmation
-        if: inputs.validation_only != true && inputs.confirm_publish != true
+        if: github.event_name == 'workflow_dispatch' && inputs.validation_only != true && inputs.confirm_publish != true
         run: |
           echo "::error::Publishing was not confirmed. Enable the confirmation checkbox and dispatch again."
           exit 1
@@ -61,18 +65,20 @@ jobs:
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SOURCE_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.source_run_id }}
           EXPECTED_VERSION: ${{ inputs.version }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::Source run ID must be numeric."; exit 1; }
-          EXPECTED_VERSION="${EXPECTED_VERSION#v}"
-          [[ "$EXPECTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Version must use MAJOR.MINOR.PATCH."; exit 1; }
-
           RUN="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")"
-          BRANCH="$(jq -r '.head_branch' <<<"$RUN")"
           SHA="$(jq -r '.head_sha' <<<"$RUN")"
+          if [[ -z "$EXPECTED_VERSION" ]]; then
+            EXPECTED_VERSION="$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$SHA" | jq -r '.content' | base64 --decode | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(JSON.parse(s).version||''))")"
+          fi
+          EXPECTED_VERSION="${EXPECTED_VERSION#v}"
+          [[ "$EXPECTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Version must use MAJOR.MINOR.PATCH; could not derive it from source package.json."; exit 1; }
+          BRANCH="$(jq -r '.head_branch' <<<"$RUN")"
           WORKFLOW="$(jq -r '.path' <<<"$RUN")"
           WORKFLOW="${WORKFLOW%%@*}"
           EVENT="$(jq -r '.event' <<<"$RUN")"
@@ -82,7 +88,7 @@ jobs:
             echo "::error::Source must be a trusted FaceHUB Android APK workflow run (manual dispatch or push)."
             exit 1
           fi
-          if [[ "${{ inputs.validation_only }}" == "true" ]]; then
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.validation_only }}" == "true" ]]; then
             if [[ "$BRANCH" != "${GITHUB_REF_NAME}" ]]; then
               echo "::error::Validation-only source run must come from the same branch as this publisher validation run (expected ${GITHUB_REF_NAME}, got $BRANCH)."
               exit 1
@@ -251,7 +257,7 @@ jobs:
           retention-days: 14
 
       - name: Upload validated release payload for the isolated publisher job
-        if: inputs.validation_only != true
+        if: github.event_name == 'workflow_run' || inputs.validation_only != true
         uses: actions/upload-artifact@v4
         with:
           name: FaceHUB-validated-release-payload
@@ -262,7 +268,7 @@ jobs:
           retention-days: 2
 
       - name: Report validation-only result (no release was published)
-        if: inputs.validation_only == true
+        if: github.event_name == 'workflow_dispatch' && inputs.validation_only == true
         env:
           VERSION: ${{ steps.source.outputs.version }}
         run: |
@@ -272,7 +278,7 @@ jobs:
 
   publish:
     needs: validate
-    if: inputs.validation_only != true && inputs.confirm_publish == true && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.validation_only != true && inputs.confirm_publish == true))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
