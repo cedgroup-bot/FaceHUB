@@ -37,7 +37,7 @@ concurrency:
 jobs:
   publish:
     # Allow validation-only runs from a repair branch; publishing remains main-only.
-    if: github.ref == 'refs/heads/main' || inputs.validation_only == true
+    if: github.ref == 'refs/heads/main' || (inputs.validation_only == true && github.ref == 'refs/heads/fix/production-apk-package-parser-compat')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
