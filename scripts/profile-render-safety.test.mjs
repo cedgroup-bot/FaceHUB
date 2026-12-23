@@ -36,7 +36,7 @@ test('profile gallery accepts only HTTP(S) media URLs and defers image decoding'
   assert.ok(start >= 0 && end > start, 'profile photo gallery renderer must exist');
   const gallery = html.slice(start, end);
   assert.match(gallery, /!\/~\^https/); // keep the assertion below as the exact contract
-  assert.match(gallery, /!\/~\^https?:\\/\\//i);
+  assert.ok(gallery.includes('if (!/^https?:\\\\/\\\\//i.test(photoUrl))'), 'only HTTP(S) URLs should be rendered');
   assert.match(gallery, /esc\(photoUrl\)/);
   assert.match(gallery, /loading="lazy"/);
   assert.match(gallery, /decoding="async"/);
