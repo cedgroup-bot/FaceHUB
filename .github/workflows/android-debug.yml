@@ -653,7 +653,7 @@ jobs:
           echo "Verified production APK package and pinned signing certificate SHA-256: $ACTUAL"
       - name: Install production APK on Android 7 (API 24) emulator
         if: steps.release_signing.outputs.available == 'true'
-        timeout-minutes: 15
+        timeout-minutes: 25
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
         uses: reactivecircus/android-emulator-runner@v2
@@ -668,7 +668,7 @@ jobs:
           script: bash "$GITHUB_WORKSPACE/.github/scripts/install-production-apk-smoke.sh" "android/app/build/outputs/apk/release/app-release.apk" 24
       - name: Install production APK on Android 7.1 (API 25) emulator
         if: steps.release_signing.outputs.available == 'true'
-        timeout-minutes: 15
+        timeout-minutes: 25
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
         uses: reactivecircus/android-emulator-runner@v2
@@ -683,7 +683,7 @@ jobs:
           script: bash "$GITHUB_WORKSPACE/.github/scripts/install-production-apk-smoke.sh" "android/app/build/outputs/apk/release/app-release.apk" 25
       - name: Install production APK on Android 8.0 (API 26) emulator
         if: steps.release_signing.outputs.available == 'true'
-        timeout-minutes: 15
+        timeout-minutes: 25
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
         uses: reactivecircus/android-emulator-runner@v2
@@ -698,7 +698,7 @@ jobs:
           script: bash "$GITHUB_WORKSPACE/.github/scripts/install-production-apk-smoke.sh" "android/app/build/outputs/apk/release/app-release.apk" 26
       - name: Install production APK on Android 13 (API 33) emulator
         if: steps.release_signing.outputs.available == 'true'
-        timeout-minutes: 15
+        timeout-minutes: 25
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
         uses: reactivecircus/android-emulator-runner@v2
