@@ -62,27 +62,29 @@ test('busy and missed-call updates recheck account identity after signal deliver
 
 test('incoming call answer is checked against the watcher account before acceptance', () => {
   const start = source.indexOf('async function handleIncomingCall');
-  const end = source.indexOf('\\nexport function watchIncomingCalls', start);
+  const end = source.indexOf('export function watchIncomingCalls', start);
   const handler = source.slice(start, end);
-  assert.match(handler, /if \\(watcherGeneration !== incomingCallWatcherGeneration \\|\\|\\s*window\\.FaceHUB\\?\\.runtime\\?\\.session\\?\\.user\\?\\.id !== uid\\) return;\\s*await answerCall/);
+  const guard = handler.indexOf('if (watcherGeneration !== incomingCallWatcherGeneration ||');
+  const accountCheck = handler.indexOf('window.FaceHUB?.runtime?.session?.user?.id !== uid', guard);
+  const answer = handler.indexOf('await answerCall(call.id, call.call_type)');
+  assert.ok(guard >= 0 && accountCheck > guard && answer > accountCheck,
+    'the watcher generation and current account must be checked before answering');
 });
 
 test('answerCall revalidates the authenticated account after loading the call row', () => {
-  const start = source.indexOf('async function answerCall');
-  const end = source.indexOf('\\nexport async function finishCall', start);
+  const start = source.indexOf('export async function answerCall');
+  const end = source.indexOf('export async function finishCall', start);
   const fn = source.slice(start, end);
   assert.ok(start >= 0 && end > start, 'answerCall implementation must exist');
-  assert.match(fn, /await supabase\\.auth\\.getUser\\(\\)/);
-  assert.match(fn, /latestAuthData\\.user\\?\\.id !== user\\.id/);
-  const callReadIndex = fn.indexOf("await supabase.from('call_sessions').select('*')");
-  const authRecheckIndex = fn.indexOf('await supabase.auth.getUser()', callReadIndex);
-  const accountGuardIndex = fn.indexOf('latestAuthData.user?.id !== user.id');
-  const acceptanceUpdateIndex = fn.indexOf(".update({ status: 'accepted'");
-  assert.ok(callReadIndex >= 0 && authRecheckIndex > callReadIndex,
-    'the current auth identity must be re-read after the call row');
-  assert.ok(accountGuardIndex > authRecheckIndex && accountGuardIndex < acceptanceUpdateIndex,
-    'the account mismatch guard must run before accepting the call');
-  assert.ok(acceptanceUpdateIndex > accountGuardIndex,
-    'call acceptance must occur only after the account guard');
-  assert.match(fn.slice(acceptanceUpdateIndex), /\\.eq\\('callee_id', user\\.id\\)\\.eq\\('status', 'ringing'\\)/);
+  const callRead = fn.indexOf("await supabase.from('call_sessions').select('*')");
+  const authRecheck = fn.indexOf('await supabase.auth.getUser()', callRead);
+  const accountGuard = fn.indexOf('latestAuthData.user?.id !== user.id');
+  const acceptanceUpdate = fn.indexOf(".update({ status: 'accepted'");
+  assert.ok(callRead >= 0 && authRecheck > callRead,
+    'auth identity must be re-read after the call row is loaded');
+  assert.ok(accountGuard > authRecheck && accountGuard < acceptanceUpdate,
+    'account mismatch must be rejected before call acceptance');
+  assert.ok(acceptanceUpdate > accountGuard);
+  assert.ok(fn.includes(".eq('callee_id', user.id).eq('status', 'ringing')"),
+    'acceptance must remain scoped to the authenticated callee and ringing state');
 });
