@@ -27,3 +27,12 @@ test('incoming call prompt releases its cancellation handle when settled', () =>
   assert.match(source, /const cancelPrompt = \(\) => finish\('cancelled'\)/);
   assert.match(source, /accept === 'cancelled'/);
 });
+
+test('busy incoming-call decline can retry after signaling or database failure', () => {
+  const start = source.indexOf('function handleIncomingCall');
+  const end = source.indexOf('\nexport function watchIncomingCalls', start);
+  const handler = source.slice(start, end);
+  assert.match(handler, /if \(signalError\) \{\s*handledIncomingCalls\.delete\(call\.id\)/);
+  assert.match(handler, /\.select\('id'\)\.maybeSingle\(\)/);
+  assert.match(handler, /if \(error \|\| !declined\) \{\s*handledIncomingCalls\.delete\(call\.id\)/);
+});
