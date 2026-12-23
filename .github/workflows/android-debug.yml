@@ -586,6 +586,11 @@ jobs:
             "            storePassword System.getenv('FACEHUB_KEYSTORE_PASSWORD')",
             "            keyAlias System.getenv('FACEHUB_KEY_ALIAS')",
             "            keyPassword System.getenv('FACEHUB_KEY_PASSWORD')",
+            '            // Ship both legacy JAR (v1) and modern APK (v2) signatures. This
+            '            // maximizes compatibility with OEM package installers while
+            '            // retaining the v2 integrity protection.',
+            '            v1SigningEnabled true',
+            '            v2SigningEnabled true',
             '        }',
             '    }',
             ''
@@ -639,7 +644,10 @@ jobs:
           APK="android/app/build/outputs/apk/release/app-release.apk"
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           test -s "$APK"
-          "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
+          SIGNATURE_REPORT="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK")"
+          printf '%s\\n' "$SIGNATURE_REPORT"
+          printf '%s\\n' "$SIGNATURE_REPORT" | grep -Fq 'Verified using v1 scheme (JAR signing): true'
+          printf '%s\\n' "$SIGNATURE_REPORT" | grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true'
           ACTUAL="$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
           EXPECTED="$(printf '%s' "$FACEHUB_RELEASE_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
           if ! [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]; then
@@ -653,6 +661,36 @@ jobs:
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "package: name='com.facehub.app'"
           "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "sdkVersion:'24'"
           echo "Verified production APK package and pinned signing certificate SHA-256: $ACTUAL"
+      - name: Install production APK on Android 8.0 (API 26) emulator
+        if: steps.release_signing.outputs.available == 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 26
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            adb install -r android/app/build/outputs/apk/release/app-release.apk
+            adb shell monkey -p com.facehub.app -c android.intent.category.LAUNCHER 1
+            sleep 12
+            adb shell pidof com.facehub.app
+            adb shell pm path com.facehub.app
+      - name: Install production APK on Android 13 (API 33) emulator
+        if: steps.release_signing.outputs.available == 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            adb install -r android/app/build/outputs/apk/release/app-release.apk
+            adb shell monkey -p com.facehub.app -c android.intent.category.LAUNCHER 1
+            sleep 12
+            adb shell pidof com.facehub.app
+            adb shell pm path com.facehub.app
       # In-place update E2E is owned by official-apk-publish.yml.
       # Keeping it here made artifact creation depend on the publication gate itself,
       # so no successful signed source artifact could ever be produced.
