@@ -70,15 +70,7 @@ first_install_time() {
   "$ADB" shell dumpsys package "$PACKAGE" |
     sed -nE 's/.*firstInstallTime=([^[:space:]]+).*/\\1/p' | head -1 | tr -d '\r'
 }
-wait_for_package() {
-  local expected="$1" attempt actual
-  for attempt in $(seq 1 30); do
-    actual="$(installed_version || true)"
-    [ "$actual" = "$expected" ] && return 0
-    sleep 2
-  done
-  return 1
-}
+
 
 BASELINE_CODE="$(version_code "$BASELINE_APK")"
 UPDATE_CODE="$(version_code "$UPDATE_APK")"
@@ -116,6 +108,8 @@ UPDATE_CERT="$(cert_sha "$UPDATE_APK")"
 "$ADB" install "$BASELINE_APK" | tee -a "$RESULTS"
 "$ADB" shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 wait_for_package "$EXPECTED_BASELINE_VERSION" || fail "Baseline FaceHUB did not remain installed after launch."
+sleep 3
+"$ADB" shell pidof "$PACKAGE" >/dev/null 2>&1 || fail "Baseline FaceHUB launcher did not leave a running app process."
 BASELINE_FIRST_INSTALL="$(first_install_time)"
 [ -n "$BASELINE_FIRST_INSTALL" ] || fail "Could not capture baseline firstInstallTime; data-preservation check would be inconclusive."
 echo "Baseline installed; firstInstallTime=$BASELINE_FIRST_INSTALL" | tee -a "$RESULTS"
@@ -132,6 +126,11 @@ UPDATED_FIRST_INSTALL="$(first_install_time)"
 "$ADB" shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 sleep 5
 wait_for_package "$EXPECTED_UPDATE_VERSION" || fail "Updated FaceHUB did not remain installed after relaunch."
+"$ADB" shell pidof "$PACKAGE" >/dev/null 2>&1 || {
+  echo "Diagnostic: recent app process/crash information:" | tee -a "$RESULTS"
+  "$ADB" logcat -d -t 500 | grep -E 'FATAL EXCEPTION|AndroidRuntime|Process: com.facehub.app|com.facehub.app' | tail -80 | tee -a "$RESULTS" || true
+  fail "Updated FaceHUB launcher did not leave a running app process."
+}
 
 {
   echo "PASS: Android 8/API 26 accepted the production-signed in-place upgrade."
