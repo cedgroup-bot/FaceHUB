@@ -2835,7 +2835,9 @@
       const followCountsHost = document.getElementById('profile-follow-counts');
       const loadFollowCounts = window.FaceHUB?.api?.getUserFollowCounts;
       if (followCountsHost && followCountsUserId && typeof loadFollowCounts === 'function') {
-        loadFollowCounts(followCountsUserId).then(counts => {
+        // Defer invocation into the promise chain so both synchronous throws and
+        // rejected async requests stay isolated from profile rendering.
+        Promise.resolve().then(() => loadFollowCounts.call(window.FaceHUB.api, followCountsUserId)).then(counts => {
           if (followCountsGeneration !== window.__fhProfileFollowCountsGeneration ||
               followCountsUserId !== window.FaceHUB?.runtime?.session?.user?.id) return;
           const host = document.getElementById('profile-follow-counts');
