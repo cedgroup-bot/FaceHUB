@@ -179,7 +179,8 @@ jobs:
           BT="$ANDROID_HOME/build-tools/36.0.0"
           SIGNATURE_REPORT="$("$BT/apksigner" verify --verbose --print-certs "$APK")"
           printf '%s\\n' "$SIGNATURE_REPORT"
-          grep -Fq "Verified using v1 scheme (JAR signing): true" <<<"$SIGNATURE_REPORT"
+          # FaceHUB minSdk is 24: APK Signature Scheme v2 is mandatory.
+          # v1 is informational only and must not block supported API 24+ installs.
           grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" <<<"$SIGNATURE_REPORT"
           BADGING="$("$BT/aapt" dump badging "$APK")"
           grep -q "package: name='com.facehub.app'" <<<"$BADGING"
