@@ -4,6 +4,11 @@
 -- Deploy only after the Firebase issuer and Supabase Third-Party Auth settings
 -- have been independently verified.
 
+-- The existing profiles table predates Firebase identity mapping. Add a nullable
+-- UID column without changing profile UUIDs or any existing foreign keys.
+alter table public.profiles
+  add column if not exists firebase_uid text;
+
 create unique index if not exists profiles_firebase_uid_unique
   on public.profiles (firebase_uid)
   where firebase_uid is not null;
