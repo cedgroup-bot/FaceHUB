@@ -79,9 +79,9 @@ export async function signUp({ email, password, displayName }) {
 
 export async function verifySignupOtp({ email, token, displayName }) {
   const normalizedEmail = String(email || '').trim().toLowerCase();
-  const cleanToken = String(token || '').replace(/\\s+/g, '');
+  const cleanToken = String(token || '').replace(/\s+/g, '');
   if (!normalizedEmail) throw new Error('Enter your email address first.');
-  if (!/^\\d{6}$/.test(cleanToken)) throw new Error('Enter the 6-digit verification code.');
+  if (!/^\d{6}$/.test(cleanToken)) throw new Error('Enter the 6-digit verification code.');
   const { data, error } = await supabase.auth.verifyOtp({
     email: normalizedEmail,
     token: cleanToken,
