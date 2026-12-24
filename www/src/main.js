@@ -143,11 +143,7 @@ async function applySession(session, eventGeneration, { skipConfirmation = false
   hasAppliedInitialSession = true;
   lastAppliedSessionId = userId;
   runtime.session = session || null;
-  if (userId) {
-    AdMobBanner.showBanner().catch(error => console.warn('[FaceHUB] AdMob banner unavailable:', error.message || error));
-  } else {
-    AdMobBanner.hideBanner().catch(error => console.warn('[FaceHUB] AdMob banner cleanup failed:', error.message || error));
-  }
+  // The persistent bottom banner is intentionally disabled. Feed native ads remain independent.
   // Start Presence on cold launch as soon as the persisted auth session is applied.
   syncMessengerPresence(userId);
   syncPushRegistration(userId).catch(error => {
@@ -231,7 +227,6 @@ function queueAuthEvent(event, session) {
       // A failed confirmation must not leave the previous account appearing
       // online after an explicit sign-out event.
       syncMessengerPresence(null);
-      AdMobBanner.hideBanner().catch(error => console.warn('[FaceHUB] AdMob banner cleanup failed:', error.message || error));
       lastAppliedSessionId = null;
       hasAppliedInitialSession = true;
       stopWatchingIncomingCalls();
