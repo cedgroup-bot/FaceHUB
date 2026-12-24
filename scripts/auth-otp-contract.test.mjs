@@ -2,16 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const [backend, indexHtml, main] = await Promise.all([
+const [backend, indexHtml, main, confirmationTemplate, recoveryTemplate, supabaseConfig] = await Promise.all([
   readFile(new URL('../www/src/backend.js', import.meta.url), 'utf8'),
   readFile(new URL('../www/index.html', import.meta.url), 'utf8'),
-  readFile(new URL('../www/src/main.js', import.meta.url), 'utf8')
+  readFile(new URL('../www/src/main.js', import.meta.url), 'utf8'),
+  readFile(new URL('../supabase/templates/confirmation.html', import.meta.url), 'utf8'),
+  readFile(new URL('../supabase/templates/recovery.html', import.meta.url), 'utf8'),
+  readFile(new URL('../supabase/config.toml', import.meta.url), 'utf8')
 ]);
 
 test('signup uses Supabase email signup and a six-digit signup OTP only', () => {
   assert.match(backend, /supabase\.auth\.signUp\(/);
   assert.match(backend, /supabase\.auth\.verifyOtp\([\s\S]*?type:\s*'signup'/);
-  assert.match(backend, /supabase\.auth\.resend\(\{\s*type:\s*'signup'/);
+  assert.match(backend, /supabase\.auth\.resend\(\{[\s\S]*?type:\s*'signup'[\s\S]*?emailRedirectTo: AUTH_REDIRECT_URL/);
+  assert.match(confirmationTemplate, /\{\{\s*\.Token\s*\}\}/);
+  assert.doesNotMatch(confirmationTemplate, /\{\{\s*\.ConfirmationURL\s*\}\}/);
+  assert.match(supabaseConfig, /\[auth\.email\.template\.confirmation\]/);
   assert.match(indexHtml, /id="signup-otp-input"[^>]*maxlength="6"[^>]*minlength="6"/);
   assert.match(indexHtml, /id="signup-otp-input"[^>]*inputmode="numeric"/);
   assert.match(indexHtml, /replace\(\/\[\^0-9\]\/g, ''\)\.slice\(0, 6\)/);
@@ -27,6 +33,12 @@ test('password recovery verifies a six-digit recovery OTP before updating passwo
   assert.match(indexHtml, /async function resendPasswordResetCode\(\)/);
   assert.match(backend, /supabase\.auth\.verifyOtp\([\s\S]*?type:\s*'recovery'/);
   assert.match(backend, /supabase\.auth\.updateUser\(\{\s*password:/);
+  assert.match(backend, /verifiedRecoveryUserId/);
+  assert.match(backend, /sessionData\.session\?\.user\?\.id !== verifiedRecoveryUserId/);
+  assert.match(recoveryTemplate, /\{\{\s*\.Token\s*\}\}/);
+  assert.doesNotMatch(recoveryTemplate, /\{\{\s*\.ConfirmationURL\s*\}\}/);
+  assert.match(supabaseConfig, /\[auth\.email\.template\.recovery\]/);
+  assert.match(indexHtml, /verifyButton\.textContent = 'Verifying\.\.\.'/);
   assert.match(indexHtml, /id="recovery-otp-input"[^>]*maxlength="6"[^>]*minlength="6"/);
   assert.match(indexHtml, /id="recovery-otp-input"[^>]*inputmode="numeric"/);
   assert.match(indexHtml, /Enter the complete 6-digit reset code/);
