@@ -17,9 +17,34 @@ const runtime = { ready: false, session: null, error: null };
 let desiredMessengerPresence = Symbol('unset');
 let appliedMessengerPresence = Symbol('unset');
 let messengerPresenceSync = null;
+let messengerPresenceRetryTimer = null;
+let messengerPresenceRetryAttempt = 0;
+const messengerPresenceRetryDelays = [1000, 2000, 4000, 8000, 16000, 30000];
+
+function scheduleMessengerPresenceRetry(userId) {
+  if (!userId || userId !== runtime.session?.user?.id || document.visibilityState !== 'visible' || !navigator.onLine) return;
+  if (messengerPresenceRetryTimer) clearTimeout(messengerPresenceRetryTimer);
+  const delay = messengerPresenceRetryDelays[Math.min(messengerPresenceRetryAttempt, messengerPresenceRetryDelays.length - 1)];
+  messengerPresenceRetryAttempt++;
+  messengerPresenceRetryTimer = setTimeout(() => {
+    messengerPresenceRetryTimer = null;
+    if (userId !== runtime.session?.user?.id || document.visibilityState !== 'visible' || !navigator.onLine) return;
+    // Invalidate the optimistic "applied" marker: the backend has released
+    // the failed channel, so the next lifecycle sync must create a new one.
+    appliedMessengerPresence = Symbol('presence-retry');
+    syncMessengerPresence(userId, true);
+  }, delay);
+}
+
+function cancelMessengerPresenceRetry(reset = false) {
+  if (messengerPresenceRetryTimer) clearTimeout(messengerPresenceRetryTimer);
+  messengerPresenceRetryTimer = null;
+  if (reset) messengerPresenceRetryAttempt = 0;
+}
 
 function syncMessengerPresence(userId, shouldBeActive = document.visibilityState === 'visible') {
   desiredMessengerPresence = userId && shouldBeActive && navigator.onLine ? userId : null;
+  if (!desiredMessengerPresence) cancelMessengerPresenceRetry(true);
   if (messengerPresenceSync) return messengerPresenceSync;
   if (desiredMessengerPresence === appliedMessengerPresence) return Promise.resolve();
   messengerPresenceSync = (async () => {
@@ -36,6 +61,16 @@ function syncMessengerPresence(userId, shouldBeActive = document.visibilityState
   });
   return messengerPresenceSync;
 }
+window.addEventListener('facehub:messenger-presence-failed', event => {
+  const failedUserId = event.detail?.userId;
+  if (failedUserId && failedUserId === runtime.session?.user?.id) {
+    scheduleMessengerPresenceRetry(failedUserId);
+  }
+});
+window.addEventListener('facehub:messenger-presence-subscribed', event => {
+  if (event.detail?.userId === runtime.session?.user?.id) cancelMessengerPresenceRetry(true);
+});
+
 window.FaceHUB = window.FaceHUB || {};
 window.FaceHUB.runtime = runtime;
 window.FaceHUB.api = { signUp, verifySignupOtp, resendSignupOtp, signIn, signOut: faceHubSignOut, confirmSession, watchFeedPosts, retryAuth: retryAuthBootstrap, sendPasswordReset, verifyPasswordResetOtp, updatePassword, ensureProfile, getProfile, getUserFollowCounts, loadFeed, loadPostById, refreshMediaUrl, loadMemories, createPost, togglePostReaction, addComment, loadComments, followUser, unfollowUser, searchProfiles, loadFriendsHubData, sendFriendRequest, respondFriendRequest, cancelFriendRequest, unfriendUser, blockFriendUser, unblockFriendUser, getFriendHubProfile, loadFriendProfilePosts, loadFriendProfileReposts, selectProfileReposts, getProfileViewSettings, recordProfileView, updateProfileViewSettings, getProfileViewHistory, clearProfileViewHistory, restoreFriendRequest, loadAffinity, addAffinityPoints, sendAffinityRequest, respondAffinityRequest, removeAffinitySlot, loadStories, loadStoryFriends, createStory, createTextStory, reactToStory, replyToStory, recordStoryView, archiveStory, loadStoryEngagement, loadStoryArchive, deleteStory, loadNotifications, watchNotifications, markNotificationsRead, createConversation, loadConversations, getConversation, getConversationCallTarget, markMessengerConversationRead, loadMessages, watchConversationMessages, loadCallHistory, watchConversationCalls, watchMessengerInbox, sendMessage, deleteMessage, toggleBookmark, deletePost, updateProfile, uploadProfileImage, loadPageDashboard, searchPublicPages, deletePage, deleteChannel, loadFollowedPages, loadPublicPageById, loadPagePostById, createPage, createPagePost, createPagePostRepost, deletePagePostRepost, createPostRepost, deletePostRepost, addPageAdmin, removePageAdmin, uploadPageBranding, updatePageSettings, setPagePostPinned, updatePagePost, deletePagePost, loadPagePostEngagement, setPagePostReaction, addPagePostComment, updatePagePostComment, deletePagePostComment, retryPageMediaCleanup, followPage, unfollowPage, loadChannelDashboard, listPublicChannels, joinPublicChannel, leaveChannel, createChannel, updateChannelSettings, sendChannelBroadcast, createChannelPoll, voteChannelPoll, setChannelMessagePinned, deleteChannelMessage, updateChannelMessage, startMessengerPresence, stopMessengerPresence, supabase };
