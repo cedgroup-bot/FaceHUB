@@ -23,3 +23,13 @@ test('signs out immediately when no native push cleanup is configured', async ()
   await signOutWithBestEffortCleanup({ signOut: async () => { signedOut = true; } });
   assert.equal(signedOut, true);
 });
+
+test('cleanup reporting callback cannot block local sign-out', async () => {
+  let signedOut = false;
+  await signOutWithBestEffortCleanup({
+    cleanup: async () => { throw new Error('offline'); },
+    signOut: async () => { signedOut = true; },
+    onCleanupError: () => { throw new Error('logger failed'); }
+  });
+  assert.equal(signedOut, true);
+});
