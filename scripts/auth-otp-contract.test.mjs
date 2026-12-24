@@ -39,6 +39,10 @@ test('password recovery verifies a six-digit recovery OTP before updating passwo
   assert.ok(backend.includes(String.raw`if (!/^\d{6}$/.test(cleanToken))`));
   assert.match(backend, /supabase\.auth\.updateUser\(\{\s*password:/);
   assert.match(backend, /verifiedRecoveryUserId/);
+  assert.match(backend, /export async function sendPasswordReset\(email\) \{\s*\/\*[\s\S]*?verifiedRecoveryUserId = null;\s*const normalizedEmail/);
+  assert.match(backend, /export async function verifyPasswordResetOtp\(email, token\) \{\s*\/\*[\s\S]*?verifiedRecoveryUserId = null;\s*const normalizedEmail/);
+  assert.match(backend, /verifiedRecoveryUserId = null;\s*const \{ error \} = await supabase\.auth\.updateUser\(\{ password: cleanPassword \}\)/);
+  assert.match(backend, /export async function signIn\(\{ email, password \}\) \{\s*\/\*[\s\S]*?verifiedRecoveryUserId = null;/);
   assert.match(backend, /sessionData\.session\?\.user\?\.id !== verifiedRecoveryUserId/);
   assert.match(recoveryTemplate, /\{\{\s*\.Token\s*\}\}/);
   assert.doesNotMatch(recoveryTemplate, /\{\{\s*\.ConfirmationURL\s*\}\}/);
