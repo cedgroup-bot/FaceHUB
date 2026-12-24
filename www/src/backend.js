@@ -69,7 +69,8 @@ export async function signUp({ email, password, displayName }) {
     email: email.trim().toLowerCase(),
     password,
     options: {
-        data: { display_name: displayName.trim() }
+        data: { display_name: displayName.trim() },
+      emailRedirectTo: AUTH_REDIRECT_URL
       }
   });
   if (error) throw error;
@@ -104,7 +105,7 @@ export async function resendSignupOtp(email) {
 export async function sendPasswordReset(email) {
   const normalizedEmail = String(email || '').trim().toLowerCase();
   if (!normalizedEmail) throw new Error('Enter your email address first.');
-  const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail);
+  const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, { redirectTo: AUTH_REDIRECT_URL });
   if (error) throw error;
   return true;
 }
