@@ -3,6 +3,7 @@ import { registerPlugin } from '@capacitor/core';
 
 const AdMobBanner = registerPlugin('AdMobBanner');
 import { showMessengerBubble, hideMessengerBubble } from './chat-bubbles.js';
+import { signOutWithBestEffortCleanup } from './auth-lifecycle.js';
 import { initializePushListeners, syncPushRegistration, unregisterCurrentPushDevice } from './push-notifications.js';
 import { watchIncomingCalls, stopWatchingIncomingCalls, startCall } from './calls.js';
 import { initializeFaceHUBUpdater } from './updater.js';
@@ -74,10 +75,12 @@ window.addEventListener('facehub:push-received', event => {
 });
 
 async function faceHubSignOut() {
-  // Fail closed: do not sign out while this device is still registered to the
-  // current account, otherwise private notifications may continue arriving.
-  await unregisterCurrentPushDevice();
-  return signOut();
+  return signOutWithBestEffortCleanup({
+    cleanup: unregisterCurrentPushDevice,
+    signOut,
+    timeoutMs: 1500,
+    onCleanupError: error => console.warn('[FaceHUB] Push-device cleanup deferred after local sign-out:', error?.message || error)
+  });
 }
 
 function dispatchFaceHubUrl(url) {
