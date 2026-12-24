@@ -141,8 +141,16 @@ export async function signIn({ email, password }) {
 }
 
 export async function signOut() {
-  const { error } = await supabase.auth.signOut();
-  if (error) throw error;
+  // Local scope clears this device immediately and preserves sessions on other devices.
+  // Supabase may return a network error if remote refresh-token revocation fails; verify
+  // that the local session is gone before deciding whether sign-out actually failed.
+  const { error } = await supabase.auth.signOut({ scope: 'local' });
+  if (!error) return { signedOut: true, remoteRevocation: 'confirmed' };
+  const { data, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  if (data.session) throw error;
+  console.warn('[FaceHUB] Local sign-out completed; remote refresh-token revocation may be pending:', error.message || error);
+  return { signedOut: true, remoteRevocation: 'unconfirmed' };
 }
 
 export async function retryPageMediaCleanup() {
