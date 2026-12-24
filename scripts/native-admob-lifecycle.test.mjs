@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const source = readFileSync(new URL('../native-android/src/main/java/com/facehub/app/AdMobBannerPlugin.java', import.meta.url), 'utf8');
+const appEntry = readFileSync(new URL('../www/src/main.js', import.meta.url), 'utf8');
+assert.doesNotMatch(appEntry, /AdMobBanner\.(?:showBanner|hideBanner)\(/, 'the persistent bottom banner must stay disabled');
+assert.match(appEntry, /positionNativeFeedAd/, 'native Feed ad placement remains available');
 function section(start, end) {
   const from = source.indexOf(start);
   assert.notEqual(from, -1, `missing method: ${start}`);
