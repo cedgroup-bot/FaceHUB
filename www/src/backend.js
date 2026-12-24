@@ -74,7 +74,7 @@ export async function signUp({ email, password, displayName }) {
     email: email.trim().toLowerCase(),
     password,
     options: {
-        data: { display_name: displayName.trim() },
+      data: { display_name: displayName.trim() },
       emailRedirectTo: AUTH_REDIRECT_URL
     }
   });
