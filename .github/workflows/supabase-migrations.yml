@@ -65,6 +65,14 @@ jobs:
       - name: Rebuild local database from every migration
         run: supabase db reset --local --no-seed
 
+      - name: Test Firebase profile identity bridge and legacy fallback
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f supabase/tests/firebase_profile_identity_bridge.sql
+
       - name: Install PostgreSQL client
         run: |
           sudo apt-get update
