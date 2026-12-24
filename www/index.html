@@ -585,7 +585,9 @@
   <section id="password-recovery-screen" class="hidden" role="dialog" aria-modal="true" aria-labelledby="password-recovery-title">
     <div class="password-recovery-card">
       <h2 id="password-recovery-title">Choose a new password</h2>
-      <p>Enter and confirm your new FaceHUB password.</p>
+      <p>Enter the 6-digit code sent to your email, then choose a new password.</p>
+      <input id="recovery-otp-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="6-digit reset code">
+      <button id="recovery-verify-otp-btn" type="button" onclick="verifyPasswordResetCode()">Verify code</button>
       <input id="recovery-password-input" type="password" autocomplete="new-password" minlength="8" placeholder="New password (at least 8 characters)">
       <input id="recovery-confirm-input" type="password" autocomplete="new-password" minlength="8" placeholder="Confirm new password">
       <p id="recovery-error" class="hidden" role="alert"></p>
@@ -4264,11 +4266,21 @@
       const errorEl = document.getElementById('login-error');
       errorEl.classList.add('hidden');
       if (!email) { errorEl.textContent = 'Enter your account email address first.'; errorEl.classList.remove('hidden'); document.getElementById('login-email-input').focus(); return; }
+      passwordResetVerified = false;
+      pendingPasswordResetEmail = '';
+      document.getElementById('recovery-otp-input').value = '';
+      document.getElementById('recovery-otp-input').disabled = false;
+      document.getElementById('recovery-verify-otp-btn').disabled = false;
+      document.getElementById('recovery-password-input').value = '';
+      document.getElementById('recovery-confirm-input').value = '';
       const button = document.getElementById('forgot-password-btn');
-      button.disabled = true; button.textContent = 'Sending reset link...';
+      button.disabled = true; button.textContent = 'Sending code...';
       try {
         await window.FaceHUB.api.sendPasswordReset(email);
-        errorEl.textContent = 'Password reset email sent. Check your inbox and spam folder, then open the secure link to reset your password.';
+        pendingPasswordResetEmail = email.trim().toLowerCase();
+        document.getElementById('password-recovery-screen').classList.remove('hidden');
+        errorEl.textContent = 'A 6-digit reset code was sent to your email. Enter it on the password reset screen.';
+
         errorEl.classList.remove('hidden');
       } catch (error) {
         errorEl.textContent = error.message || 'Could not send password reset email.';
@@ -4276,8 +4288,40 @@
       } finally { button.disabled = false; button.textContent = 'Forgot password?'; }
     }
 
+    let pendingPasswordResetEmail = '';
+    let passwordResetVerified = false;
+
+    async function verifyPasswordResetCode() {
+      const errorEl = document.getElementById('recovery-error');
+      errorEl.classList.add('hidden');
+      try {
+        if (!pendingPasswordResetEmail) throw new Error('Request a reset code first.');
+        await window.FaceHUB.api.verifyPasswordResetOtp(
+          pendingPasswordResetEmail,
+          document.getElementById('recovery-otp-input').value
+        );
+        passwordResetVerified = true;
+        document.getElementById('recovery-otp-input').disabled = true;
+        document.getElementById('recovery-verify-otp-btn').disabled = true;
+        showToast('Code verified. Choose your new password.');
+      } catch (error) {
+        errorEl.textContent = error.message || 'Could not verify the reset code.';
+        errorEl.classList.remove('hidden');
+      }
+    }
+
     function closePasswordRecovery() {
       document.getElementById('password-recovery-screen')?.classList.add('hidden');
+      passwordResetVerified = false;
+      pendingPasswordResetEmail = '';
+      const otp = document.getElementById('recovery-otp-input');
+      if (otp) { otp.value = ''; otp.disabled = false; }
+      const verify = document.getElementById('recovery-verify-otp-btn');
+      if (verify) verify.disabled = false;
+      const password = document.getElementById('recovery-password-input');
+      const confirm = document.getElementById('recovery-confirm-input');
+      if (password) password.value = '';
+      if (confirm) confirm.value = '';
     }
 
     async function submitNewPassword() {
@@ -4290,6 +4334,11 @@
       errorEl.classList.add('hidden');
       successEl.textContent = '';
       successEl.classList.add('hidden');
+      if (!passwordResetVerified) {
+        errorEl.textContent = 'Verify the 6-digit email code before changing your password.';
+        errorEl.classList.remove('hidden');
+        return;
+      }
       if (password.length < 8) {
         errorEl.textContent = 'Use at least 8 characters for your new password.';
         errorEl.classList.remove('hidden');
@@ -4310,7 +4359,7 @@
         document.getElementById('recovery-confirm-input').value = '';
         setTimeout(closePasswordRecovery, 1600);
       } catch (error) {
-        errorEl.textContent = error.message || 'Could not update your password. Request a new reset link.';
+        errorEl.textContent = error.message || 'Could not update your password. Request a new reset code.';
         errorEl.classList.remove('hidden');
       } finally {
         button.disabled = false;

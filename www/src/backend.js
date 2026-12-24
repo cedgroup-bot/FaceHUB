@@ -104,10 +104,23 @@ export async function resendSignupOtp(email) {
 export async function sendPasswordReset(email) {
   const normalizedEmail = String(email || '').trim().toLowerCase();
   if (!normalizedEmail) throw new Error('Enter your email address first.');
-  const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
-    redirectTo: AUTH_REDIRECT_URL
+  const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail);
+  if (error) throw error;
+  return true;
+}
+
+export async function verifyPasswordResetOtp(email, token) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const cleanToken = String(token || '').replace(/\s+/g, '');
+  if (!normalizedEmail) throw new Error('Enter your account email address first.');
+  if (!/^\d{6}$/.test(cleanToken)) throw new Error('Enter the 6-digit reset code.');
+  const { data, error } = await supabase.auth.verifyOtp({
+    email: normalizedEmail,
+    token: cleanToken,
+    type: 'recovery'
   });
   if (error) throw error;
+  if (!data.session) throw new Error('The reset code was accepted but no recovery session was returned. Request a new code.');
   return true;
 }
 
