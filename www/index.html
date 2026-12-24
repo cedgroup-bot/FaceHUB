@@ -588,6 +588,7 @@
       <p>Enter the 6-digit code sent to your email, then choose a new password.</p>
       <input id="recovery-otp-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="6-digit reset code">
       <button id="recovery-verify-otp-btn" type="button" onclick="verifyPasswordResetCode()">Verify code</button>
+      <button id="recovery-resend-otp-btn" type="button" onclick="resendPasswordResetCode()">Resend reset code</button>
       <input id="recovery-password-input" type="password" autocomplete="new-password" minlength="8" placeholder="New password (at least 8 characters)">
       <input id="recovery-confirm-input" type="password" autocomplete="new-password" minlength="8" placeholder="Confirm new password">
       <p id="recovery-error" class="hidden" role="alert"></p>
@@ -4290,6 +4291,40 @@
 
     let pendingPasswordResetEmail = '';
     let passwordResetVerified = false;
+
+    async function resendPasswordResetCode() {
+      const errorEl = document.getElementById('recovery-error');
+      const successEl = document.getElementById('recovery-success');
+      const button = document.getElementById('recovery-resend-otp-btn');
+      errorEl.textContent = '';
+      errorEl.classList.add('hidden');
+      successEl.textContent = '';
+      successEl.classList.add('hidden');
+      if (!pendingPasswordResetEmail) {
+        errorEl.textContent = 'Request a reset code first.';
+        errorEl.classList.remove('hidden');
+        return;
+      }
+      button.disabled = true;
+      button.textContent = 'Sending...';
+      try {
+        await window.FaceHUB.api.sendPasswordReset(pendingPasswordResetEmail);
+        passwordResetVerified = false;
+        document.getElementById('recovery-otp-input').value = '';
+        document.getElementById('recovery-otp-input').disabled = false;
+        document.getElementById('recovery-verify-otp-btn').disabled = false;
+        document.getElementById('recovery-password-input').value = '';
+        document.getElementById('recovery-confirm-input').value = '';
+        successEl.textContent = 'A new 6-digit reset code has been sent.';
+        successEl.classList.remove('hidden');
+      } catch (error) {
+        errorEl.textContent = error.message || 'Could not resend the reset code.';
+        errorEl.classList.remove('hidden');
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Resend reset code';
+      }
+    }
 
     async function verifyPasswordResetCode() {
       const errorEl = document.getElementById('recovery-error');
