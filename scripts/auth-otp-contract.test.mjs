@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const [backend, indexHtml, main] = await Promise.all([
+  readFile(new URL('../www/src/backend.js', import.meta.url), 'utf8'),
+  readFile(new URL('../www/index.html', import.meta.url), 'utf8'),
+  readFile(new URL('../www/src/main.js', import.meta.url), 'utf8')
+]);
+
+test('signup uses Supabase email signup and a six-digit signup OTP only', () => {
+  assert.match(backend, /supabase\.auth\.signUp\(/);
+  assert.match(backend, /supabase\.auth\.verifyOtp\([\s\S]*?type:\s*'signup'/);
+  assert.match(backend, /supabase\.auth\.resend\(\{\s*type:\s*'signup'/);
+  assert.match(indexHtml, /id="signup-otp-input"[^>]*maxlength="6"/);
+  assert.match(indexHtml, /window\.FaceHUB\.api\.verifySignupOtp\(/);
+  assert.match(indexHtml, /window\.FaceHUB\.api\.resendSignupOtp\(/);
+});
+
+test('password recovery verifies a six-digit recovery OTP before updating password', () => {
+  assert.match(backend, /supabase\.auth\.resetPasswordForEmail\(/);
+  assert.match(backend, /supabase\.auth\.verifyOtp\([\s\S]*?type:\s*'recovery'/);
+  assert.match(backend, /supabase\.auth\.updateUser\(\{\s*password:/);
+  assert.match(indexHtml, /id="recovery-otp-input"[^>]*maxlength="6"/);
+  assert.match(indexHtml, /window\.FaceHUB\.api\.verifyPasswordResetOtp\(/);
+  assert.match(indexHtml, /if\s*\(!passwordResetVerified\)/);
+  assert.match(indexHtml, /window\.FaceHUB\.api\.updatePassword\(password\)/);
+});
+
+test('login remains on the existing Supabase password-login path', () => {
+  assert.match(backend, /export async function signIn\(\{ email, password \}\)/);
+  assert.match(backend, /supabase\.auth\.signInWithPassword\(/);
+  assert.match(indexHtml, /window\.FaceHUB\.api\.signIn\(\{ email, password \}\)/);
+});
+
+test('the targeted auth implementation does not import or call Firebase Auth', () => {
+  for (const [name, source] of [['backend', backend], ['login UI', indexHtml]]) {
+    assert.doesNotMatch(source, /firebase\/auth|firebase\.auth\(|getAuth\(|signInWithPopup\(|createUserWithEmailAndPassword\(|sendPasswordResetEmail\(/i, name);
+  }
+  // Firebase messaging/native push integration remains present and untouched in the app entrypoint.
+  assert.match(main, /initializePushListeners/);
+  assert.match(main, /syncPushRegistration/);
+});
