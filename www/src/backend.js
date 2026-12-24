@@ -112,6 +112,9 @@ export async function resendSignupOtp(email) {
 }
 
 export async function sendPasswordReset(email) {
+  // A new reset request invalidates any earlier in-memory recovery authorization,
+  // even if the network request fails.
+  verifiedRecoveryUserId = null;
   const normalizedEmail = String(email || '').trim().toLowerCase();
   if (!normalizedEmail) throw new Error('Enter your email address first.');
   const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, { redirectTo: AUTH_REDIRECT_URL });
@@ -120,6 +123,8 @@ export async function sendPasswordReset(email) {
 }
 
 export async function verifyPasswordResetOtp(email, token) {
+  // Never let a failed or malformed new verification reuse an older approval.
+  verifiedRecoveryUserId = null;
   const normalizedEmail = String(email || '').trim().toLowerCase();
   const cleanToken = String(token || '').replace(/\s+/g, '');
   if (!normalizedEmail) throw new Error('Enter your account email address first.');
@@ -143,13 +148,17 @@ export async function updatePassword(password) {
   if (!verifiedRecoveryUserId || sessionData.session?.user?.id !== verifiedRecoveryUserId) {
     throw new Error('Verify a fresh 6-digit password recovery code before changing your password.');
   }
+  // Consume the one-time in-memory authorization before the network mutation.
+  // If the request fails, require the user to verify a fresh recovery code.
+  verifiedRecoveryUserId = null;
   const { error } = await supabase.auth.updateUser({ password: cleanPassword });
   if (error) throw error;
-  verifiedRecoveryUserId = null;
   return true;
 }
 
 export async function signIn({ email, password }) {
+  // A normal login/account switch must not inherit recovery authorization.
+  verifiedRecoveryUserId = null;
   const { data, error } = await supabase.auth.signInWithPassword({
     email: email.trim().toLowerCase(), password
   });
