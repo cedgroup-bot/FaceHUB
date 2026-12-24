@@ -69,13 +69,36 @@ export async function signUp({ email, password, displayName }) {
     email: email.trim().toLowerCase(),
     password,
     options: {
-        data: { display_name: displayName.trim() },
-        emailRedirectTo: AUTH_REDIRECT_URL
+        data: { display_name: displayName.trim() }
       }
   });
   if (error) throw error;
   if (data.user && data.session) await ensureProfile(data.user, displayName);
   return data;
+}
+
+export async function verifySignupOtp({ email, token, displayName }) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const cleanToken = String(token || '').replace(/\s+/g, '');
+  if (!normalizedEmail) throw new Error('Enter your email address first.');
+  if (!/^\d{6}$/.test(cleanToken)) throw new Error('Enter the 6-digit verification code.');
+  const { data, error } = await supabase.auth.verifyOtp({
+    email: normalizedEmail,
+    token: cleanToken,
+    type: 'signup'
+  });
+  if (error) throw error;
+  if (!data.session || !data.user) throw new Error('The code was accepted but no signed-in session was returned. Please log in.');
+  await ensureProfile(data.user, displayName);
+  return data;
+}
+
+export async function resendSignupOtp(email) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!normalizedEmail) throw new Error('Enter your email address first.');
+  const { error } = await supabase.auth.resend({ type: 'signup', email: normalizedEmail });
+  if (error) throw error;
+  return true;
 }
 
 export async function sendPasswordReset(email) {

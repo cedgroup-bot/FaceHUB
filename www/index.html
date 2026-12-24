@@ -557,6 +557,13 @@
         <input id="login-name-input" type="text" autocomplete="name" placeholder="Your display name" class="hidden w-full px-4 py-2.5 rounded-xl bg-white/90 text-gray-900 text-sm focus:outline-none" />
         <input id="login-email-input" type="email" autocomplete="email" placeholder="Email address" class="w-full px-4 py-2.5 rounded-xl bg-white/90 text-gray-900 text-sm focus:outline-none" />
         <input id="login-password-input" type="password" autocomplete="current-password" placeholder="Password" class="w-full px-4 py-2.5 rounded-xl bg-white/90 text-gray-900 text-sm focus:outline-none" />
+        <div id="signup-otp-panel" class="hidden space-y-2">
+          <p class="text-sm font-bold text-white">Verify your email</p>
+          <p class="text-xs text-blue-100">Enter the 6-digit code sent to your email. No link is needed.</p>
+          <input id="signup-otp-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="6-digit code" aria-label="6-digit email verification code" class="w-full px-4 py-2.5 rounded-xl bg-white/90 text-gray-900 text-center text-lg tracking-[0.35em] font-bold focus:outline-none" />
+          <button id="signup-otp-verify-btn" type="button" onclick="verifySignupCode()" class="w-full py-2.5 rounded-xl bg-white text-fh-blue font-extrabold text-sm">Verify code</button>
+          <button id="signup-otp-resend-btn" type="button" onclick="resendSignupCode()" class="w-full py-1.5 text-xs font-semibold text-blue-100 underline">Resend code</button>
+        </div>
         <p id="login-error" class="hidden text-xs text-amber-100" role="alert"></p>
         <button id="login-retry-btn" onclick="retryFaceHubStartup()" class="hidden w-full py-2 rounded-xl border border-white/60 text-white text-xs font-bold">Retry connection</button>
         <button id="login-submit-btn" onclick="performLogin()" class="w-full py-2.5 rounded-xl bg-white text-fh-blue font-extrabold text-sm shadow hover:bg-blue-50 transition">Log In</button>
@@ -4327,6 +4334,63 @@
       submit.textContent = authMode === 'signup' ? 'Create Account' : 'Log In';
       mode.textContent = authMode === 'signup' ? 'Already have an account? Log in' : 'Create a new account';
       document.getElementById('login-error').classList.add('hidden');
+      document.getElementById('signup-otp-panel')?.classList.add('hidden');
+      document.getElementById('login-submit-btn').classList.remove('hidden');
+      document.getElementById('login-mode-btn').classList.remove('hidden');
+    }
+
+    let pendingSignup = null;
+    async function verifySignupCode() {
+      const errorEl = document.getElementById('login-error');
+      const codeInput = document.getElementById('signup-otp-input');
+      const button = document.getElementById('signup-otp-verify-btn');
+      const token = codeInput.value.trim();
+      errorEl.classList.add('hidden');
+      if (!pendingSignup) {
+        errorEl.textContent = 'Create your account first, then enter the code sent to your email.';
+        errorEl.classList.remove('hidden');
+        return;
+      }
+      button.disabled = true;
+      button.textContent = 'Verifying...';
+      try {
+        const result = await window.FaceHUB.api.verifySignupOtp({
+          email: pendingSignup.email,
+          token,
+          displayName: pendingSignup.displayName
+        });
+        pendingSignup = null;
+        document.getElementById('signup-otp-panel').classList.add('hidden');
+        document.getElementById('login-submit-btn').classList.remove('hidden');
+        document.getElementById('login-mode-btn').classList.remove('hidden');
+        await faceHubHandleSession(result.session);
+        showToast('Your FaceHUB account is verified!');
+      } catch (error) {
+        errorEl.textContent = error.message || 'Could not verify this code.';
+        errorEl.classList.remove('hidden');
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Verify code';
+      }
+    }
+
+    async function resendSignupCode() {
+      const errorEl = document.getElementById('login-error');
+      const button = document.getElementById('signup-otp-resend-btn');
+      errorEl.classList.add('hidden');
+      if (!pendingSignup) return;
+      button.disabled = true;
+      button.textContent = 'Sending...';
+      try {
+        await window.FaceHUB.api.resendSignupOtp(pendingSignup.email);
+        showToast('A new verification code has been sent.');
+      } catch (error) {
+        errorEl.textContent = error.message || 'Could not resend the code.';
+        errorEl.classList.remove('hidden');
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Resend code';
+      }
     }
 
     async function performLogin() {
@@ -4352,8 +4416,14 @@
         if (authMode === 'signup') {
           const result = await window.FaceHUB.api.signUp({ email, password, displayName });
           if (!result.session) {
-            errorEl.textContent = 'Account created. Check your email to confirm it, then log in.';
-            errorEl.classList.remove('hidden');
+            pendingSignup = { email: email.trim().toLowerCase(), displayName };
+            document.getElementById('signup-otp-panel').classList.remove('hidden');
+            document.getElementById('signup-otp-input').value = '';
+            document.getElementById('login-submit-btn').classList.add('hidden');
+            document.getElementById('login-mode-btn').classList.add('hidden');
+            document.getElementById('login-error').textContent = 'We sent a 6-digit code to ' + pendingSignup.email + '. Enter it below to finish creating your account.';
+            document.getElementById('login-error').classList.remove('hidden');
+            document.getElementById('signup-otp-input').focus();
             return;
           }
           await faceHubHandleSession(result.session);
