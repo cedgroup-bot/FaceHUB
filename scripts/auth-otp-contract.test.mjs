@@ -19,6 +19,9 @@ test('signup uses Supabase email signup and a six-digit signup OTP only', () => 
 
 test('password recovery verifies a six-digit recovery OTP before updating password', () => {
   assert.match(backend, /supabase\.auth\.resetPasswordForEmail\(/);
+  assert.match(backend, /redirectTo: AUTH_REDIRECT_URL/);
+  assert.match(indexHtml, /id="recovery-resend-otp-btn"/);
+  assert.match(indexHtml, /async function resendPasswordResetCode\(\)/);
   assert.match(backend, /supabase\.auth\.verifyOtp\([\s\S]*?type:\s*'recovery'/);
   assert.match(backend, /supabase\.auth\.updateUser\(\{\s*password:/);
   assert.match(indexHtml, /id="recovery-otp-input"[^>]*maxlength="6"/);
