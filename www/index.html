@@ -560,7 +560,7 @@
         <div id="signup-otp-panel" class="hidden space-y-2">
           <p class="text-sm font-bold text-white">Verify your email</p>
           <p class="text-xs text-blue-100">Enter the 6-digit code sent to your email. No link is needed.</p>
-          <input id="signup-otp-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="6-digit code" aria-label="6-digit email verification code" class="w-full px-4 py-2.5 rounded-xl bg-white/90 text-gray-900 text-center text-lg tracking-[0.35em] font-bold focus:outline-none" />
+          <input id="signup-otp-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" minlength="6" pattern="[0-9]{6}" oninput="this.value=this.value.replace(/[^0-9]/g, '').slice(0, 6)" placeholder="6-digit code" aria-label="6-digit email verification code" class="w-full px-4 py-2.5 rounded-xl bg-white/90 text-gray-900 text-center text-lg tracking-[0.35em] font-bold focus:outline-none" />
           <button id="signup-otp-verify-btn" type="button" onclick="verifySignupCode()" class="w-full py-2.5 rounded-xl bg-white text-fh-blue font-extrabold text-sm">Verify code</button>
           <button id="signup-otp-resend-btn" type="button" onclick="resendSignupCode()" class="w-full py-1.5 text-xs font-semibold text-blue-100 underline">Resend code</button>
         </div>
@@ -586,7 +586,7 @@
     <div class="password-recovery-card">
       <h2 id="password-recovery-title">Choose a new password</h2>
       <p>Enter the 6-digit code sent to your email, then choose a new password.</p>
-      <input id="recovery-otp-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="6-digit reset code">
+      <input id="recovery-otp-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" minlength="6" pattern="[0-9]{6}" oninput="this.value=this.value.replace(/[^0-9]/g, '').slice(0, 6)" placeholder="6-digit reset code" aria-label="6-digit password reset code">
       <button id="recovery-verify-otp-btn" type="button" onclick="verifyPasswordResetCode()">Verify code</button>
       <button id="recovery-resend-otp-btn" type="button" onclick="resendPasswordResetCode()">Resend reset code</button>
       <input id="recovery-password-input" type="password" autocomplete="new-password" minlength="8" placeholder="New password (at least 8 characters)">
@@ -4329,11 +4329,19 @@
     async function verifyPasswordResetCode() {
       const errorEl = document.getElementById('recovery-error');
       errorEl.classList.add('hidden');
+      const codeInput = document.getElementById('recovery-otp-input');
+      const token = codeInput.value.trim();
+      if (!/^\d{6}$/.test(token)) {
+        errorEl.textContent = 'Enter the complete 6-digit reset code.';
+        errorEl.classList.remove('hidden');
+        codeInput.focus();
+        return;
+      }
       try {
         if (!pendingPasswordResetEmail) throw new Error('Request a reset code first.');
         await window.FaceHUB.api.verifyPasswordResetOtp(
           pendingPasswordResetEmail,
-          document.getElementById('recovery-otp-input').value
+          token
         );
         passwordResetVerified = true;
         document.getElementById('recovery-otp-input').disabled = true;
@@ -4430,6 +4438,12 @@
       const button = document.getElementById('signup-otp-verify-btn');
       const token = codeInput.value.trim();
       errorEl.classList.add('hidden');
+      if (!/^\d{6}$/.test(token)) {
+        errorEl.textContent = 'Enter the complete 6-digit code.';
+        errorEl.classList.remove('hidden');
+        codeInput.focus();
+        return;
+      }
       if (!pendingSignup) {
         errorEl.textContent = 'Create your account first, then enter the code sent to your email.';
         errorEl.classList.remove('hidden');
