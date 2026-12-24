@@ -21,6 +21,12 @@ enabled = true
 [auth]
 enabled = true
 site_url = "https://cedgroup-bot.github.io/FaceHUB/"
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+otp_length = 6
+otp_expiry = 3600
 additional_redirect_urls = [
   "https://cedgroup-bot.github.io/FaceHUB/**",
   "http://localhost:3000/**",
