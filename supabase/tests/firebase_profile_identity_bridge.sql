@@ -15,6 +15,10 @@ values
   ('b9020000-0000-4000-8000-000000000902', 'Firebase Bridge B', 'firebase-test-uid-b902')
 on conflict (id) do update set firebase_uid = excluded.firebase_uid;
 
+insert into public.profiles (id, display_name)
+values ('c9030000-0000-4000-8000-000000000903', 'Legacy Supabase Account')
+on conflict (id) do nothing;
+
 set local role authenticated;
 
 -- Firebase UID A must resolve only to profile A.
