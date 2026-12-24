@@ -16,6 +16,11 @@ export const supabase = createClient(config.supabaseUrl, config.supabasePublisha
   auth: { storage: window.localStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
 
+// A password update is permitted only in the same in-memory flow that verified
+// a Supabase recovery OTP. This prevents stale UI state or an ordinary login
+// session from authorizing a recovery password change.
+let verifiedRecoveryUserId = null;
+
 // Profile data decorates social records; it must not control whether durable
 // posts, Stories, comments, messages, or notifications are displayed.
 async function loadOptionalProfiles(ids, context, columns = 'id, display_name, avatar_url') {
@@ -69,8 +74,9 @@ export async function signUp({ email, password, displayName }) {
     email: email.trim().toLowerCase(),
     password,
     options: {
-        data: { display_name: displayName.trim() }
-      }
+      data: { display_name: displayName.trim() },
+      emailRedirectTo: AUTH_REDIRECT_URL
+    }
   });
   if (error) throw error;
   if (data.user && data.session) await ensureProfile(data.user, displayName);
@@ -96,20 +102,29 @@ export async function verifySignupOtp({ email, token, displayName }) {
 export async function resendSignupOtp(email) {
   const normalizedEmail = String(email || '').trim().toLowerCase();
   if (!normalizedEmail) throw new Error('Enter your email address first.');
-  const { error } = await supabase.auth.resend({ type: 'signup', email: normalizedEmail });
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email: normalizedEmail,
+    options: { emailRedirectTo: AUTH_REDIRECT_URL }
+  });
   if (error) throw error;
   return true;
 }
 
 export async function sendPasswordReset(email) {
+  // A new reset request invalidates any earlier in-memory recovery authorization,
+  // even if the network request fails.
+  verifiedRecoveryUserId = null;
   const normalizedEmail = String(email || '').trim().toLowerCase();
   if (!normalizedEmail) throw new Error('Enter your email address first.');
-  const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail);
+  const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, { redirectTo: AUTH_REDIRECT_URL });
   if (error) throw error;
   return true;
 }
 
 export async function verifyPasswordResetOtp(email, token) {
+  // Never let a failed or malformed new verification reuse an older approval.
+  verifiedRecoveryUserId = null;
   const normalizedEmail = String(email || '').trim().toLowerCase();
   const cleanToken = String(token || '').replace(/\s+/g, '');
   if (!normalizedEmail) throw new Error('Enter your account email address first.');
@@ -120,19 +135,30 @@ export async function verifyPasswordResetOtp(email, token) {
     type: 'recovery'
   });
   if (error) throw error;
-  if (!data.session) throw new Error('The reset code was accepted but no recovery session was returned. Request a new code.');
-  return true;
+  if (!data.session || !data.user?.id) throw new Error('The reset code was accepted but no recovery session was returned. Request a new code.');
+  verifiedRecoveryUserId = data.user.id;
+  return { verified: true };
 }
 
 export async function updatePassword(password) {
   const cleanPassword = String(password || '');
   if (cleanPassword.length < 8) throw new Error('Use at least 8 characters for your new password.');
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  if (!verifiedRecoveryUserId || sessionData.session?.user?.id !== verifiedRecoveryUserId) {
+    throw new Error('Verify a fresh 6-digit password recovery code before changing your password.');
+  }
+  // Consume the one-time in-memory authorization before the network mutation.
+  // If the request fails, require the user to verify a fresh recovery code.
+  verifiedRecoveryUserId = null;
   const { error } = await supabase.auth.updateUser({ password: cleanPassword });
   if (error) throw error;
   return true;
 }
 
 export async function signIn({ email, password }) {
+  // A normal login/account switch must not inherit recovery authorization.
+  verifiedRecoveryUserId = null;
   const { data, error } = await supabase.auth.signInWithPassword({
     email: email.trim().toLowerCase(), password
   });
@@ -141,6 +167,7 @@ export async function signIn({ email, password }) {
 }
 
 export async function signOut() {
+  verifiedRecoveryUserId = null;
   // Local scope clears this device immediately and preserves sessions on other devices.
   // Supabase may return a network error if remote refresh-token revocation fails; verify
   // that the local session is gone before deciding whether sign-out actually failed.
@@ -2600,7 +2627,10 @@ export async function updateChannelMessage(messageId, body) {
 }
 
 export function watchAuth(callback) {
-  return supabase.auth.onAuthStateChange((event, session) => callback(event, session));
+  return supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') verifiedRecoveryUserId = null;
+    callback(event, session);
+  });
 }
 
 

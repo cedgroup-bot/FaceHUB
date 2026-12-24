@@ -44,6 +44,7 @@ jobs:
       - name: Check FaceHUB JavaScript and Edge Function syntax
         run: |
           node --check www/src/backend.js
+          node --test scripts/auth-otp-contract.test.mjs
           node --check www/src/main.js
           node --check www/friends-system.js
           node --check www/friends-search.js
