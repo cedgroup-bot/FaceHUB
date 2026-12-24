@@ -14,7 +14,7 @@ const [backend, indexHtml, main, confirmationTemplate, recoveryTemplate, supabas
 test('signup uses Supabase email signup and a six-digit signup OTP only', () => {
   assert.match(backend, /supabase\.auth\.signUp\(/);
   assert.match(backend, /supabase\.auth\.verifyOtp\([\s\S]*?type:\s*'signup'/);
-  assert.match(backend, /!\/\^\\\\d\{6\}\$\/\.test\(cleanToken\)/);
+  assert.ok(backend.includes(String.raw`if (!/^\d{6}$/.test(cleanToken))`));
   assert.match(backend, /supabase\.auth\.resend\(\{[\s\S]*?type:\s*'signup'[\s\S]*?emailRedirectTo: AUTH_REDIRECT_URL/);
   assert.match(confirmationTemplate, /\{\{\s*\.Token\s*\}\}/);
   assert.doesNotMatch(confirmationTemplate, /\{\{\s*\.ConfirmationURL\s*\}\}/);
@@ -36,7 +36,7 @@ test('password recovery verifies a six-digit recovery OTP before updating passwo
   assert.match(indexHtml, /id="recovery-resend-otp-btn"/);
   assert.match(indexHtml, /async function resendPasswordResetCode\(\)/);
   assert.match(backend, /supabase\.auth\.verifyOtp\([\s\S]*?type:\s*'recovery'/);
-  assert.match(backend, /!\/\^\\\\d\{6\}\$\/\.test\(cleanToken\)/);
+  assert.ok(backend.includes(String.raw`if (!/^\d{6}$/.test(cleanToken))`));
   assert.match(backend, /supabase\.auth\.updateUser\(\{\s*password:/);
   assert.match(backend, /verifiedRecoveryUserId/);
   assert.match(backend, /sessionData\.session\?\.user\?\.id !== verifiedRecoveryUserId/);
