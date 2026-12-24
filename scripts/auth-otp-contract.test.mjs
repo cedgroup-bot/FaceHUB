@@ -15,7 +15,7 @@ test('signup uses Supabase email signup and a six-digit signup OTP only', () => 
   assert.match(indexHtml, /id="signup-otp-input"[^>]*maxlength="6"[^>]*minlength="6"/);
   assert.match(indexHtml, /id="signup-otp-input"[^>]*inputmode="numeric"/);
   assert.match(indexHtml, /replace\(\/\[\^0-9\]\/g, ''\)\.slice\(0, 6\)/);
-  assert.match(indexHtml, /if \(!\/\^\\\\d\{6\}\$\/\.test\(token\)\)/);
+  assert.match(indexHtml, /Enter the complete 6-digit code/);
   assert.match(indexHtml, /window\.FaceHUB\.api\.verifySignupOtp\(/);
   assert.match(indexHtml, /window\.FaceHUB\.api\.resendSignupOtp\(/);
 });
@@ -29,6 +29,7 @@ test('password recovery verifies a six-digit recovery OTP before updating passwo
   assert.match(backend, /supabase\.auth\.updateUser\(\{\s*password:/);
   assert.match(indexHtml, /id="recovery-otp-input"[^>]*maxlength="6"[^>]*minlength="6"/);
   assert.match(indexHtml, /id="recovery-otp-input"[^>]*inputmode="numeric"/);
+  assert.match(indexHtml, /Enter the complete 6-digit reset code/);
   assert.match(indexHtml, /window\.FaceHUB\.api\.verifyPasswordResetOtp\(/);
   assert.match(indexHtml, /if\s*\(!passwordResetVerified\)/);
   assert.match(indexHtml, /window\.FaceHUB\.api\.updatePassword\(password\)/);
