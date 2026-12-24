@@ -17,6 +17,9 @@ test('signup uses Supabase email signup and a six-digit signup OTP only', () => 
   assert.match(backend, /supabase\.auth\.resend\(\{[\s\S]*?type:\s*'signup'[\s\S]*?emailRedirectTo: AUTH_REDIRECT_URL/);
   assert.match(confirmationTemplate, /\{\{\s*\.Token\s*\}\}/);
   assert.doesNotMatch(confirmationTemplate, /\{\{\s*\.ConfirmationURL\s*\}\}/);
+  assert.match(supabaseConfig, /\[auth\.email\]/);
+  assert.match(supabaseConfig, /otp_length = 6/);
+  assert.match(supabaseConfig, /otp_expiry = 3600/);
   assert.match(supabaseConfig, /\[auth\.email\.template\.confirmation\]/);
   assert.match(indexHtml, /id="signup-otp-input"[^>]*maxlength="6"[^>]*minlength="6"/);
   assert.match(indexHtml, /id="signup-otp-input"[^>]*inputmode="numeric"/);
