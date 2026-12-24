@@ -4266,6 +4266,13 @@
       const errorEl = document.getElementById('login-error');
       errorEl.classList.add('hidden');
       if (!email) { errorEl.textContent = 'Enter your account email address first.'; errorEl.classList.remove('hidden'); document.getElementById('login-email-input').focus(); return; }
+      passwordResetVerified = false;
+      pendingPasswordResetEmail = '';
+      document.getElementById('recovery-otp-input').value = '';
+      document.getElementById('recovery-otp-input').disabled = false;
+      document.getElementById('recovery-verify-otp-btn').disabled = false;
+      document.getElementById('recovery-password-input').value = '';
+      document.getElementById('recovery-confirm-input').value = '';
       const button = document.getElementById('forgot-password-btn');
       button.disabled = true; button.textContent = 'Sending code...';
       try {
@@ -4305,6 +4312,16 @@
 
     function closePasswordRecovery() {
       document.getElementById('password-recovery-screen')?.classList.add('hidden');
+      passwordResetVerified = false;
+      pendingPasswordResetEmail = '';
+      const otp = document.getElementById('recovery-otp-input');
+      if (otp) { otp.value = ''; otp.disabled = false; }
+      const verify = document.getElementById('recovery-verify-otp-btn');
+      if (verify) verify.disabled = false;
+      const password = document.getElementById('recovery-password-input');
+      const confirm = document.getElementById('recovery-confirm-input');
+      if (password) password.value = '';
+      if (confirm) confirm.value = '';
     }
 
     async function submitNewPassword() {
