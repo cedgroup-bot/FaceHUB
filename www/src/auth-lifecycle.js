@@ -12,8 +12,8 @@ export async function signOutWithBestEffortCleanup({ cleanup, signOut, onCleanup
         cleanupResult.then(() => ({ timedOut: false }), error => ({ timedOut: false, error })),
         timeout
       ]);
-      if (result.error) onCleanupError(result.error);
-      if (result.timedOut) onCleanupError(new Error('Push-device cleanup timed out; it can be retried later.'));
+      if (result.error) { try { onCleanupError(result.error); } catch {} }
+      if (result.timedOut) { try { onCleanupError(new Error('Push-device cleanup timed out; it can be retried later.')); } catch {} }
     }
   } finally {
     if (cleanupTimer) clearTimeout(cleanupTimer);
